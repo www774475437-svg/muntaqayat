@@ -306,6 +306,11 @@ class MyAccount extends StatelessWidget {
       const SizedBox(height: 4),
       TextButton.icon(
         onPressed: () async {
+          // the developer's own account holds the app's settings: it is never deleted from here
+          if (c.isDev) {
+            toast(context, 'هذا حساب المطوّر، ولا يُحذف من هنا. جرّب الحذف بحساب آخر.');
+            return;
+          }
           final ok = await showDialog<bool>(
             context: context,
             builder: (d) => AlertDialog(
