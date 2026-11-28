@@ -20,6 +20,7 @@ import 'plus.dart';
 import 'lists.dart';
 import 'edit.dart';
 import 'recitals.dart' show ListenBar;
+import 'voices.dart';
 
 const siteUrl = 'https://muntaqayat.com/';
 
@@ -452,6 +453,7 @@ class _PoemScreenState extends State<PoemScreen> {
                           else
                             row(Icons.bookmark_add_outlined, 'حفظ في مجموعة', () => collectionSheet(context, p)),
                           row(Icons.school_outlined, 'احفظه غيباً', () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => MemorizeScreen(poem: p)))),
+                          if (Voices.available) row(Icons.mic_none_rounded, 'سجّل إلقاءك لهذه الأبيات', () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => VoiceRecordScreen(voiceKey: 'p${p.id}', title: p.lines.first.first, poet: p.poet, lines: p.lines)))),
                           row(Icons.menu_book_outlined, Cloud.i.hasTitle('الشارح') ? 'شروح القرّاء، واكتب شرحك' : 'شروح القرّاء', () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => PoemSharhScreen(poem: p)))),
                           if (Cloud.i.hasTitle('المشكِّل')) row(Icons.spellcheck_rounded, 'اقترح ضبطاً للتشكيل', () => reportDialog(context, 'ضبط التشكيل', 'المقطع رقم ${p.id}')),
                           if (Cloud.i.hasTitle('الموثِّق')) row(Icons.source_outlined, 'أضف مصدر البيت', () => reportDialog(context, 'مصدر البيت', 'المقطع رقم ${p.id}')),

@@ -14,6 +14,7 @@ import '../services/cloud.dart';
 import '../ui.dart';
 import 'khatma.dart';
 import 'lists.dart';
+import 'voices.dart';
 
 /// One recorded recitation of a poem (played from its own YouTube video).
 class Recital {
@@ -280,6 +281,7 @@ class _RecitersScreenState extends State<RecitersScreen> {
     super.initState();
     Recitals.i.load(fresh: Recitals.canTime);
     Playlist.i.load();
+    Voices.i.load();
   }
 
   Widget _about(BuildContext context, Recitals r) {
@@ -326,6 +328,8 @@ class _RecitersScreenState extends State<RecitersScreen> {
           return Scaffold(
             appBar: AppBar(title: Text(widget.by.isEmpty ? 'القرّاء' : 'صفحة الملقي'), actions: [
               if (widget.by.isEmpty) IconButton(tooltip: 'ختمة الشعر', onPressed: () => push(context, const KhatmaScreen()), icon: const Icon(Icons.flag_outlined)),
+              if (widget.by.isEmpty) IconButton(tooltip: 'إلقاءات القرّاء', onPressed: () => push(context, const VoicesListScreen()), icon: const Icon(Icons.mic_none_rounded)),
+              if (widget.by.isEmpty && Voices.available && Voices.reviewer) IconButton(tooltip: 'مراجعة الإلقاءات', onPressed: () => push(context, const VoiceReviewScreen()), icon: const Icon(Icons.fact_check_outlined)),
             ]),
             floatingActionButton: mineOnly && list.isNotEmpty
                 ? Padding(
@@ -670,6 +674,15 @@ class _RecitalScreenState extends State<RecitalScreen> {
     final timed = _times.isNotEmpty;
     return Scaffold(
       appBar: AppBar(title: Text(r.title, maxLines: 1, overflow: TextOverflow.ellipsis), actions: [
+        if (Voices.available && _lines.isNotEmpty)
+          IconButton(
+            tooltip: 'سجّل إلقاءك لهذه القصيدة',
+            onPressed: () {
+              _c.pauseVideo();
+              push(context, VoiceRecordScreen(voiceKey: 'r${r.id}', title: r.title, poet: r.poet, lines: _lines));
+            },
+            icon: const Icon(Icons.mic_none_rounded),
+          ),
         ListenableBuilder(
           listenable: Playlist.i,
           builder: (context, _) => IconButton(
@@ -919,14 +932,25 @@ class ListenBar extends StatelessWidget {
   const ListenBar({super.key, required this.poem});
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-        listenable: Recitals.i,
+        listenable: Listenable.merge([Recitals.i, Voices.i]),
         builder: (context, _) {
           final l = Recitals.i.forPoem(poem);
-          if (l.isEmpty) return const SizedBox.shrink();
+          // readers' accepted recitations of this piece, or of the poem a recording recites
+          final mine = Voices.i.forKeys({'p${poem.id}', for (final r in l) 'r${r.id}'});
+          if (l.isEmpty && mine.isEmpty) return const SizedBox.shrink();
           return Padding(
             padding: const EdgeInsets.only(bottom: 14),
             child: Column(children: [
-              for (final r in l) Padding(padding: const EdgeInsets.only(bottom: 6), child: ListenStrip(recital: r)),
+              for (final r in l)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: ListenStrip(title: 'استمع بصوت ${r.reciter}', sub: r.seconds <= 0 ? '' : (r.seconds < 60 ? 'أقل من دقيقة' : '${r.length} دقيقة'), onTap: () => push(context, RecitalScreen(recital: r))),
+                ),
+              for (final v in mine)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: ListenStrip(title: 'استمع بصوت ${v.name}', sub: v.seconds < 60 ? 'من إلقاء القرّاء' : '${v.length} دقيقة · من إلقاء القرّاء', onTap: () => push(context, VoicePlayScreen(voice: v))),
+                ),
             ]),
           );
         },
@@ -936,8 +960,9 @@ class ListenBar extends StatelessWidget {
 const listenA = Color(0xFF0E7C7B), listenB = Color(0xFF14506E);
 
 class ListenStrip extends StatefulWidget {
-  final Recital recital;
-  const ListenStrip({super.key, required this.recital});
+  final String title, sub;
+  final VoidCallback onTap;
+  const ListenStrip({super.key, required this.title, required this.sub, required this.onTap});
   @override
   State<ListenStrip> createState() => _ListenStripState();
 }
@@ -953,13 +978,12 @@ class _ListenStripState extends State<ListenStrip> with SingleTickerProviderStat
 
   @override
   Widget build(BuildContext context) {
-    final r = widget.recital;
-    final mins = r.seconds <= 0 ? '' : (r.seconds < 60 ? 'أقل من دقيقة' : '${r.length} دقيقة');
+    final mins = widget.sub;
     return Material(
       color: Colors.transparent,
       child: InkWell(
         borderRadius: BorderRadius.circular(18),
-        onTap: () => push(context, RecitalScreen(recital: r)),
+        onTap: widget.onTap,
         child: Ink(
           padding: const EdgeInsets.fromLTRB(12, 10, 14, 10),
           decoration: BoxDecoration(
@@ -988,7 +1012,7 @@ class _ListenStripState extends State<ListenStrip> with SingleTickerProviderStat
             const SizedBox(width: 12),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('استمع بصوت ${r.reciter}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800, color: Colors.white)),
+                Text(widget.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800, color: Colors.white)),
                 if (mins.isNotEmpty) Text(mins, style: const TextStyle(fontSize: 12.5, color: Colors.white70)),
               ]),
             ),

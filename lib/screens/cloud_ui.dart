@@ -11,6 +11,7 @@ import 'golden.dart';
 import 'group_challenge.dart';
 import 'lists.dart';
 import 'vault.dart';
+import 'voices.dart';
 import 'modchat.dart';
 import 'recitals.dart';
 import 'majlis.dart';
@@ -272,6 +273,7 @@ class MyAccount extends StatelessWidget {
       if (c.blocked.isNotEmpty) _row(context, Icons.block_rounded, 'المحجوبون', 'من حجبتهم: لا ترى ما يكتبون', () => push(context, const BlockedUsersScreen())),
       _row(context, Icons.graphic_eq_rounded, 'القرّاء', 'قصائد بإلقاء أسامة النهاري وأسامة الواعظ', () => push(context, const RecitersScreen())),
       if (Vault.backgrounds) _row(context, Icons.wallpaper_rounded, 'خلفية صفحتي', 'صورة من جهازك تظهر أعلى صفحتك', () => push(context, const MyBackgroundScreen())),
+      if (Voices.available && Voices.reviewer) _row(context, Icons.mic_none_rounded, 'مراجعة الإلقاءات', 'ما أرسله القرّاء من إلقائهم وينتظر القبول', () => push(context, const VoiceReviewScreen())),
       if (Vault.backgrounds && Vault.reviewer) _row(context, Icons.image_search_outlined, 'مراجعة الصور', 'خلفيات القرّاء التي تنتظر القبول', () => push(context, const PendingBackgroundsScreen())),
       if (c.isStaff) _row(context, Icons.groups_2_outlined, 'رسائل المشرفين', 'حديث المطوّر والمشرفين فيما بينهم', () => push(context, const ModChatScreen())),
       _row(context, Icons.mark_email_unread_outlined, 'راسل المطوّر', '', () => push(context, const MessageDevScreen())),
@@ -2105,7 +2107,7 @@ class _ModerationScreenState extends State<ModerationScreen> {
 /// The developer adds supervisors by email and chooses what each may do.
 class ModsScreen extends StatelessWidget {
   const ModsScreen({super.key});
-  static const perms = ['حظر', 'إيقاف', 'بلاغات', 'رسائل', 'مراجعة', 'صور', 'منع من الخلفيات', 'حذف خلفية', 'توقيت', 'توقيت موثّق', 'توثيق', 'تحرير', 'إخفاء'];
+  static const perms = ['حظر', 'إيقاف', 'بلاغات', 'رسائل', 'مراجعة', 'صور', 'منع من الخلفيات', 'حذف خلفية', 'توقيت', 'توقيت موثّق', 'إلقاء', 'توثيق', 'تحرير', 'إخفاء'];
 
   /// Every power a supervisor can be given.
   static List<String> get allPerms => [...perms, 'شواهد', for (final s in Library.shawahidScholars) 'شواهد: $s', 'كتب الشعر', 'منتدى'];
@@ -2127,6 +2129,7 @@ class ModsScreen extends StatelessWidget {
     'حذف خلفية': 'يحذف خلفية أي قارئ من صفحته',
     'توقيت': 'يوقّت أشطر القصائد، ولا يظهر توقيته حتى تعتمده',
     'توقيت موثّق': 'يوقّت الأشطر ويظهر توقيته فوراً، ويعتمد توقيت غيره',
+    'إلقاء': 'يراجع إلقاءات القرّاء المرسلة: يقبلها أو يردّها',
     'منتدى': 'يدير المنتدى',
   };
   @override

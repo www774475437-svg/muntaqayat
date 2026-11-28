@@ -131,6 +131,19 @@ service cloud.firestore {
       return isDev() || (signedIn() && (request.auth.uid in modsList()
         || (request.auth.token.email_verified == true && request.auth.token.email in modsList())));
     }
+    // إلقاءات القرّاء: يرسل القارئ إلقاءه (صوت لكل بيت) فينتظر («pending») حتى يقبله المطوّر أو مشرف «إلقاء».
+    // المقبول («approved») والمحذوف («removed») يقرؤه مستودع التخزين في GitHub بلا حساب.
+    match /voices/{id} {
+      allow get: if resource == null;
+      allow read: if resource.data.status == 'approved' || resource.data.status == 'removed'
+        || (signedIn() && resource.data.uid == request.auth.uid) || can('إلقاء');
+      allow create, update: if signedIn() && request.resource.data.uid == request.auth.uid
+        && id.matches('^' + request.auth.uid + '_.*') && request.resource.data.status == 'pending'
+        && request.resource.data.stored == false && request.resource.data.size() < 14
+        && (resource == null || resource.data.uid == request.auth.uid);
+      allow update: if can('إلقاء');
+      allow delete: if can('إلقاء') || (signedIn() && resource.data.uid == request.auth.uid);
+    }
     // خلفيات الصفحات الشخصية: صورة القارئ تنتظر («pending») حتى يقبلها المطوّر أو مشرف «صور».
     // المقبولة («approved») والمحذوفة («removed») يقرؤها مستودع التخزين في GitHub بلا حساب.
     match /backgrounds/{uid} {

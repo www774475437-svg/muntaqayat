@@ -21,6 +21,7 @@ import 'screens/search.dart';
 import 'screens/shawahid.dart' show ShahidPieceScreen;
 import 'screens/today.dart';
 import 'screens/vault.dart' show Vault;
+import 'screens/voices.dart' show Voices;
 import 'screens/recitals.dart' show Recitals, RecitalLink;
 import 'services/cloud.dart';
 import 'services/device.dart';
@@ -40,6 +41,9 @@ Future<void> main() async {
   // a background picture waiting on this phone leaves once its batch time has come
   Future.delayed(const Duration(seconds: 20), Vault.tick);
   Future.delayed(const Duration(seconds: 6), Recitals.i.load);
+  // accepted recitations of readers (from the storage repository), and one of mine waiting to leave
+  Future.delayed(const Duration(seconds: 9), Voices.i.load);
+  Future.delayed(const Duration(seconds: 25), Voices.tick);
 }
 
 /// Shared between the shell and the laptop side panel.
