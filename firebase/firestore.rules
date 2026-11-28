@@ -82,6 +82,8 @@ service cloud.firestore {
       allow update: if id == 'marks' && can('إخفاء') && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['modHidden']);
       // مشرف «تحرير»: تصحيحات النص واسم الشاعر في سجلّها الخاص.
       allow create, update: if id == 'edits' && can('تحرير');
+      // مشرف «توقيت»: توقيت أشطر القصائد على تسجيلات القرّاء، ولا يحذف تسجيلاً.
+      allow create, update: if id == 'recitals' && can('توقيت') && (resource == null || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['times']));
     }
     // سجلّ المشرفين: يكتب كل واحد سطره، ويقرؤه المطوّر وحده.
     match /modlog/{id} {

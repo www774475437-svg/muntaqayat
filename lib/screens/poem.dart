@@ -19,6 +19,7 @@ import 'sharh.dart';
 import 'plus.dart';
 import 'lists.dart';
 import 'edit.dart';
+import 'recitals.dart' show ListenButton;
 
 const siteUrl = 'https://muntaqayat.com/';
 
@@ -122,6 +123,7 @@ class _PoemScreenState extends State<PoemScreen> {
                     onPressed: () => copySheet(context, p.shown),
                     icon: Icon(Icons.copy_all_rounded, color: C.ink(context)),
                   ),
+                  ListenButton(poem: p),
                   IconButton(onPressed: () => shareSheet(context, p, p.firstVerse), icon: Icon(Icons.ios_share_rounded, color: C.ink(context))),
                   IconButton(onPressed: () => _more(context), icon: Icon(Icons.more_horiz_rounded, color: C.ink(context))),
                   IconButton(onPressed: () => _font(context), icon: Text('أء', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w700, color: C.ink(context)))),

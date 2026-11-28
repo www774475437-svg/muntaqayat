@@ -12,6 +12,7 @@ import 'group_challenge.dart';
 import 'lists.dart';
 import 'vault.dart';
 import 'modchat.dart';
+import 'recitals.dart';
 import 'majlis.dart';
 import 'majlis_plus.dart';
 import 'mutun.dart';
@@ -268,6 +269,7 @@ class MyAccount extends StatelessWidget {
       ],
       _row(context, Icons.people_outline_rounded, 'من أتابعهم', 'ابحث عن أي شخص برقمه الشخصي', () => push(context, const FollowingScreen())),
       if (Store.i.feature('pubOwn')) _row(context, Icons.inventory_2_outlined, 'مسودّاتي', 'شعرك المحفوظ عندك قبل نشره', () => push(context, const DraftsScreen())),
+      _row(context, Icons.graphic_eq_rounded, 'القرّاء', 'قصائد بإلقاء أسامة النهاري وأسامة الواعظ', () => push(context, const RecitersScreen())),
       if (Vault.backgrounds) _row(context, Icons.wallpaper_rounded, 'خلفية صفحتي', 'صورة من جهازك تظهر أعلى صفحتك', () => push(context, const MyBackgroundScreen())),
       if (Vault.backgrounds && Vault.reviewer) _row(context, Icons.image_search_outlined, 'مراجعة الصور', 'خلفيات القرّاء التي تنتظر القبول', () => push(context, const PendingBackgroundsScreen())),
       if (c.isStaff) _row(context, Icons.groups_2_outlined, 'رسائل المشرفين', 'حديث المطوّر والمشرفين فيما بينهم', () => push(context, const ModChatScreen())),
@@ -2092,7 +2094,7 @@ class _ModerationScreenState extends State<ModerationScreen> {
 /// The developer adds supervisors by email and chooses what each may do.
 class ModsScreen extends StatelessWidget {
   const ModsScreen({super.key});
-  static const perms = ['حظر', 'إيقاف', 'بلاغات', 'رسائل', 'مراجعة', 'صور', 'منع من الخلفيات', 'حذف خلفية', 'توثيق', 'تحرير', 'إخفاء'];
+  static const perms = ['حظر', 'إيقاف', 'بلاغات', 'رسائل', 'مراجعة', 'صور', 'منع من الخلفيات', 'حذف خلفية', 'توقيت', 'توثيق', 'تحرير', 'إخفاء'];
 
   /// Every power a supervisor can be given.
   static List<String> get allPerms => [...perms, 'شواهد', for (final s in Library.shawahidScholars) 'شواهد: $s', 'كتب الشعر', 'منتدى'];
@@ -2112,6 +2114,7 @@ class ModsScreen extends StatelessWidget {
     'صور': 'مشرف الصور: يقبل خلفيات القرّاء أو يرفضها',
     'منع من الخلفيات': 'يمنع قارئاً من إضافة الخلفيات، ويرفع المنع',
     'حذف خلفية': 'يحذف خلفية أي قارئ من صفحته',
+    'توقيت': 'يوقّت أشطر القصائد على تسجيلات القرّاء',
     'منتدى': 'يدير المنتدى',
   };
   @override
