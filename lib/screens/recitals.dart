@@ -5,12 +5,14 @@ import 'dart:math';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:youtube_player_iframe/youtube_player_iframe.dart';
 
 import '../data.dart';
 import '../services/cloud.dart';
 import '../ui.dart';
+import 'khatma.dart';
 import 'lists.dart';
 
 /// One recorded recitation of a poem (played from its own YouTube video).
@@ -258,14 +260,17 @@ class Recitals extends ChangeNotifier {
 
 /// The page of all recordings, each poem on its own row with who recites it.
 class RecitersScreen extends StatefulWidget {
-  const RecitersScreen({super.key});
+  /// 'n' or 'w': the page of one reciter, with a word about him over his recordings.
+  final String by;
+  const RecitersScreen({super.key, this.by = ''});
   @override
   State<RecitersScreen> createState() => _RecitersScreenState();
 }
 
 class _RecitersScreenState extends State<RecitersScreen> {
   String q = '';
-  String by = '';
+  late String by = widget.by;
+  bool mineOnly = false;
   bool removed = false;
   bool withText = false;
   bool review = false;
@@ -274,6 +279,34 @@ class _RecitersScreenState extends State<RecitersScreen> {
   void initState() {
     super.initState();
     Recitals.i.load(fresh: Recitals.canTime);
+    Playlist.i.load();
+  }
+
+  Widget _about(BuildContext context, Recitals r) {
+    final l = [for (final x in r.shown) if (x.by == widget.by) x];
+    final secs = l.fold<int>(0, (a, x) => a + x.seconds);
+    final poets = <String, int>{};
+    for (final x in l) {
+      if (x.poet.isNotEmpty) poets[x.poet] = (poets[x.poet] ?? 0) + 1;
+    }
+    final top = (poets.entries.toList()..sort((a, b) => b.value.compareTo(a.value))).take(4).map((e) => e.key).join('، ');
+    final name = widget.by == 'n' ? 'أسامة النهاري' : 'أسامة الواعظ';
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+      child: SoftCard(
+        child: Row(children: [
+          const RoundIcon(Icons.record_voice_over_rounded, size: 54),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(name, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: C.ink(context))),
+              Text('ملقٍ للشعر العربي · ${Ar.num(l.length)} تسجيلاً${secs > 0 ? ' · نحو ${Ar.num((secs / 3600).ceil())} ساعة' : ''}', style: TextStyle(height: 1.6, color: C.muted(context))),
+              if (top.isNotEmpty) Text('أكثر من ألقى لهم: $top', style: TextStyle(fontSize: 13, height: 1.6, color: C.muted(context))),
+            ]),
+          ),
+        ]),
+      ),
+    );
   }
 
   @override
@@ -285,14 +318,27 @@ class _RecitersScreenState extends State<RecitersScreen> {
           final mine = [for (final e in r.pending.entries) if (e.value['uid'] == Cloud.i.uid) e.key];
           final k = Ar.norm(q.trim());
           final list = [
-            for (final x in (removed ? r.all.where((x) => r.hidden.contains(x.id)) : r.shown))
+            for (final x in (removed ? r.all.where((x) => r.hidden.contains(x.id)) : (mineOnly ? Playlist.i.of(r) : r.shown)))
               if (review && !(Recitals.canApprove ? r.waiting : mine).contains(x.id))
                 ...const <Recital>[]
               else if ((by.isEmpty || x.by == by) && (!withText || r.qasidaOf(x) != null || r.poemOf(x) != null) && (k.isEmpty || Ar.norm(x.title).contains(k) || Ar.norm(x.poet).contains(k))) x
           ];
           return Scaffold(
-            appBar: AppBar(title: const Text('القرّاء')),
+            appBar: AppBar(title: Text(widget.by.isEmpty ? 'القرّاء' : 'صفحة الملقي'), actions: [
+              if (widget.by.isEmpty) IconButton(tooltip: 'ختمة الشعر', onPressed: () => push(context, const KhatmaScreen()), icon: const Icon(Icons.flag_outlined)),
+            ]),
+            floatingActionButton: mineOnly && list.isNotEmpty
+                ? Padding(
+                    padding: const EdgeInsets.only(bottom: 90),
+                    child: FloatingActionButton.extended(
+                      onPressed: () => push(context, RecitalScreen(recital: list.first, queue: list)),
+                      icon: const Icon(Icons.play_arrow_rounded),
+                      label: const Text('شغّل القائمة متتابعة'),
+                    ),
+                  )
+                : null,
             body: Column(children: [
+              if (widget.by.isNotEmpty) _about(context, r),
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
                 child: TextField(
@@ -304,7 +350,15 @@ class _RecitersScreenState extends State<RecitersScreen> {
                 scrollDirection: Axis.horizontal,
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 child: Row(children: [
+                  ListenableBuilder(
+                    listenable: Playlist.i,
+                    builder: (context, _) => Padding(
+                      padding: const EdgeInsetsDirectional.only(end: 8),
+                      child: FilterChip(avatar: const Icon(Icons.queue_music_rounded, size: 18), label: Text('قائمتي (${Ar.num(Playlist.i.ids.length)})'), selected: mineOnly, onSelected: (v) => setState(() => mineOnly = v)),
+                    ),
+                  ),
                   for (final (v, t) in const [('', 'الكل'), ('n', 'أسامة النهاري'), ('w', 'أسامة الواعظ')])
+                    if (widget.by.isEmpty)
                     Padding(
                       padding: const EdgeInsetsDirectional.only(end: 8),
                       child: ChoiceChip(label: Text(t), selected: by == v && !removed, onSelected: (_) => setState(() {
@@ -341,7 +395,7 @@ class _RecitersScreenState extends State<RecitersScreen> {
                 child: r.all.isEmpty
                     ? const Center(child: CircularProgressIndicator())
                     : list.isEmpty
-                        ? const EmptyNote(Icons.graphic_eq_rounded, 'لا تسجيل بهذا البحث.')
+                        ? EmptyNote(Icons.graphic_eq_rounded, mineOnly ? 'قائمتك فارغة. اضغط علامة الإضافة بجانب أي تسجيل ليدخل قائمتك، ثم شغّلها متتابعة.' : 'لا تسجيل بهذا البحث.')
                         : ListView.builder(
                             padding: const EdgeInsets.fromLTRB(16, 4, 16, 140),
                             itemCount: list.length,
@@ -350,7 +404,7 @@ class _RecitersScreenState extends State<RecitersScreen> {
                               return Padding(
                                 padding: const EdgeInsets.only(bottom: 8),
                                 child: SoftCard(
-                                  onTap: () => push(context, RecitalScreen(recital: x, review: review && Recitals.canApprove)),
+                                  onTap: () => push(context, RecitalScreen(recital: x, review: review && Recitals.canApprove, queue: mineOnly ? list : const [])),
                                   padding: const EdgeInsets.all(12),
                                   child: Row(children: [
                                     const RoundIcon(Icons.play_arrow_rounded, size: 44),
@@ -366,6 +420,14 @@ class _RecitersScreenState extends State<RecitersScreen> {
                                     ),
                                     if (r.qasidaOf(x) != null) Padding(padding: const EdgeInsetsDirectional.only(start: 4), child: Icon(Icons.article_outlined, size: 18, color: C.accent(context))),
                                     if (r.times.containsKey(x.id)) Padding(padding: const EdgeInsetsDirectional.only(start: 4), child: Icon(Icons.timer_outlined, size: 18, color: C.accent(context))),
+                                    ListenableBuilder(
+                                      listenable: Playlist.i,
+                                      builder: (context, _) => IconButton(
+                                        tooltip: Playlist.i.has(x.id) ? 'أخرجه من قائمتي' : 'أضفه إلى قائمتي',
+                                        onPressed: () => Playlist.i.toggle(x.id),
+                                        icon: Icon(Playlist.i.has(x.id) ? Icons.playlist_add_check_rounded : Icons.playlist_add_rounded, color: Playlist.i.has(x.id) ? C.accent(context) : C.muted(context)),
+                                      ),
+                                    ),
                                     if (dev)
                                       IconButton(
                                         tooltip: removed ? 'أعده' : 'احذفه من القائمة',
@@ -394,7 +456,13 @@ class RecitalScreen extends StatefulWidget {
 
   /// Opened from «مراجعة التوقيت»: plays the waiting timing and shows what it changes.
   final bool review;
-  const RecitalScreen({super.key, required this.recital, this.review = false});
+
+  /// «قائمتي»: when this recording ends the next one of the list starts by itself.
+  final List<Recital> queue;
+
+  /// Opened from a shared link: starts at this hemistich.
+  final int? startAt;
+  const RecitalScreen({super.key, required this.recital, this.review = false, this.queue = const [], this.startAt});
   @override
   State<RecitalScreen> createState() => _RecitalScreenState();
 }
@@ -406,6 +474,20 @@ class _RecitalScreenState extends State<RecitalScreen> {
   );
   Timer? _tick;
   int _ms = 0;
+  bool _moved = false;
+
+  Recital? get _next {
+    final i = widget.queue.indexWhere((x) => x.id == widget.recital.id);
+    return i >= 0 && i + 1 < widget.queue.length ? widget.queue[i + 1] : null;
+  }
+
+  /// A verse with the voice that recites it, as a link that opens the recording at that verse.
+  void _share(int i) {
+    final v = _verseOf[i];
+    final first = _verseOf.indexOf(v);
+    final r = widget.recital;
+    Share.share('${_lines[v].where((h) => h.trim().isNotEmpty).join('\n')}\n\n${r.poet.isNotEmpty ? '${r.poet} · ' : ''}بصوت ${r.reciter}\nاستمع إليه من هنا:\nhttps://muntaqayat.com/#/r/${r.id}/$first');
+  }
 
   // The whole poem when the app holds it; otherwise the selection that opens with the same hemistich.
   late final Qasida? _q = Recitals.i.qasidaOf(widget.recital);
@@ -441,8 +523,15 @@ class _RecitalScreenState extends State<RecitalScreen> {
   void initState() {
     super.initState();
     Recitals.i.load();
+    if (widget.startAt != null) Future.delayed(const Duration(milliseconds: 2500), () => mounted ? _seek(widget.startAt!) : null);
     _tick = Timer.periodic(const Duration(milliseconds: 200), (_) async {
       try {
+        final n = _next;
+        if (n != null && !_moved && _c.value.playerState == PlayerState.ended) {
+          _moved = true;
+          if (mounted) Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => RecitalScreen(recital: n, queue: widget.queue)));
+          return;
+        }
         final s = await _c.currentTime;
         final ms = (s * 1000).round();
         final l = _loop;
@@ -519,6 +608,15 @@ class _RecitalScreenState extends State<RecitalScreen> {
               _seek(i);
             },
           ),
+          ListTile(
+            leading: const Icon(Icons.ios_share_rounded),
+            title: const Text('شارك هذا البيت بصوته'),
+            subtitle: const Text('رابط يفتح التسجيل عند هذا البيت'),
+            onTap: () {
+              Navigator.pop(s);
+              _share(i);
+            },
+          ),
           if (last < t.length && last > first)
             ListTile(
               leading: const Icon(Icons.repeat_rounded),
@@ -571,15 +669,31 @@ class _RecitalScreenState extends State<RecitalScreen> {
     final now = _now;
     final timed = _times.isNotEmpty;
     return Scaffold(
-      appBar: AppBar(title: Text(r.title, maxLines: 1, overflow: TextOverflow.ellipsis)),
+      appBar: AppBar(title: Text(r.title, maxLines: 1, overflow: TextOverflow.ellipsis), actions: [
+        ListenableBuilder(
+          listenable: Playlist.i,
+          builder: (context, _) => IconButton(
+            tooltip: Playlist.i.has(r.id) ? 'أخرجه من قائمتي' : 'أضفه إلى قائمتي',
+            onPressed: () {
+              Playlist.i.toggle(r.id);
+              toast(context, Playlist.i.has(r.id) ? 'أُضيف إلى قائمتك' : 'أُخرج من قائمتك');
+            },
+            icon: Icon(Playlist.i.has(r.id) ? Icons.playlist_add_check_rounded : Icons.playlist_add_rounded),
+          ),
+        ),
+      ]),
       body: Column(children: [
         YoutubePlayer(controller: _c, aspectRatio: 16 / 9),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
           child: Row(children: [
             Expanded(
-              child: Text([if (r.poet.isNotEmpty) r.poet, 'إلقاء ${r.reciter}'].join(' · '), style: TextStyle(fontWeight: FontWeight.w700, color: C.accent(context))),
+              child: InkWell(
+                onTap: () => push(context, RecitersScreen(by: r.by)),
+                child: Text([if (r.poet.isNotEmpty) r.poet, 'إلقاء ${r.reciter} ‹'].join(' · '), style: TextStyle(fontWeight: FontWeight.w700, color: C.accent(context))),
+              ),
             ),
+            if (_next != null) Padding(padding: const EdgeInsetsDirectional.only(end: 6), child: Text('التالي: ${_next!.title}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: C.muted(context)))),
             if (Recitals.canTime && _parts.isNotEmpty)
               TextButton.icon(
                 onPressed: () => setState(() {
@@ -896,4 +1010,50 @@ class _ListenStripState extends State<ListenStrip> with SingleTickerProviderStat
       ),
     );
   }
+}
+
+/// «قائمتي»: the recordings a reader gathered to hear one after another. Kept on the phone alone.
+class Playlist extends ChangeNotifier {
+  Playlist._();
+  static final i = Playlist._();
+  List<String> ids = [];
+  SharedPreferences? _p;
+
+  Future<void> load() async {
+    if (_p != null) return;
+    _p = await SharedPreferences.getInstance();
+    ids = _p!.getStringList('playlist') ?? [];
+    notifyListeners();
+  }
+
+  bool has(String id) => ids.contains(id);
+
+  void toggle(String id) {
+    has(id) ? ids.remove(id) : ids.add(id);
+    _p?.setStringList('playlist', ids);
+    notifyListeners();
+  }
+
+  /// In the order the reader added them.
+  List<Recital> of(Recitals r) {
+    final by = {for (final x in r.shown) x.id: x};
+    return [for (final id in ids) if (by[id] != null) by[id]!];
+  }
+}
+
+/// A shared link to a recording: the list of recordings is read first, then the recording opens.
+class RecitalLink extends StatelessWidget {
+  final String id;
+  final int at;
+  final Widget home;
+  const RecitalLink({super.key, required this.id, required this.at, required this.home});
+  @override
+  Widget build(BuildContext context) => FutureBuilder<void>(
+        future: Recitals.i.load(),
+        builder: (context, snap) {
+          if (snap.connectionState != ConnectionState.done) return const Scaffold(body: Center(child: CircularProgressIndicator()));
+          final r = Recitals.i.shown.where((x) => x.id == id).firstOrNull;
+          return r == null ? home : RecitalScreen(recital: r, startAt: at);
+        },
+      );
 }

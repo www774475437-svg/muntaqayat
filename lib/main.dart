@@ -21,7 +21,7 @@ import 'screens/search.dart';
 import 'screens/shawahid.dart' show ShahidPieceScreen;
 import 'screens/today.dart';
 import 'screens/vault.dart' show Vault;
-import 'screens/recitals.dart' show Recitals;
+import 'screens/recitals.dart' show Recitals, RecitalLink;
 import 'services/cloud.dart';
 import 'services/device.dart';
 import 'ui.dart';
@@ -90,6 +90,11 @@ class MuntaqayatApp extends StatelessWidget {
               final mode = TestMode.values[int.parse(t.group(4)!).clamp(0, TestMode.values.length - 1)];
               return MaterialPageRoute(settings: s, builder: (_) => TestLinkScreen(matn: matn, from: from, to: to, mode: mode));
             }
+          }
+          // A verse shared with its voice: …/#/r/<recording>/<hemistich>
+          final v = RegExp(r'^/r/([\w-]{6,})(?:/(\d+))?').firstMatch(s.name ?? '');
+          if (v != null) {
+            return MaterialPageRoute(settings: s, builder: (_) => RecitalLink(id: v.group(1)!, at: int.tryParse(v.group(2) ?? '') ?? 0, home: const Shell()));
           }
           return MaterialPageRoute(settings: s, builder: (_) => IntroScreen.needed ? const IntroScreen() : const Shell());
         },

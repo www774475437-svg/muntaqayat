@@ -8,6 +8,7 @@ import '../ui.dart';
 import 'extras.dart';
 import 'lists.dart';
 import 'recitals.dart';
+import 'khatma.dart';
 import 'majlis.dart';
 import 'games.dart';
 import 'mutun.dart';
@@ -137,6 +138,8 @@ class BrowseScreen extends StatelessWidget {
       'whosaid': () => push(context, const WhoSaidScreen()),
       'books': () => push(context, const VerseBooksScreen()),
       'reciters': () => push(context, const RecitersScreen()),
+      'khatma': () => push(context, const KhatmaScreen()),
+      'vote': () => push(context, const VoteScreen()),
     };
     String sub(BrowsePick x) => switch (x.id) {
           'book' => 'العلامة الخضراء · ${Ar.num(Library.bookPoems.length)}',
@@ -443,6 +446,8 @@ class BrowsePick {
     BrowsePick('general', Icons.format_list_bulleted_rounded, 'الأبواب العامة', 'حكمة وأخلاق وأدب'),
     BrowsePick('diwan', Icons.mosque_outlined, 'ديوان العلماء والصحابة', 'ابن القيم، ابن تيمية، الشافعي، الخنساء، حسان…', wide: true),
     BrowsePick('reciters', Icons.graphic_eq_rounded, 'القرّاء', 'قصائد مسموعة بإلقاء أسامة النهاري وأسامة الواعظ', wide: true),
+    BrowsePick('khatma', Icons.flag_outlined, 'ختمة الشعر', 'قصيدة مسموعة كل أسبوع'),
+    BrowsePick('vote', Icons.how_to_vote_outlined, 'قصيدة الغد', 'صوّت مع القرّاء'),
     BrowsePick('book', Icons.menu_book_rounded, 'أبيات الكتاب', 'العلامة الخضراء'),
     BrowsePick('verified', Icons.verified_rounded, 'الأبيات الموثّقة', 'العلامة الزرقاء'),
     BrowsePick('amthal', Icons.format_quote_rounded, 'أمثال من الشعر', 'أكثر من ألفَي بيت سائر'),

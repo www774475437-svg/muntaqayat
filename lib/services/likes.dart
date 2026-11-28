@@ -110,6 +110,17 @@ class LikeCounts extends ChangeNotifier {
     }
   }
 
+  /// The totals of a few records, read once (yesterday's vote).
+  Future<Map<String, int>?> read(List<String> ids) async {
+    try {
+      final db = FirebaseFirestore.instance;
+      final snaps = await Future.wait(ids.map((id) => db.collection('likeCounts').doc(id).get()));
+      return {for (var k = 0; k < ids.length; k++) ids[k]: ((snaps[k].data()?['n']) as num? ?? 0).toInt()};
+    } catch (_) {
+      return null;
+    }
+  }
+
   void _save() {
     _p?.setString('likeDelta', jsonEncode(_pending));
   }
