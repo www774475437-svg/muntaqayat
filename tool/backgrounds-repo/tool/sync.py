@@ -84,6 +84,16 @@ def main():
         for old in glob.glob(f'bg/{uid}_*.jpg'):
             os.remove(old)
             print('removed', old)
+    # The list the app reads (no database read needed): account → number of its picture.
+    index = {}
+    for path in sorted(glob.glob('bg/*.jpg')):
+        m = re.match(r'^bg/([A-Za-z0-9_-]{6,64})_([0-9]+)\.jpg$', path)
+        if m:
+            index[m.group(1)] = int(m.group(2))
+    text = json.dumps(index, separators=(',', ':'), sort_keys=True)
+    if not os.path.exists('bg/index.json') or open('bg/index.json').read() != text:
+        with open('bg/index.json', 'w') as f:
+            f.write(text)
 
 
 if __name__ == '__main__':

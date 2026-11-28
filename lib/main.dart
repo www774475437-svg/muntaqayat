@@ -20,6 +20,7 @@ import 'screens/qawafi.dart';
 import 'screens/search.dart';
 import 'screens/shawahid.dart' show ShahidPieceScreen;
 import 'screens/today.dart';
+import 'screens/vault.dart' show Vault;
 import 'services/cloud.dart';
 import 'services/device.dart';
 import 'ui.dart';
@@ -35,6 +36,8 @@ Future<void> main() async {
   Device.init();
   Cloud.i.init();
   Device.checkUpdate();
+  // a background picture waiting on this phone leaves once its batch time has come
+  Future.delayed(const Duration(seconds: 20), Vault.tick);
 }
 
 /// Shared between the shell and the laptop side panel.

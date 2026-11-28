@@ -8,6 +8,8 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:image/image.dart' as img;
 import 'package:image_picker/image_picker.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'dart:async';
 
 import '../data.dart';
 import '../services/cloud.dart';
@@ -42,6 +44,87 @@ class Vault {
   static String fileUrl(String uid, dynamic v) => 'https://raw.githubusercontent.com/$repo/main/bg/${uid}_$v.jpg';
 
   static final _cache = <String, Map<String, dynamic>?>{};
+
+  // ---- the list of accepted backgrounds, read from the storage repository (no database read)
+  static Map<String, dynamic>? _index;
+  static int _indexAt = 0;
+  static Future<Map<String, dynamic>>? _indexJob;
+
+  /// Account → number of its accepted picture. Fetched once, then kept for half an hour.
+  static Future<Map<String, dynamic>> index() {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    if (_index != null && now - _indexAt < 30 * 60000) return Future.value(_index);
+    return _indexJob ??= () async {
+      try {
+        final r = await http.get(Uri.parse('https://raw.githubusercontent.com/$repo/main/bg/index.json')).timeout(const Duration(seconds: 15));
+        if (r.statusCode == 200) {
+          _index = Map<String, dynamic>.from(jsonDecode(utf8.decode(r.bodyBytes)) as Map);
+          _indexAt = DateTime.now().millisecondsSinceEpoch;
+        }
+      } catch (_) {}
+      _indexJob = null;
+      return _index ?? <String, dynamic>{};
+    }();
+  }
+
+  // ---- a member's picture waits on his phone and leaves with the three-hour batch
+  static const batch = Duration(hours: 3);
+  static Timer? _timer;
+
+  static Future<int> queuedDue() async {
+    final p = await SharedPreferences.getInstance();
+    return p.getString('bgQueue:${Cloud.i.uid}') == null ? 0 : (p.getInt('bgQueueDue:${Cloud.i.uid}') ?? 0);
+  }
+
+  static Future<Uint8List?> queued() async {
+    final p = await SharedPreferences.getInstance();
+    final t = p.getString('bgQueue:${Cloud.i.uid}');
+    try {
+      return t == null ? null : base64Decode(t);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<void> queue(Uint8List jpeg) async {
+    final p = await SharedPreferences.getInstance();
+    final now = DateTime.now().millisecondsSinceEpoch;
+    // the moment the next batch of likes leaves
+    final last = p.getInt('likeLast') ?? 0;
+    var due = last + batch.inMilliseconds;
+    if (due < now || due > now + batch.inMilliseconds) due = now + batch.inMilliseconds;
+    await p.setString('bgQueue:${Cloud.i.uid}', base64Encode(jpeg));
+    await p.setInt('bgQueueDue:${Cloud.i.uid}', due);
+    tick();
+  }
+
+  static Future<void> unqueue() async {
+    final p = await SharedPreferences.getInstance();
+    await p.remove('bgQueue:${Cloud.i.uid}');
+    await p.remove('bgQueueDue:${Cloud.i.uid}');
+  }
+
+  /// Sends the waiting picture once its batch time has come. Called when the app opens.
+  static Future<void> tick() async {
+    _timer?.cancel();
+    if (!Cloud.i.signedIn) return;
+    final due = await queuedDue();
+    if (due == 0) return;
+    final wait = due - DateTime.now().millisecondsSinceEpoch;
+    if (wait > 0) {
+      _timer = Timer(Duration(milliseconds: wait + 2000), tick);
+      return;
+    }
+    final b = await queued();
+    if (b == null) return unqueue();
+    final r = await upload(b);
+    if (r == 'fail') {
+      // no connection: tried again in a quarter of an hour
+      _timer = Timer(const Duration(minutes: 15), tick);
+    } else {
+      await unqueue();
+    }
+  }
 
   /// The record of one member's background (null when he has none, or it still waits).
   static Future<Map<String, dynamic>?> of(String uid, {bool fresh = false}) async {
@@ -239,10 +322,16 @@ class _VaultBannerState extends State<VaultBanner> {
   }
 
   Future<void> _load() async {
+    if (widget.uid != Cloud.i.uid) {
+      // everyone else's: from the repository's list, with no database read
+      final v = (await Vault.index())[widget.uid];
+      if (mounted && v != null) setState(() => d = {'v': v});
+      return;
+    }
     final x = await Vault.of(widget.uid);
     if (!mounted || x == null || x['status'] != 'approved') return;
-    // the owner's or the developer's visit is when the copy kept in Firebase gets dropped
-    if (x['stored'] != true && (widget.uid == Cloud.i.uid || Cloud.i.isDev)) Vault.settle(widget.uid, x);
+    // the owner's visit is when the copy kept in Firebase gets dropped
+    if (x['stored'] != true) Vault.settle(widget.uid, x);
     Uint8List? b;
     if (x['data'] is String) {
       try {
@@ -299,8 +388,18 @@ class _MyBackgroundScreenState extends State<MyBackgroundScreen> {
     _load();
   }
 
+  Uint8List? waiting;
+  int waitingDue = 0;
+
   Future<void> _load() async {
     final uid = Cloud.i.uid;
+    final q = await Vault.queued(), qd = await Vault.queuedDue();
+    if (mounted) {
+      setState(() {
+        waiting = q;
+        waitingDue = qd;
+      });
+    }
     var s = await Vault.of(uid, fresh: true);
     if (s != null) {
       await Vault.settle(uid, s);
@@ -353,14 +452,23 @@ class _MyBackgroundScreenState extends State<MyBackgroundScreen> {
       }
     }
     if (mounted) setState(() => note = 'تُرفع الصورة…');
-    final r = await Vault.upload(bytes);
+    String r;
+    if (Vault.staff) {
+      r = await Vault.upload(bytes);
+    } else if (bytes.length > Vault.maxBytes) {
+      r = 'big';
+    } else {
+      // leaves with the next three-hour batch, not alone
+      await Vault.queue(bytes);
+      r = 'queued';
+    }
     if (!mounted) return;
     final faces = smudged > 0 ? ' وطُمس ${Ar.num(smudged)} من الوجوه فيها.' : '';
     setState(() {
       busy = false;
       note = switch (r) {
         'ok' => 'ظهرت خلفيتك في صفحتك.$faces',
-        'wait' => 'وصلت الصورة، وتظهر في صفحتك بعد أن تُراجَع.$faces',
+        'queued' => 'حُفظت صورتك، وتُرسل إلى المراجعة مع الدفعة القادمة (خلال ثلاث ساعات تقريباً)، ثم تظهر بعد قبولها.$faces',
         'big' => 'الصورة كبيرة جداً. اختر صورة أصغر.',
         _ => 'تعذّر الرفع. تحقق من الإنترنت وحاول مرة أخرى.',
       };
@@ -408,6 +516,26 @@ class _MyBackgroundScreenState extends State<MyBackgroundScreen> {
               ),
               const SizedBox(height: 14),
               if (!loaded) const Center(child: Padding(padding: EdgeInsets.all(20), child: CircularProgressIndicator())),
+              if (waiting != null) ...[
+                Text('صورتك المحفوظة في جهازك', style: TextStyle(fontWeight: FontWeight.w700, color: C.ink(context))),
+                const SizedBox(height: 8),
+                ClipRRect(borderRadius: BorderRadius.circular(18), child: Image.memory(waiting!, height: 150, width: double.infinity, fit: BoxFit.cover)),
+                const SizedBox(height: 8),
+                Row(children: [
+                  Icon(Icons.schedule_send_outlined, color: C.accent(context)),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      () {
+                        final m = ((waitingDue - DateTime.now().millisecondsSinceEpoch) / 60000).ceil();
+                        return m <= 1 ? 'تُرسل إلى المراجعة الآن.' : 'تُرسل إلى المراجعة مع الدفعة القادمة، بعد نحو ${m >= 60 ? '${Ar.num((m / 60).ceil())} ساعة' : '${Ar.num(m)} دقيقة'}.';
+                      }(),
+                      style: TextStyle(color: C.ink(context), height: 1.6),
+                    ),
+                  ),
+                ]),
+                const SizedBox(height: 14),
+              ],
               if (approved || pending) ...[
                 Text(approved ? 'خلفيتك الظاهرة الآن' : 'صورتك التي تنتظر المراجعة', style: TextStyle(fontWeight: FontWeight.w700, color: C.ink(context))),
                 const SizedBox(height: 8),
@@ -437,14 +565,15 @@ class _MyBackgroundScreenState extends State<MyBackgroundScreen> {
               FilledButton.icon(
                 onPressed: busy || !agreed ? null : _pick,
                 icon: busy ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.add_photo_alternate_outlined),
-                label: Text(approved || pending ? 'غيّر الصورة' : 'اختر صورة من جهازك'),
+                label: Text(approved || pending || waiting != null ? 'غيّر الصورة' : 'اختر صورة من جهازك'),
               ),
               if (!agreed) Padding(padding: const EdgeInsets.only(top: 6), child: Text('وافق على الشروط أولاً ليعمل الزر.', textAlign: TextAlign.center, style: TextStyle(fontSize: 13, color: C.muted(context)))),
-              if (approved || pending || rejected)
+              if (approved || pending || rejected || waiting != null)
                 TextButton.icon(
                   onPressed: busy
                       ? null
                       : () async {
+                          await Vault.unqueue();
                           final ok = await Vault.deleteMine();
                           if (!context.mounted) return;
                           toast(context, ok ? 'حُذفت خلفيتك' : 'تعذّر الحذف');
