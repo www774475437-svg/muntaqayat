@@ -10,6 +10,7 @@ import 'boards.dart';
 import 'golden.dart';
 import 'group_challenge.dart';
 import 'lists.dart';
+import 'khatma.dart' show UpcomingDaysScreen;
 import 'vault.dart';
 import 'voices.dart';
 import 'modchat.dart';
@@ -273,6 +274,7 @@ class MyAccount extends StatelessWidget {
       if (c.blocked.isNotEmpty) _row(context, Icons.block_rounded, 'المحجوبون', 'من حجبتهم: لا ترى ما يكتبون', () => push(context, const BlockedUsersScreen())),
       _row(context, Icons.graphic_eq_rounded, 'القرّاء', 'قصائد بإلقاء أسامة النهاري وأسامة الواعظ', () => push(context, const RecitersScreen())),
       if (Vault.backgrounds) _row(context, Icons.wallpaper_rounded, 'خلفية صفحتي', 'صورة من جهازك تظهر أعلى صفحتك', () => push(context, const MyBackgroundScreen())),
+      if (Cloud.i.isDev) _row(context, Icons.event_note_outlined, 'أبيات الأيام القادمة', 'راجع بيت اليوم لمئتَي يوم، وأبعد ما لا يناسب', () => push(context, const UpcomingDaysScreen())),
       if (Voices.available && Voices.reviewer) _row(context, Icons.mic_none_rounded, 'مراجعة الإلقاءات', 'ما أرسله القرّاء من إلقائهم وينتظر القبول', () => push(context, const VoiceReviewScreen())),
       if (Vault.backgrounds && Vault.reviewer) _row(context, Icons.image_search_outlined, 'مراجعة الصور', 'خلفيات القرّاء التي تنتظر القبول', () => push(context, const PendingBackgroundsScreen())),
       if (c.isStaff) _row(context, Icons.groups_2_outlined, 'رسائل المشرفين', 'حديث المطوّر والمشرفين فيما بينهم', () => push(context, const ModChatScreen())),

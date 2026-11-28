@@ -505,7 +505,13 @@ class Library {
     // kept on each phone: those differ between devices and would give each person another verse.
     final full = all.where((p) => p.lines.isNotEmpty && p.lines.first.length == 2 && p.flags.isEmpty).toList();
     final list = full.isEmpty ? all : full;
-    return list[(_dayIndex(day) * 37) % list.length];
+    var i = (_dayIndex(day) * 37) % list.length;
+    // a verse the developer took out of the coming days gives its day to the one after it
+    final skip = Store.i.daySkip;
+    for (var n = 0; n < list.length && skip.contains(list[i].id); n++) {
+      i = (i + 1) % list.length;
+    }
+    return list[i];
   }
 
   static int chapterNamed(String name) => chapters.indexWhere((c) => c.name == name);
@@ -723,15 +729,24 @@ class Store extends ChangeNotifier {
     browseOrder = [...order];
     browseHidden = {...hidden};
     if (sizes != null) browseSizes = {...sizes};
-    _p.setString('browse', jsonEncode({'order': browseOrder, 'hidden': browseHidden.toList(), 'sizes': browseSizes}));
+    _p.setString('browse', jsonEncode({'order': browseOrder, 'hidden': browseHidden.toList(), 'sizes': browseSizes, 'skip': daySkip.toList()}));
     notifyListeners();
     cloudPush?.call();
+  }
+
+  /// Verses the developer does not want as «بيت اليوم»: he reads the coming days ahead and takes
+  /// out what does not suit. They travel with the «تصفّح» settings, so no extra read is spent.
+  Set<int> daySkip = {};
+  void setDaySkip(Set<int> s) {
+    daySkip = {...s};
+    setBrowse(browseOrder, browseHidden);
   }
 
   void _readBrowse(Map<String, dynamic> j) {
     browseOrder = [for (final x in (j['order'] as List? ?? const [])) '$x'];
     browseHidden = {for (final x in (j['hidden'] as List? ?? const [])) '$x'};
     browseSizes = {for (final e in (j['sizes'] as Map? ?? const {}).entries) '${e.key}': '${e.value}'};
+    daySkip = {for (final x in (j['skip'] as List? ?? const [])) if (x is num) x.toInt()};
   }
 
   /// The developer's corrections: 'p:<selection number>' or 's:<piece id>' → {poet, lines}.

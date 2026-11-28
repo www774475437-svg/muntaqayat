@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../data.dart';
@@ -26,14 +27,16 @@ import 'recitals.dart';
 //   voices/<uid>_<key>   status pending | returned | rejected | approved, the verses' sounds
 //                        (until they reach the repository), and the supervisor's note
 
-/// One accepted recitation, as listed in the repository's index.
+/// One accepted recitation, as listed in the repository's index: one sound for the whole poem,
+/// and the moment each verse starts in it.
 class Voice {
   final String id, key, title, poet, name, base;
-  final List<int> ms; // the length of each verse
-  const Voice(this.id, this.key, this.title, this.poet, this.name, this.base, this.ms);
-  int get seconds => ms.fold<int>(0, (a, b) => a + b) ~/ 1000;
+  final List<int> t;
+  final int dur;
+  const Voice(this.id, this.key, this.title, this.poet, this.name, this.base, this.t, this.dur);
+  int get seconds => dur ~/ 1000;
   String get length => '${Ar.num(seconds ~/ 60)}:${Ar.num(seconds % 60).padLeft(2, '٠')}';
-  String part(int n) => '$base/v/$id/$n.m4a';
+  String get url => '$base/v/$id/all.m4a';
 }
 
 class Voices extends ChangeNotifier {
@@ -43,7 +46,8 @@ class Voices extends ChangeNotifier {
   /// Storage repositories: when one fills, the next is added here.
   static const repos = ['www774475437-svg/muntaqayat-voices'];
   static const maxBytes = 900 * 1000;
-  static const maxVerseSeconds = 40;
+  static const maxSeconds = 180;
+  static const keepDays = 14;
   static const batch = Duration(hours: 3);
 
   static bool get available => !kIsWeb;
@@ -63,7 +67,7 @@ class Voices extends ChangeNotifier {
       final out = <Voice>[];
       for (final e in (jsonDecode(t) as Map).entries) {
         for (final x in e.value as List) {
-          out.add(Voice('${x['id']}', '${x['key']}', '${x['title']}', '${x['poet'] ?? ''}', '${x['name'] ?? 'قارئ'}', 'https://raw.githubusercontent.com/${e.key}/main', [for (final m in x['ms'] as List) (m as num).toInt()]));
+          out.add(Voice('${x['id']}', '${x['key']}', '${x['title']}', '${x['poet'] ?? ''}', '${x['name'] ?? 'قارئ'}', 'https://raw.githubusercontent.com/${e.key}/main', [for (final m in x['t'] as List? ?? const []) (m as num).toInt()], ((x['dur'] ?? 0) as num).toInt()));
         }
       }
       all = out;
@@ -137,14 +141,10 @@ class Voices extends ChangeNotifier {
       }
       try {
         final d = await dir(key);
-        final n = (m['n'] as num).toInt();
-        final parts = <Blob>[];
-        for (var v = 0; v < n; v++) {
-          parts.add(Blob(await File('${d.path}/$v.m4a').readAsBytes()));
-        }
         await _col.doc(docId(key)).set({
           'uid': Cloud.i.uid, 'name': Cloud.i.name, 'publicId': Cloud.i.publicId, 'key': key,
-          'title': m['title'], 'poet': m['poet'], 'ms': m['ms'], 'parts': parts,
+          'title': m['title'], 'poet': m['poet'], 't': m['t'], 'dur': m['dur'],
+          'parts': [Blob(await File('${d.path}/all.m4a').readAsBytes())],
           'status': 'pending', 'stored': false, 'note': '', 'at': now,
         });
         q.remove(key);
@@ -170,10 +170,21 @@ class Voices extends ChangeNotifier {
 
   // ------------------------------------------------------------ the reviewer
 
+  /// What waits for a decision. One that waited two weeks is dropped from the database (its
+  /// owner still has it on his phone and may send it again).
   static Future<List<Map<String, dynamic>>> pending() async {
     try {
       final s = await _col.where('status', isEqualTo: 'pending').limit(30).get();
-      return [for (final d in s.docs) {...d.data(), 'id': d.id}];
+      final limit = DateTime.now().millisecondsSinceEpoch - keepDays * 86400000;
+      final out = <Map<String, dynamic>>[];
+      for (final d in s.docs) {
+        if (((d.data()['at'] ?? 0) as num) < limit) {
+          d.reference.update({'status': 'expired', 'parts': FieldValue.delete()}).catchError((_) {});
+        } else {
+          out.add({...d.data(), 'id': d.id});
+        }
+      }
+      return out;
     } catch (_) {
       return [];
     }
@@ -188,7 +199,7 @@ class Voices extends ChangeNotifier {
       final title = '${x['title']}';
       await Cloud.i.inboxSend('${x['uid']}', switch (status) {
         'approved' => 'قُبل إلقاؤك «$title»، وسيظهر في «القرّاء» باسمك بعد قليل. جزاك الله خيراً.',
-        'returned' => 'رُدّ إلقاؤك «$title» للتعديل: $note\nتسجيلك محفوظ في جوالك: افتحه، وأعد تسجيل البيت الذي فيه الملاحظة وحده، ثم أرسله.',
+        'returned' => 'رُدّ إلقاؤك «$title» للتعديل: $note\nتسجيلك محفوظ في جوالك: افتحه وعدّل توقيت الأبيات، أو أعد التسجيل، ثم أرسله.',
         _ => 'لم يُقبل إلقاؤك «$title».${note.isEmpty ? '' : ' $note'}',
       });
       return true;
@@ -212,7 +223,22 @@ class Voices extends ChangeNotifier {
 
 String _mmss(int ms) => '${Ar.num(ms ~/ 60000)}:${Ar.num((ms ~/ 1000) % 60).padLeft(2, '٠')}';
 
-/// Records a poem verse by verse, plays it back, and sends it.
+/// A first guess for the start of every verse: the time shared out by the length of each one.
+List<int> spreadVerses(List<List<String>> lines, int dur) {
+  final w = [for (final l in lines) (Ar.norm(l.join()).replaceAll(' ', '').length).clamp(6, 400)];
+  final sum = w.fold<int>(0, (a, b) => a + b);
+  final start = dur > 6000 ? 400 : 0, end = dur - (dur > 6000 ? 500 : 0);
+  var acc = 0;
+  final t = <int>[];
+  for (final x in w) {
+    t.add(start + ((end - start) * acc / sum).round());
+    acc += x;
+  }
+  return t;
+}
+
+/// The reader recites the whole poem in one breath, then sets where each verse starts (a first
+/// guess is made for him), hears it with the verses lit, and keeps it on his phone or sends it.
 class VoiceRecordScreen extends StatefulWidget {
   final String voiceKey, title, poet;
   final List<List<String>> lines;
@@ -225,39 +251,41 @@ class _VoiceRecordScreenState extends State<VoiceRecordScreen> {
   final _rec = AudioRecorder();
   final _player = AudioPlayer();
   Directory? _dir;
-  late List<int> ms = List.filled(widget.lines.length, 0);
-  int recording = -1, playing = -1;
-  bool _all = false;
-  int _started = 0;
-  Timer? _cap;
-  String sent = ''; // '', queued, pending, returned, rejected, approved
+  List<int> t = []; // where each verse starts
+  int dur = 0;
+  bool recording = false, playing = false, timed = false;
+  int _started = 0, _pos = 0, _elapsed = 0;
+  Timer? _cap, _clock;
+  String sent = ''; // '', queued, pending, returned, rejected, expired, approved
   String note = '';
   bool agreed = false;
-  StreamSubscription<void>? _done;
+  final _subs = <StreamSubscription<dynamic>>[];
 
   String get _prefs => 'voice:${widget.voiceKey}';
+  String get _file => '${_dir!.path}/all.m4a';
+  bool get has => dur > 0;
 
   @override
   void initState() {
     super.initState();
     _load();
-    _done = _player.onPlayerComplete.listen((_) {
-      if (!mounted) return;
-      if (_all && playing + 1 < ms.length && ms[playing + 1] > 0) {
-        _play(playing + 1, all: true);
-      } else {
-        setState(() => playing = -1);
-      }
-    });
+    _subs.add(_player.onPositionChanged.listen((d) {
+      if (mounted) setState(() => _pos = d.inMilliseconds);
+    }));
+    _subs.add(_player.onPlayerComplete.listen((_) {
+      if (mounted) setState(() => playing = false);
+    }));
   }
 
   Future<void> _load() async {
     _dir = await Voices.dir(widget.voiceKey);
     final p = await SharedPreferences.getInstance();
     try {
-      final l = [for (final x in jsonDecode(p.getString(_prefs) ?? '[]') as List) (x as num).toInt()];
-      for (var v = 0; v < ms.length && v < l.length; v++) {
-        if (File('${_dir!.path}/$v.m4a').existsSync()) ms[v] = l[v];
+      final j = jsonDecode(p.getString(_prefs) ?? '{}');
+      if (j is Map && File(_file).existsSync()) {
+        dur = ((j['dur'] ?? 0) as num).toInt();
+        t = [for (final x in j['t'] as List? ?? const []) (x as num).toInt()];
+        timed = j['timed'] == true;
       }
     } catch (_) {}
     sent = (await Voices.queued()).containsKey(widget.voiceKey) ? 'queued' : (p.getString('voiceSent:${widget.voiceKey}') ?? '');
@@ -274,64 +302,109 @@ class _VoiceRecordScreenState extends State<VoiceRecordScreen> {
     }
   }
 
-  Future<void> _save() async => (await SharedPreferences.getInstance()).setString(_prefs, jsonEncode(ms));
+  Future<void> _save() async => (await SharedPreferences.getInstance()).setString(_prefs, jsonEncode({'dur': dur, 't': t, 'timed': timed}));
 
   @override
   void dispose() {
     _cap?.cancel();
-    _done?.cancel();
+    _clock?.cancel();
+    for (final s in _subs) {
+      s.cancel();
+    }
     _rec.dispose();
     _player.dispose();
     super.dispose();
   }
 
-  Future<void> _start(int v) async {
+  Future<void> _start() async {
     if (_dir == null) return;
+    if (has) {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (d) => AlertDialog(
+          title: const Text('إعادة التسجيل؟'),
+          content: const Text('يُمحى تسجيلك الحالي وتوقيته، وتسجّل القصيدة من أولها.'),
+          actions: [TextButton(onPressed: () => Navigator.pop(d), child: const Text('لا')), FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('أعد التسجيل'))],
+        ),
+      );
+      if (ok != true) return;
+    }
     await _player.stop();
     if (!await _rec.hasPermission()) {
       if (mounted) toast(context, 'اسمح للتطبيق بالميكروفون من إعدادات الجوال');
       return;
     }
-    await _rec.start(const RecordConfig(encoder: AudioEncoder.aacLc, bitRate: 24000, sampleRate: 22050, numChannels: 1), path: '${_dir!.path}/$v.m4a');
+    await _rec.start(const RecordConfig(encoder: AudioEncoder.aacLc, bitRate: 32000, sampleRate: 22050, numChannels: 1), path: _file);
     _started = DateTime.now().millisecondsSinceEpoch;
-    _cap = Timer(const Duration(seconds: Voices.maxVerseSeconds), _stop);
+    _cap = Timer(const Duration(seconds: Voices.maxSeconds), _stop);
+    _clock = Timer.periodic(const Duration(milliseconds: 500), (_) {
+      if (mounted) setState(() => _elapsed = DateTime.now().millisecondsSinceEpoch - _started);
+    });
     setState(() {
-      recording = v;
-      playing = -1;
+      recording = true;
+      playing = false;
+      _elapsed = 0;
     });
   }
 
   Future<void> _stop() async {
     _cap?.cancel();
-    final v = recording;
-    if (v < 0) return;
+    _clock?.cancel();
+    if (!recording) return;
     await _rec.stop();
-    ms[v] = DateTime.now().millisecondsSinceEpoch - _started;
+    dur = DateTime.now().millisecondsSinceEpoch - _started;
+    // the verses are shared out over the recording at once; the reader then moves what is off
+    t = spreadVerses(widget.lines, dur);
+    timed = false;
+    sent = sent == 'returned' ? sent : '';
     await _save();
-    if (mounted) setState(() => recording = -1);
+    if (mounted) setState(() => recording = false);
   }
 
-  Future<void> _play(int v, {bool all = false}) async {
-    if (_dir == null || ms[v] == 0) return;
-    _all = all;
-    await _player.stop();
-    await _player.play(DeviceFileSource('${_dir!.path}/$v.m4a'));
-    if (mounted) setState(() => playing = v);
-  }
-
-  int get _bytes {
-    var n = 0;
-    for (var v = 0; v < ms.length; v++) {
-      final f = File('${_dir?.path}/$v.m4a');
-      if (ms[v] > 0 && f.existsSync()) n += f.lengthSync();
+  Future<void> _play([int? from]) async {
+    if (!has) return;
+    if (playing && from == null) {
+      await _player.pause();
+      return setState(() => playing = false);
     }
-    return n;
+    await _player.play(DeviceFileSource(_file), position: Duration(milliseconds: from ?? (_pos >= dur - 300 ? 0 : _pos)));
+    if (mounted) setState(() => playing = true);
+  }
+
+  int get _now {
+    var at = -1;
+    for (var i = 0; i < t.length; i++) {
+      if (_pos + 120 >= t[i]) at = i;
+    }
+    return at;
+  }
+
+  void _nudge(int v, int by) {
+    setState(() {
+      t[v] = (t[v] + by).clamp(v == 0 ? 0 : t[v - 1], v + 1 < t.length ? t[v + 1] : dur);
+      timed = true;
+    });
+    _save();
+  }
+
+  /// «وقّت هنا»: the verse after the one being heard starts at this moment.
+  void _mark() {
+    final v = _now + 1;
+    if (v <= 0 || v >= t.length) return;
+    setState(() {
+      t[v] = _pos;
+      for (var i = v + 1; i < t.length; i++) {
+        if (t[i] < t[i - 1]) t[i] = t[i - 1];
+      }
+      timed = true;
+    });
+    _save();
   }
 
   Future<void> _send() async {
     if (!Cloud.i.signedIn) return toast(context, 'سجّل الدخول أولاً لترسل إلقاءك');
-    if (_bytes > Voices.maxBytes) return toast(context, 'الإلقاء أطول من الحد المسموح (نحو دقيقتين). اختر قصيدة أقصر أو أسرع قليلاً.');
-    await Voices.queue(widget.voiceKey, {'title': widget.title, 'poet': widget.poet, 'n': ms.length, 'ms': ms});
+    if (File(_file).lengthSync() > Voices.maxBytes) return toast(context, 'الإلقاء أطول من الحد المسموح. اختر قصيدة أقصر.');
+    await Voices.queue(widget.voiceKey, {'title': widget.title, 'poet': widget.poet, 't': t, 'dur': dur});
     if (!mounted) return;
     setState(() => sent = 'queued');
     toast(context, 'يُرسل إلقاؤك مع الدفعة القادمة (خلال ثلاث ساعات والتطبيق مفتوح)، ثم يراجعه المطوّر.');
@@ -339,83 +412,107 @@ class _VoiceRecordScreenState extends State<VoiceRecordScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final count = ms.where((x) => x > 0).length;
-    final total = ms.fold<int>(0, (a, b) => a + b);
-    final complete = count == ms.length;
+    final now = playing || _pos > 0 ? _now : -1;
     final state = switch (sent) {
       'queued' => ('ينتظر الدفعة القادمة ليُرسل إلى المطوّر.', C.accent(context)),
       'pending' => ('وصل إلقاؤك إلى المطوّر وينتظر المراجعة.', C.accent(context)),
-      'returned' => ('رُدّ للتعديل: $note\nأعد تسجيل البيت المقصود وحده ثم أرسل.', const Color(0xFFB3261E)),
+      'returned' => ('رُدّ للتعديل: $note\nعدّل التوقيت أو أعد التسجيل ثم أرسل.', const Color(0xFFB3261E)),
       'rejected' => ('لم يُقبل هذا الإلقاء.${note.isEmpty ? '' : ' $note'}', const Color(0xFFB3261E)),
-      'approved' => ('قُبل إلقاؤك، ويظهر في «القرّاء» باسمك.', const Color(0xFF2E7D32)),
+      'expired' => ('مضى أسبوعان ولم يُراجَع فحُذف من الانتظار. تسجيلك ما زال في جوالك، ولك أن ترسله من جديد.', const Color(0xFFB3261E)),
+      'approved' => ('قُبل إلقاؤك، ويظهر في «القرّاء» وفي صفحة القصيدة باسمك.', const Color(0xFF2E7D32)),
       _ => null,
     };
     return Scaffold(
       appBar: AppBar(title: const Text('سجّل إلقاءك')),
-      body: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 150), children: [
-        SoftCard(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(widget.title, style: TextStyle(fontFamily: verseFont, fontSize: 21, height: 1.6, color: C.ink(context))),
-            if (widget.poet.isNotEmpty) Text(widget.poet, style: TextStyle(color: C.muted(context))),
-            const SizedBox(height: 8),
-            Text('سجّل كل بيت وحده: اضغط الميكروفون، ألقِ البيت، ثم أوقف. إن أخطأت في بيت فأعده وحده. تسجيلك يبقى في جوالك ولا يسمعه أحد حتى ترسله أنت.', style: TextStyle(fontSize: 14, height: 1.7, color: C.muted(context))),
-            const SizedBox(height: 8),
-            Text('سجّلت ${Ar.num(count)} من ${Ar.num(ms.length)} · المدة ${_mmss(total)}', style: TextStyle(fontWeight: FontWeight.w700, color: C.ink(context))),
-            if (state != null) Padding(padding: const EdgeInsets.only(top: 6), child: Text(state.$1, style: TextStyle(height: 1.6, color: state.$2))),
-            const SizedBox(height: 8),
-            Wrap(spacing: 8, runSpacing: 6, children: [
-              OutlinedButton.icon(
-                onPressed: count == 0 || recording >= 0 ? null : () => playing >= 0 ? _player.stop().then((_) => setState(() => playing = -1)) : _play(ms.indexWhere((x) => x > 0), all: true),
-                icon: Icon(playing >= 0 ? Icons.stop_rounded : Icons.play_arrow_rounded, size: 18),
-                label: Text(playing >= 0 ? 'أوقف' : 'استمع إلى ما سجّلت'),
+      body: Column(children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+          child: SoftCard(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(widget.title, style: TextStyle(fontFamily: verseFont, fontSize: 20, height: 1.6, color: C.ink(context))),
+              Text(
+                recording
+                    ? 'يسجّل الآن… ${_mmss(_elapsed)}  (الحد ${Ar.num(Voices.maxSeconds ~/ 60)} دقائق)'
+                    : has
+                        ? 'تسجيلك ${_mmss(dur)} · محفوظ في جوالك، لا يسمعه أحد حتى ترسله.'
+                        : 'ألقِ القصيدة كلها من أولها إلى آخرها بنَفَس متصل، ثم أوقف. بعدها تضبط بداية كل بيت.',
+                style: TextStyle(fontSize: 14, height: 1.7, color: recording ? const Color(0xFFB3261E) : C.muted(context)),
               ),
+              if (state != null) Padding(padding: const EdgeInsets.only(top: 4), child: Text(state.$1, style: TextStyle(height: 1.6, color: state.$2))),
+              const SizedBox(height: 8),
+              Wrap(spacing: 8, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                FilledButton.icon(
+                  style: recording ? FilledButton.styleFrom(backgroundColor: const Color(0xFFB3261E)) : null,
+                  onPressed: recording ? _stop : _start,
+                  icon: Icon(recording ? Icons.stop_rounded : Icons.mic_rounded, size: 18),
+                  label: Text(recording ? 'أوقف التسجيل' : (has ? 'أعد التسجيل' : 'ابدأ التسجيل')),
+                ),
+                if (has && !recording) ...[
+                  OutlinedButton.icon(onPressed: _play, icon: Icon(playing ? Icons.pause_rounded : Icons.play_arrow_rounded, size: 18), label: Text(playing ? 'أوقف' : 'عاين: استمع والأبيات تُضاء')),
+                  OutlinedButton.icon(onPressed: playing ? _mark : null, icon: const Icon(Icons.touch_app_rounded, size: 18), label: const Text('وقّت هنا: بداية البيت التالي')),
+                  TextButton(
+                    onPressed: () {
+                      setState(() {
+                        t = spreadVerses(widget.lines, dur);
+                        timed = false;
+                      });
+                      _save();
+                    },
+                    child: const Text('وزّع تلقائياً'),
+                  ),
+                  Text('${_mmss(_pos)} / ${_mmss(dur)}', style: TextStyle(fontSize: 12.5, color: C.muted(context))),
+                ],
+              ]),
+              if (has && !recording)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text('وُزّعت الأبيات على تسجيلك تقديراً. استمع، وما تقدّم أو تأخّر من الأبيات حرّكه بزرَّي − و + (عُشر ثانية)، أو اضغط «وقّت هنا» عند أول كل بيت.', style: TextStyle(fontSize: 12.5, height: 1.6, color: C.muted(context))),
+                ),
             ]),
+          ),
+        ),
+        Expanded(
+          child: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 150), children: [
+            for (var v = 0; v < widget.lines.length; v++)
+              InkWell(
+                borderRadius: BorderRadius.circular(14),
+                onTap: has && !recording && v < t.length ? () => _play(t[v]) : null,
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 200),
+                  margin: const EdgeInsets.only(bottom: 6),
+                  padding: const EdgeInsets.fromLTRB(12, 6, 4, 6),
+                  decoration: BoxDecoration(color: now == v ? C.accent(context).withValues(alpha: 0.14) : Colors.transparent, borderRadius: BorderRadius.circular(14)),
+                  child: Row(children: [
+                    Expanded(child: VerseLines(widget.lines[v], size: 19, color: now == v ? C.accent(context) : null)),
+                    if (has && !recording && v < t.length) ...[
+                      IconButton(visualDensity: VisualDensity.compact, tooltip: 'أبكر بعُشر ثانية', onPressed: () => _nudge(v, -100), icon: const Icon(Icons.remove_rounded, size: 18)),
+                      Text(_mmss(t[v]), style: TextStyle(fontSize: 11.5, color: C.muted(context))),
+                      IconButton(visualDensity: VisualDensity.compact, tooltip: 'أبعد بعُشر ثانية', onPressed: () => _nudge(v, 100), icon: const Icon(Icons.add_rounded, size: 18)),
+                    ],
+                  ]),
+                ),
+              ),
+            if (has && !recording && sent != 'queued' && sent != 'pending') ...[
+              const SizedBox(height: 10),
+              SoftCard(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('أرسله إلى المطوّر', style: TextStyle(fontWeight: FontWeight.w800, color: C.ink(context))),
+                  const SizedBox(height: 4),
+                  Text('عاين التوقيت أولاً. إن قبله المطوّر ظهر باسمك في «القرّاء» وفي صفحة القصيدة، وصار له رابط تنشره. الشروط: صوتك أنت، بلا موسيقى ولا مؤثرات ولا غناء، وإلقاء واضح سليم اللغة.', style: TextStyle(fontSize: 14, height: 1.7, color: C.muted(context))),
+                  CheckboxListTile(contentPadding: EdgeInsets.zero, controlAffinity: ListTileControlAffinity.leading, value: agreed, onChanged: (v) => setState(() => agreed = v ?? false), title: const Text('هذا صوتي، وعاينتُ التوقيت، وأوافق على نشره باسمي', style: TextStyle(fontSize: 14.5))),
+                  FilledButton.icon(onPressed: agreed ? _send : null, icon: const Icon(Icons.send_rounded, size: 18), label: Text(sent == 'returned' ? 'أرسله بعد التعديل' : 'أرسل إلقائي')),
+                ]),
+              ),
+            ],
           ]),
         ),
-        for (var v = 0; v < widget.lines.length; v++)
-          Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 200),
-              padding: const EdgeInsets.fromLTRB(12, 8, 6, 8),
-              decoration: BoxDecoration(
-                color: playing == v || recording == v ? C.accent(context).withValues(alpha: 0.12) : C.card(context),
-                borderRadius: BorderRadius.circular(18),
-                border: Border.all(color: recording == v ? const Color(0xFFB3261E) : C.line(context)),
-              ),
-              child: Row(children: [
-                Expanded(child: VerseLines(widget.lines[v], size: 19, number: v + 1)),
-                if (ms[v] > 0 && recording != v) ...[
-                  Text(_mmss(ms[v]), style: TextStyle(fontSize: 12, color: C.muted(context))),
-                  IconButton(tooltip: 'استمع', onPressed: recording >= 0 ? null : () => _play(v), icon: const Icon(Icons.play_arrow_rounded)),
-                ],
-                IconButton(
-                  tooltip: recording == v ? 'أوقف' : (ms[v] > 0 ? 'أعد تسجيل هذا البيت' : 'سجّل هذا البيت'),
-                  onPressed: recording >= 0 && recording != v ? null : () => recording == v ? _stop() : _start(v),
-                  icon: Icon(recording == v ? Icons.stop_circle_rounded : (ms[v] > 0 ? Icons.refresh_rounded : Icons.mic_rounded), color: recording == v ? const Color(0xFFB3261E) : C.accent(context), size: 28),
-                ),
-              ]),
-            ),
-          ),
-        const SizedBox(height: 16),
-        if (complete && sent != 'queued' && sent != 'pending') ...[
-          SoftCard(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('أرسله إلى المطوّر', style: TextStyle(fontWeight: FontWeight.w800, color: C.ink(context))),
-              const SizedBox(height: 4),
-              Text('إن قبله ظهر في «القرّاء» باسمك وسمعه الجميع. الشروط: صوتك أنت، بلا موسيقى ولا مؤثرات ولا غناء، وإلقاء واضح سليم اللغة.', style: TextStyle(fontSize: 14, height: 1.7, color: C.muted(context))),
-              CheckboxListTile(contentPadding: EdgeInsets.zero, controlAffinity: ListTileControlAffinity.leading, value: agreed, onChanged: (v) => setState(() => agreed = v ?? false), title: const Text('هذا صوتي، وأوافق على نشره باسمي في التطبيق', style: TextStyle(fontSize: 14.5))),
-              FilledButton.icon(onPressed: agreed ? _send : null, icon: const Icon(Icons.send_rounded, size: 18), label: Text(sent == 'returned' ? 'أرسله بعد التعديل' : 'أرسل إلقائي')),
-            ]),
-          ),
-        ],
       ]),
     );
   }
 }
 
-/// Plays a recitation verse after verse, lighting the verse being heard. [files] for the
-/// reviewer (sounds still in the database), or [voice] for an accepted one in the repository.
+/// Plays a recitation with the verse being heard lit. [waiting] for the reviewer (the sound is
+/// still in the database), or [voice] for an accepted one in the repository.
 class VoicePlayScreen extends StatefulWidget {
   final Voice? voice;
   final Map<String, dynamic>? waiting;
@@ -426,14 +523,15 @@ class VoicePlayScreen extends StatefulWidget {
 
 class _VoicePlayScreenState extends State<VoicePlayScreen> {
   final _player = AudioPlayer();
-  StreamSubscription<void>? _done;
-  int at = -1;
-  List<String> _files = [];
-  late final String key = widget.voice?.key ?? '${widget.waiting!['key']}';
+  final _subs = <StreamSubscription<dynamic>>[];
+  int _pos = 0;
+  bool playing = false, started = false;
+  String? _local;
+  late final String vkey = widget.voice?.key ?? '${widget.waiting!['key']}';
   late final String title = widget.voice?.title ?? '${widget.waiting!['title']}';
   late final String name = widget.voice?.name ?? '${widget.waiting!['name'] ?? 'قارئ'}';
-  late final List<List<String>> lines = linesOfKey(key);
-  late final int n = widget.voice?.ms.length ?? (widget.waiting!['parts'] as List? ?? const []).length;
+  late final List<List<String>> lines = linesOfKey(vkey);
+  late final List<int> t = widget.voice?.t ?? [for (final x in widget.waiting!['t'] as List? ?? const []) (x as num).toInt()];
 
   /// The verses a key points at: a selection of the book, or the poem of a recording.
   static List<List<String>> linesOfKey(String key) {
@@ -449,45 +547,64 @@ class _VoicePlayScreenState extends State<VoicePlayScreen> {
   @override
   void initState() {
     super.initState();
-    _done = _player.onPlayerComplete.listen((_) {
-      if (!mounted) return;
-      at + 1 < n ? _play(at + 1) : setState(() => at = -1);
-    });
+    _subs.add(_player.onPositionChanged.listen((d) {
+      if (mounted) setState(() => _pos = d.inMilliseconds);
+    }));
+    _subs.add(_player.onPlayerComplete.listen((_) {
+      if (mounted) {
+        setState(() {
+          playing = false;
+          started = false;
+          _pos = 0;
+        });
+      }
+    }));
     _prepare();
   }
 
   Future<void> _prepare() async {
     final w = widget.waiting;
     if (w == null) return;
-    // the reviewer hears the sounds from files written for the moment
-    final d = Directory('${(await getTemporaryDirectory()).path}/voice_review/${w['id']}');
-    if (!d.existsSync()) d.createSync(recursive: true);
+    // the reviewer hears the sound from a file written for the moment
     final parts = w['parts'] as List? ?? const [];
-    final out = <String>[];
-    for (var v = 0; v < parts.length; v++) {
-      final f = File('${d.path}/$v.m4a');
-      await f.writeAsBytes((parts[v] as Blob).bytes);
-      out.add(f.path);
-    }
-    if (mounted) setState(() => _files = out);
+    if (parts.isEmpty) return;
+    final d = Directory('${(await getTemporaryDirectory()).path}/voice_review');
+    if (!d.existsSync()) d.createSync(recursive: true);
+    final f = File('${d.path}/${w['id']}.m4a');
+    await f.writeAsBytes((parts.first as Blob).bytes);
+    if (mounted) setState(() => _local = f.path);
   }
 
-  Future<void> _play(int v) async {
-    await _player.stop();
-    final voice = widget.voice;
-    if (voice != null) {
-      await _player.play(UrlSource(voice.part(v)));
-    } else if (v < _files.length) {
-      await _player.play(DeviceFileSource(_files[v]));
-    } else {
-      return;
+  Future<void> _play([int? from]) async {
+    if (playing && from == null) {
+      await _player.pause();
+      return setState(() => playing = false);
     }
-    if (mounted) setState(() => at = v);
+    final Source? src = widget.voice != null ? UrlSource(widget.voice!.url) : (_local == null ? null : DeviceFileSource(_local!));
+    if (src == null) return;
+    if (started && from == null) {
+      await _player.resume();
+    } else {
+      await _player.play(src, position: Duration(milliseconds: from ?? 0));
+      started = true;
+    }
+    if (mounted) setState(() => playing = true);
+  }
+
+  int get _now {
+    var at = -1;
+    if (!started) return at;
+    for (var i = 0; i < t.length; i++) {
+      if (_pos + 120 >= t[i]) at = i;
+    }
+    return at;
   }
 
   @override
   void dispose() {
-    _done?.cancel();
+    for (final s in _subs) {
+      s.cancel();
+    }
     _player.dispose();
     super.dispose();
   }
@@ -496,16 +613,16 @@ class _VoicePlayScreenState extends State<VoicePlayScreen> {
     var note = '';
     if (ask) {
       final c = TextEditingController();
-      final t = await showDialog<String>(
+      final r = await showDialog<String>(
         context: context,
         builder: (d) => AlertDialog(
           title: Text(status == 'returned' ? 'ملاحظتك لصاحب الإلقاء' : 'سبب الرفض'),
-          content: TextField(controller: c, autofocus: true, minLines: 2, maxLines: 4, decoration: InputDecoration(hintText: status == 'returned' ? 'مثلاً: البيت الثالث فيه لحن، أعده' : 'يصله في رسالة خاصة')),
+          content: TextField(controller: c, autofocus: true, minLines: 2, maxLines: 4, decoration: InputDecoration(hintText: status == 'returned' ? 'مثلاً: البيت الثالث متأخر، عدّل توقيته' : 'يصله في رسالة خاصة')),
           actions: [TextButton(onPressed: () => Navigator.pop(d), child: const Text('إلغاء')), FilledButton(onPressed: () => Navigator.pop(d, c.text.trim()), child: const Text('أرسل'))],
         ),
       );
-      if (t == null) return;
-      note = t;
+      if (r == null) return;
+      note = r;
     }
     final ok = await Voices.decide(widget.waiting!, status, note);
     if (!mounted) return;
@@ -514,47 +631,69 @@ class _VoicePlayScreenState extends State<VoicePlayScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis)),
-        body: Column(children: [
+  Widget build(BuildContext context) {
+    final at = _now;
+    return Scaffold(
+      appBar: AppBar(title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis), actions: [
+        if (widget.voice != null)
+          IconButton(
+            tooltip: 'انسخ رابط الإلقاء وشاركه',
+            onPressed: () => Share.share('$title\nإلقاء $name\nhttps://muntaqayat.com/#/v/${widget.voice!.id}'),
+            icon: const Icon(Icons.ios_share_rounded),
+          ),
+      ]),
+      body: Column(children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+          child: Row(children: [
+            Expanded(child: Text('إلقاء $name', style: TextStyle(fontWeight: FontWeight.w700, color: C.accent(context)))),
+            FilledButton.icon(onPressed: _play, icon: Icon(playing ? Icons.pause_rounded : Icons.play_arrow_rounded, size: 18), label: Text(playing ? 'أوقف' : 'استمع')),
+          ]),
+        ),
+        if (widget.waiting != null)
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-            child: Row(children: [
-              Expanded(child: Text('إلقاء $name', style: TextStyle(fontWeight: FontWeight.w700, color: C.accent(context)))),
-              FilledButton.icon(
-                onPressed: () => at >= 0 ? _player.stop().then((_) => setState(() => at = -1)) : _play(0),
-                icon: Icon(at >= 0 ? Icons.stop_rounded : Icons.play_arrow_rounded, size: 18),
-                label: Text(at >= 0 ? 'أوقف' : 'استمع'),
-              ),
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: Wrap(spacing: 8, runSpacing: 6, children: [
+              FilledButton.tonalIcon(onPressed: () => _decide('approved'), icon: const Icon(Icons.check_rounded, size: 18), label: const Text('اقبله')),
+              OutlinedButton(onPressed: () => _decide('returned', ask: true), child: const Text('ردّه للتعديل')),
+              OutlinedButton(onPressed: () => _decide('rejected', ask: true), child: const Text('ارفضه نهائياً')),
             ]),
           ),
-          if (widget.waiting != null)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-              child: Wrap(spacing: 8, runSpacing: 6, children: [
-                FilledButton.tonalIcon(onPressed: () => _decide('approved'), icon: const Icon(Icons.check_rounded, size: 18), label: const Text('اقبله')),
-                OutlinedButton(onPressed: () => _decide('returned', ask: true), child: const Text('ردّه للتعديل')),
-                OutlinedButton(onPressed: () => _decide('rejected', ask: true), child: const Text('ارفضه نهائياً')),
-              ]),
-            ),
-          Expanded(
-            child: ListView.builder(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 140),
-              itemCount: n,
-              itemBuilder: (context, v) => InkWell(
-                borderRadius: BorderRadius.circular(14),
-                onTap: () => _play(v),
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 200),
-                  margin: const EdgeInsets.only(bottom: 6),
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                  decoration: BoxDecoration(color: at == v ? C.accent(context).withValues(alpha: 0.14) : Colors.transparent, borderRadius: BorderRadius.circular(14)),
-                  child: v < lines.length ? VerseLines(lines[v], size: 21, color: at == v ? C.accent(context) : null) : Text('البيت ${Ar.num(v + 1)}', style: TextStyle(color: C.muted(context))),
-                ),
+        Expanded(
+          child: ListView.builder(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 140),
+            itemCount: lines.isEmpty ? t.length : lines.length,
+            itemBuilder: (context, v) => InkWell(
+              borderRadius: BorderRadius.circular(14),
+              onTap: v < t.length ? () => _play(t[v]) : null,
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 200),
+                margin: const EdgeInsets.only(bottom: 6),
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                decoration: BoxDecoration(color: at == v ? C.accent(context).withValues(alpha: 0.14) : Colors.transparent, borderRadius: BorderRadius.circular(14)),
+                child: v < lines.length ? VerseLines(lines[v], size: 21, color: at == v ? C.accent(context) : null) : Text('البيت ${Ar.num(v + 1)}', style: TextStyle(color: C.muted(context))),
               ),
             ),
           ),
-        ]),
+        ),
+      ]),
+    );
+  }
+}
+
+/// A shared link to an accepted recitation: the list is read first, then it opens.
+class VoiceLink extends StatelessWidget {
+  final String id;
+  final Widget home;
+  const VoiceLink({super.key, required this.id, required this.home});
+  @override
+  Widget build(BuildContext context) => FutureBuilder<void>(
+        future: Future.wait([Recitals.i.load(), Voices.i.load(fresh: true)]),
+        builder: (context, snap) {
+          if (snap.connectionState != ConnectionState.done) return const Scaffold(body: Center(child: CircularProgressIndicator()));
+          final v = Voices.i.all.where((x) => x.id == id).firstOrNull;
+          return v == null ? home : VoicePlayScreen(voice: v);
+        },
       );
 }
 
@@ -600,7 +739,7 @@ class _VoiceReviewScreenState extends State<VoiceReviewScreen> {
                       Expanded(
                         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                           Text('${x['title']}', maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontFamily: verseFont, fontSize: 19, height: 1.5, color: C.ink(context))),
-                          Text('${x['name']} · ${x['publicId'] ?? ''} · ${Ar.num((x['parts'] as List? ?? const []).length)} بيتاً', style: TextStyle(fontSize: 13, color: C.muted(context))),
+                          Text('${x['name']} · ${x['publicId'] ?? ''} · ${_mmss(((x['dur'] ?? 0) as num).toInt())}', style: TextStyle(fontSize: 13, color: C.muted(context))),
                         ]),
                       ),
                     ]),

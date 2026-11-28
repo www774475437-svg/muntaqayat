@@ -1,8 +1,8 @@
 """Copies accepted readers' recitations from the app's database into v/<id>/<n>.m4a.
 
-The app keeps a recitation in `voices/{id}` (one sound per verse) until it is accepted. Records
+The app keeps a recitation in `voices/{id}` (one sound, and where each verse starts in it) until it is accepted. Records
 that are accepted («approved») and not yet settled («stored» false) are readable without an
-account; this script writes each verse's sound and lists the recitation in index.json, which the
+account; this script writes the sound to v/<id>/all.m4a and lists the recitation in index.json, which the
 app reads instead of the database. A recitation the developer later removes («removed») is cleared.
 """
 import base64
@@ -61,10 +61,10 @@ def main():
         d = f'v/{vid}'
         shutil.rmtree(d, ignore_errors=True)
         os.makedirs(d)
-        for n, b in enumerate(raw):
-            open(f'{d}/{n}.m4a', 'wb').write(b)
-        ms = [int(x.get('integerValue', 0)) for x in f.get('ms', {}).get('arrayValue', {}).get('values', [])][:len(raw)]
-        by[vid] = {'id': vid, 'key': text(f, 'key')[:80], 'title': text(f, 'title')[:200], 'poet': text(f, 'poet')[:120], 'name': text(f, 'name')[:80], 'ms': ms}
+        open(f'{d}/all.m4a', 'wb').write(raw[0])
+        nums = lambda k: [int(x.get('integerValue', 0)) for x in f.get(k, {}).get('arrayValue', {}).get('values', [])]
+        by[vid] = {'id': vid, 'key': text(f, 'key')[:80], 'title': text(f, 'title')[:200], 'poet': text(f, 'poet')[:120], 'name': text(f, 'name')[:80],
+                   't': nums('t')[:400], 'dur': int(f.get('dur', {}).get('integerValue', 0))}
         print('added', d)
     for doc in waiting('removed'):
         vid = doc['name'].rsplit('/', 1)[-1]

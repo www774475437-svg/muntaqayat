@@ -21,7 +21,7 @@ import 'screens/search.dart';
 import 'screens/shawahid.dart' show ShahidPieceScreen;
 import 'screens/today.dart';
 import 'screens/vault.dart' show Vault;
-import 'screens/voices.dart' show Voices;
+import 'screens/voices.dart' show Voices, VoiceLink;
 import 'screens/recitals.dart' show Recitals, RecitalLink;
 import 'services/cloud.dart';
 import 'services/device.dart';
@@ -99,6 +99,11 @@ class MuntaqayatApp extends StatelessWidget {
           final v = RegExp(r'^/r/([\w-]{6,})(?:/(\d+))?').firstMatch(s.name ?? '');
           if (v != null) {
             return MaterialPageRoute(settings: s, builder: (_) => RecitalLink(id: v.group(1)!, at: int.tryParse(v.group(2) ?? '') ?? 0, home: const Shell()));
+          }
+          // An accepted recitation of a reader: …/#/v/<id>
+          final vo = RegExp(r'^/v/([\w-]{6,})').firstMatch(s.name ?? '');
+          if (vo != null) {
+            return MaterialPageRoute(settings: s, builder: (_) => VoiceLink(id: vo.group(1)!, home: const Shell()));
           }
           return MaterialPageRoute(settings: s, builder: (_) => IntroScreen.needed ? const IntroScreen() : const Shell());
         },

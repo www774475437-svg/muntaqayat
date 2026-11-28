@@ -466,7 +466,10 @@ class RecitalScreen extends StatefulWidget {
 
   /// Opened from a shared link: starts at this hemistich.
   final int? startAt;
-  const RecitalScreen({super.key, required this.recital, this.review = false, this.queue = const [], this.startAt});
+
+  /// «إلقاء اليوم»: starts by itself, and begins again when it ends, until the page is left.
+  final bool loop;
+  const RecitalScreen({super.key, required this.recital, this.review = false, this.queue = const [], this.startAt, this.loop = false});
   @override
   State<RecitalScreen> createState() => _RecitalScreenState();
 }
@@ -474,6 +477,7 @@ class RecitalScreen extends StatefulWidget {
 class _RecitalScreenState extends State<RecitalScreen> {
   late final YoutubePlayerController _c = YoutubePlayerController.fromVideoId(
     videoId: widget.recital.id,
+    autoPlay: widget.loop,
     params: const YoutubePlayerParams(showFullscreenButton: false),
   );
   Timer? _tick;
@@ -534,6 +538,11 @@ class _RecitalScreenState extends State<RecitalScreen> {
         if (n != null && !_moved && _c.value.playerState == PlayerState.ended) {
           _moved = true;
           if (mounted) Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => RecitalScreen(recital: n, queue: widget.queue)));
+          return;
+        }
+        if (widget.loop && n == null && _c.value.playerState == PlayerState.ended) {
+          _c.seekTo(seconds: 0, allowSeekAhead: true);
+          _c.playVideo();
           return;
         }
         final s = await _c.currentTime;
@@ -786,7 +795,21 @@ class _RecitalScreenState extends State<RecitalScreen> {
                           Expanded(
                             child: Align(
                               alignment: lastOfVerse && n > 0 && _verseOf[n - 1] == verse ? AlignmentDirectional.centerEnd : AlignmentDirectional.centerStart,
-                              child: Text(_parts[n], style: TextStyle(fontFamily: verseFont, fontSize: 21, height: 1.7, fontWeight: lit ? FontWeight.w700 : FontWeight.w400, color: lit ? C.accent(context) : C.ink(context))),
+                              child: lit
+                                  ? Builder(builder: (context) {
+                                      // word by word: the words already said are in the full colour, the rest wait
+                                      final words = _parts[n].split(' ');
+                                      final from = _times[n], to = _endOf(n);
+                                      final k = to <= from ? words.length : (((_ms - from) / (to - from)) * words.length).floor().clamp(0, words.length - 1);
+                                      return Text.rich(
+                                        TextSpan(children: [
+                                          for (var w = 0; w < words.length; w++)
+                                            TextSpan(text: '${words[w]}${w + 1 < words.length ? ' ' : ''}', style: TextStyle(color: w <= k ? C.accent(context) : C.accent(context).withValues(alpha: 0.38))),
+                                        ]),
+                                        style: TextStyle(fontFamily: verseFont, fontSize: 21, height: 1.7, fontWeight: FontWeight.w700),
+                                      );
+                                    })
+                                  : Text(_parts[n], style: TextStyle(fontFamily: verseFont, fontSize: 21, height: 1.7, fontWeight: FontWeight.w400, color: C.ink(context))),
                             ),
                           ),
                           if (_reviewing && !_editing && has)

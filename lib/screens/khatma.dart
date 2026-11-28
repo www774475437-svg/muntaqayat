@@ -243,6 +243,9 @@ class _KhatmaScreenState extends State<KhatmaScreen> {
 
 /// «قصيدة الغد»: readers choose between three verses, and the one with most votes is «اختيار القرّاء»
 /// of the next day. A vote leaves the phone with the likes, in the same three-hour batch.
+/// The developer stopped voting for everyone; the page still shows the verses.
+const votingOpen = false;
+
 class VoteScreen extends StatefulWidget {
   const VoteScreen({super.key});
   @override
@@ -332,7 +335,7 @@ class _VoteScreenState extends State<VoteScreen> {
           ),
           const SizedBox(height: 22),
           Text('صوّت لقصيدة الغد', style: TextStyle(fontWeight: FontWeight.w800, color: C.ink(context))),
-          Text('صوت واحد في اليوم. الأصوات تُجمع مع الإعجابات كل ثلاث ساعات، فيتأخر ظهور العدد قليلاً.', style: TextStyle(fontSize: 13, height: 1.6, color: C.muted(context))),
+          Text(votingOpen ? 'صوت واحد في اليوم. الأصوات تُجمع مع الإعجابات كل ثلاث ساعات، فيتأخر ظهور العدد قليلاً.' : 'التصويت موقوف الآن. هذه أبيات مرشّحة تقرؤها.', style: TextStyle(fontSize: 13, height: 1.6, color: C.muted(context))),
           const SizedBox(height: 8),
           for (final x in now)
             Padding(
@@ -348,7 +351,7 @@ class _VoteScreenState extends State<VoteScreen> {
                     voted == _id(_day, x)
                         ? const Icon(Icons.how_to_vote_rounded, color: Color(0xFF2E7D32))
                         : FilledButton.tonal(
-                            onPressed: voted != null || _p == null
+                            onPressed: !votingOpen || voted != null || _p == null
                                 ? null
                                 : () {
                                     LikeCounts.i.add(_id(_day, x), true);
@@ -366,4 +369,125 @@ class _VoteScreenState extends State<VoteScreen> {
       ),
     );
   }
+}
+
+/// Under «بيت اليوم» on the first page: today's recitation, and the part of the khatma in hand.
+class TodayCards extends StatefulWidget {
+  const TodayCards({super.key});
+  @override
+  State<TodayCards> createState() => _TodayCardsState();
+}
+
+class _TodayCardsState extends State<TodayCards> {
+  @override
+  void initState() {
+    super.initState();
+    Khatma.i.load();
+    Recitals.i.load();
+  }
+
+  /// A different recording every day, the same for everyone; those with their text come first.
+  static Recital? ofDay() {
+    final all = Recitals.i.shown;
+    if (all.isEmpty) return null;
+    final withText = [for (final r in all) if (Recitals.i.times.containsKey(r.id) || Recitals.i.qasaid.any((q) => q.rec.contains(r.id))) r];
+    final list = withText.length >= 7 ? withText : all;
+    return list[(Khatma.today * 17) % list.length];
+  }
+
+  Widget _card(BuildContext context, IconData icon, String head, String title, String sub, VoidCallback onTap) => Expanded(
+        child: SoftCard(
+          padding: const EdgeInsets.all(14),
+          onTap: onTap,
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              RoundIcon(icon, size: 38),
+              const SizedBox(width: 8),
+              Expanded(child: Text(head, style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: C.accent(context)))),
+            ]),
+            const SizedBox(height: 8),
+            Text(title, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontFamily: verseFont, fontSize: 17, height: 1.5, color: C.ink(context))),
+            Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: C.muted(context))),
+          ]),
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: Listenable.merge([Recitals.i, Khatma.i]),
+        builder: (context, _) {
+          final r = ofDay();
+          if (r == null) return const SizedBox.shrink();
+          final k = Khatma.i;
+          final cur = Recitals.i.shown.where((x) => x.id == k.rid).firstOrNull;
+          return Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
+            child: IntrinsicHeight(
+              child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                _card(context, Icons.play_arrow_rounded, 'إلقاء اليوم', r.title, 'بصوت ${r.reciter}${r.length.isEmpty ? '' : ' · ${r.length}'}', () => push(context, RecitalScreen(recital: r, loop: true))),
+                const SizedBox(width: 10),
+                cur == null
+                    ? _card(context, Icons.flag_outlined, 'ختمة الشعر', 'ابدأ ختمتك', 'قصيدة مسموعة كل أسبوع', () => push(context, const KhatmaScreen()))
+                    : _card(context, Icons.flag_outlined, 'ختمتك', cur.title, 'حفظت ${Ar.num(k.done.length)} مقاطع · أكمل اليوم', () => push(context, const KhatmaScreen())),
+              ]),
+            ),
+          );
+        },
+      );
+}
+
+/// Developer: the verses of the coming days, to read ahead and take out what does not suit.
+class UpcomingDaysScreen extends StatelessWidget {
+  const UpcomingDaysScreen({super.key});
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: const Text('أبيات الأيام القادمة')),
+        body: ListenableBuilder(
+          listenable: Store.i,
+          builder: (context, _) {
+            final now = DateTime.now();
+            final skip = Store.i.daySkip;
+            return ListView.builder(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 140),
+              itemCount: 201 + (skip.isEmpty ? 0 : 1),
+              itemBuilder: (context, i) {
+                if (i == 0) {
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: Text('بيت اليوم وبيت الذهب لمئتَي يوم قادمة. ما لا يناسب اضغط «أبعده»، فيأخذ يومَه البيتُ الذي بعده عند كل القرّاء، بلا قراءات زائدة.${skip.isEmpty ? '' : '\nأبعدتَ ${Ar.num(skip.length)} بيتاً.'}', style: TextStyle(height: 1.7, color: C.muted(context))),
+                  );
+                }
+                if (i == 201) {
+                  return TextButton(onPressed: () => Store.i.setDaySkip({}), child: const Text('أرجِع كل ما أبعدتُه'));
+                }
+                final day = now.add(Duration(days: i - 1));
+                final p = Library.poemOfDay(day);
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: SoftCard(
+                    padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
+                    onTap: () => openPoem(context, p),
+                    child: Row(children: [
+                      Expanded(
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Text(i == 1 ? 'اليوم' : (i == 2 ? 'غداً' : 'بعد ${Ar.num(i - 1)} يوماً · ${Ar.num(day.day)}/${Ar.num(day.month)}'), style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: C.accent(context))),
+                          VerseLines(p.firstVerse, size: 18),
+                          Text(p.poet, style: TextStyle(fontSize: 12.5, color: C.muted(context))),
+                        ]),
+                      ),
+                      TextButton(
+                        onPressed: () {
+                          Store.i.setDaySkip({...skip, p.id});
+                          toast(context, 'أُبعد، وحلّ محله البيت الذي بعده');
+                        },
+                        child: const Text('أبعده', style: TextStyle(color: Color(0xFFB3261E))),
+                      ),
+                    ]),
+                  ),
+                );
+              },
+            );
+          },
+        ),
+      );
 }

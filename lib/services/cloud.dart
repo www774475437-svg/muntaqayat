@@ -567,7 +567,7 @@ class Cloud extends ChangeNotifier {
         'payLink': s.payLink,
         'shuruh': jsonEncode(s.shuruh),
         'diwan': jsonEncode(s.diwan),
-        'browse': jsonEncode({'order': s.browseOrder, 'hidden': s.browseHidden.toList(), 'sizes': s.browseSizes}),
+        'browse': jsonEncode({'order': s.browseOrder, 'hidden': s.browseHidden.toList(), 'sizes': s.browseSizes, 'skip': s.daySkip.toList()}),
         'features': s.features,
         'bannedDevices': bannedDevices,
         'mods': jsonEncode(mods),

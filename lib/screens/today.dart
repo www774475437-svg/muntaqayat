@@ -14,6 +14,7 @@ import 'poem.dart';
 import '../services/device.dart';
 import '../services/words.dart';
 import 'golden.dart';
+import 'khatma.dart' show TodayCards;
 import 'proverbs_quiz.dart';
 
 class TodayScreen extends StatelessWidget {
@@ -167,6 +168,7 @@ class TodayScreen extends StatelessWidget {
             IconButton(tooltip: 'مشاركة', visualDensity: VisualDensity.compact, iconSize: 19, onPressed: () => shareSheet(context, day, day.firstVerse), icon: Icon(Icons.ios_share_rounded, color: C.ink(context))),
           ]),
         ),
+        const TodayCards(),
         const MajlisCard(),
         if (season() case final se?) ...[
           SectionTitle(se.$1, onMore: () => openList(context, se.$1, se.$2)),
