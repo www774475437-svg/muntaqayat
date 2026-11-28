@@ -45,13 +45,46 @@ class Recitals extends ChangeNotifier {
   List<Recital> all = [];
   List<Qasida> qasaid = [];
 
-  /// The whole poem a recording recites, when the app holds its text.
+  /// The whole poem a recording recites, when the app holds its text: one of the whole poems
+  /// added for the reciters, or a piece of «كتب الشعر» (a diwan with its commentary) that opens
+  /// with the same hemistich. A piece the developer has not shown yet is seen by the staff only.
+  final _whole = <String, Qasida?>{};
   Qasida? qasidaOf(Recital r) {
     for (final q in qasaid) {
       if (q.rec.contains(r.id)) return q;
     }
-    return null;
+    if (_whole.containsKey(r.id)) {
+      final q = _whole[r.id];
+      return q == null || q.checked || Cloud.i.isStaff ? q : null;
+    }
+    final m = _pieces ??= () {
+      final m = <String, Shahid>{};
+      for (final x in Library.shawahid) {
+        if (x.lines.length < 3 || x.lines.first.isEmpty) continue;
+        final k = _key(x.lines.first.first);
+        if (k.length < 8) continue;
+        final old = m[k];
+        if (old == null || x.lines.length > old.lines.length) m[k] = x;
+      }
+      return m;
+    }();
+    final x = m[_key(r.title)];
+    final q = x == null
+        ? null
+        : Qasida(
+            x.id, r.title, x.poet.isNotEmpty ? x.poet : r.poet, x.era, x.citeLine, x.fromBook ? (Library.verseBooks[x.scholar] ?? x.scholar) : x.book,
+            // «checked» here means: the developer showed this piece to readers
+            x.shown, [r.id], x.lines,
+            {
+              for (final (n, t) in x.sharh)
+                if (n >= 1) n - 1: t
+            },
+          );
+    _whole[r.id] = q;
+    return q == null || q.checked || Cloud.i.isStaff ? q : null;
   }
+
+  Map<String, Shahid>? _pieces;
   Set<String> hidden = {};
 
   /// Video → the start of each hemistich in milliseconds, in the poem's order.
@@ -535,7 +568,7 @@ class _RecitalScreenState extends State<RecitalScreen> {
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
             child: Align(
               alignment: AlignmentDirectional.centerStart,
-              child: Text('${_q!.title} · ${Ar.num(_q!.lines.length)} بيتاً${_q!.checked ? '' : ' · تحتاج مقابلة أخيرة'}\n${_q!.source}', style: TextStyle(fontSize: 12.5, height: 1.6, color: C.muted(context))),
+              child: Text('${Ar.num(_q!.lines.length)} بيتاً${_q!.checked ? '' : (Recitals.i.qasaid.contains(_q) ? ' · تحتاج مقابلة أخيرة' : ' · لم تُظهرها للقرّاء بعد: يراها المشرفون فقط')}\n${_q!.source}', style: TextStyle(fontSize: 12.5, height: 1.6, color: C.muted(context))),
             ),
           ),
         if (_loop != null)
