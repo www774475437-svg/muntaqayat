@@ -197,6 +197,9 @@ jobs:
       - name: Privacy page
         run: cp -r tool/web_pages/. build/web/
 
+      - name: Static pages for search engines (a page for every piece, poet and chapter, and the sitemap)
+        run: python3 tool/seo/build.py build/web
+
       - name: Publish website (gh-pages branch)
         uses: peaceiris/actions-gh-pages@v4
         with:

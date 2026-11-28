@@ -39,6 +39,8 @@ if 'id="loading"' not in h:
       if (l) { l.style.opacity = 0; setTimeout(function () { l.remove(); }, 450); }
     });
   </script>''', 1)
+if 'href="/s/poets.html"' not in h:
+    h = h.replace("</body>", '  <noscript><a href="/s/poets.html">الشعراء</a> · <a href="/s/chapters.html">أبواب الشعر</a></noscript>\n</body>', 1)
 index.write_text(h, encoding="utf-8")
 
 mf = Path("web/manifest.json")
