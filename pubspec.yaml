@@ -29,7 +29,7 @@ dependencies:
   http: ^1.2.0
   image_picker: ^1.1.0
   image: ^4.2.0
-  record: ^5.1.0
+  record: ^6.0.0
   path_provider: ^2.1.0
 
 dev_dependencies:
