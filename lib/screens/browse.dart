@@ -7,6 +7,7 @@ import '../main.dart';
 import '../ui.dart';
 import 'extras.dart';
 import 'lists.dart';
+import 'recitals.dart';
 import 'majlis.dart';
 import 'games.dart';
 import 'mutun.dart';
@@ -135,6 +136,7 @@ class BrowseScreen extends StatelessWidget {
       'shawahid': () => push(context, const ShawahidScreen()),
       'whosaid': () => push(context, const WhoSaidScreen()),
       'books': () => push(context, const VerseBooksScreen()),
+      'reciters': () => push(context, const RecitersScreen()),
     };
     String sub(BrowsePick x) => switch (x.id) {
           'book' => 'العلامة الخضراء · ${Ar.num(Library.bookPoems.length)}',
@@ -440,6 +442,7 @@ class BrowsePick {
     BrowsePick('iman', Icons.auto_stories_outlined, 'أبواب الإيمان', 'والرقائق'),
     BrowsePick('general', Icons.format_list_bulleted_rounded, 'الأبواب العامة', 'حكمة وأخلاق وأدب'),
     BrowsePick('diwan', Icons.mosque_outlined, 'ديوان العلماء والصحابة', 'ابن القيم، ابن تيمية، الشافعي، الخنساء، حسان…', wide: true),
+    BrowsePick('reciters', Icons.graphic_eq_rounded, 'القرّاء', 'قصائد مسموعة بإلقاء أسامة النهاري وأسامة الواعظ', wide: true),
     BrowsePick('book', Icons.menu_book_rounded, 'أبيات الكتاب', 'العلامة الخضراء'),
     BrowsePick('verified', Icons.verified_rounded, 'الأبيات الموثّقة', 'العلامة الزرقاء'),
     BrowsePick('amthal', Icons.format_quote_rounded, 'أمثال من الشعر', 'أكثر من ألفَي بيت سائر'),
@@ -464,10 +467,12 @@ class BrowsePick {
     if (order.isEmpty) return all;
     final by = {for (final x in all) x.id: x};
     return [
+      // «القرّاء» came after the developer set his order: it opens the list until he moves it
+      if (!order.contains('reciters')) by['reciters']!,
       for (final id in order)
         if (by.containsKey(id)) by[id]!,
       for (final x in all)
-        if (!order.contains(x.id)) x,
+        if (!order.contains(x.id) && x.id != 'reciters') x,
     ];
   }
 }

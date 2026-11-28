@@ -453,8 +453,13 @@ class _UserScreenState extends State<UserScreen> {
   List<String> get _titles => [for (final t in g['titles'] as List? ?? const []) '$t'];
 
   Future<void> _setTitles(List<String> t) async {
+    final had = _titles.contains(earlyTitle);
     final ok = await Cloud.i.setTitles(uid, t);
     if (ok) _g('titles', t);
+    // the early-member badge comes with a word from the developer, in the bell and in his messages
+    if (ok && !had && t.contains(earlyTitle)) {
+      await Cloud.i.inboxSend(uid, 'ميّزك أبو عبد الرحمن أحمد الأثري، وأضاف لك شارة «من الأوائل» البرونزية؛ لأنك من أوائل من سجّلوا في «منتقيات الشعر». تظهر الشارة بجانب اسمك في صفحتك وفي المنتدى وفي اقتباساتك. شكراً لك على سبقك.');
+    }
     if (mounted) toast(context, ok ? 'حُفظت الشارات' : 'تعذّر الحفظ');
   }
 

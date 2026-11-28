@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
@@ -534,6 +535,34 @@ class _RecitalScreenState extends State<RecitalScreen> {
     );
   }
 
+  /// A first guess for every hemistich: the time of the recording shared out by the length of
+  /// each one. It starts where the first hemistich was timed by hand (or a little after the
+  /// beginning), and the developer then moves what is early or late.
+  Future<void> _spread() async {
+    var total = widget.recital.seconds * 1000;
+    if (total <= 0) {
+      try {
+        total = ((await _c.duration) * 1000).round();
+      } catch (_) {}
+    }
+    if (total <= 0 || _parts.isEmpty) {
+      if (mounted) toast(context, 'شغّل التسجيل أولاً حتى تُعرف مدّته');
+      return;
+    }
+    final start = _t.isNotEmpty ? _t.first : min(3000, total ~/ 30);
+    final end = total - min(2000, total ~/ 40);
+    final w = [for (final h in _parts) max(4, Ar.norm(h).replaceAll(' ', '').length)];
+    final sum = w.fold<int>(0, (a, b) => a + b);
+    var acc = 0;
+    final t = <int>[];
+    for (final x in w) {
+      t.add(start + ((end - start) * acc / sum).round());
+      acc += x;
+    }
+    setState(() => _t = t);
+    if (mounted) toast(context, 'وُزّع الوقت تقديراً. استمع وعدّل ما تقدّم أو تأخّر ثم احفظ.');
+  }
+
   String _clock(int ms) => '${ms ~/ 60000}:${((ms % 60000) / 1000).toStringAsFixed(2).padLeft(5, '0')}';
 
   @override
@@ -601,7 +630,7 @@ class _RecitalScreenState extends State<RecitalScreen> {
                         padding: const EdgeInsets.only(bottom: 8),
                         child: Text(
                           _editing
-                              ? 'شغّل التسجيل، واضغط «وقّت هنا» عند أول كل شطر. ثم عدّل بالأزرار الصغيرة واحفظ.'
+                              ? 'شغّل التسجيل، واضغط «وقّت هنا» عند أول كل شطر. أو وقّت الشطر الأول وحده ثم «وزّع تلقائياً»، وعدّل بالأزرار الصغيرة واحفظ.'
                               : timed
                                   ? 'اضغط على أي شطر: استمع منه إلى الآخر، أو كرّره، أو كرّر بيته.'
                                   : _q != null
@@ -686,6 +715,11 @@ class _RecitalScreenState extends State<RecitalScreen> {
             icon: const Icon(Icons.touch_app_rounded, size: 18),
             label: Text(_t.length >= _parts.length ? 'اكتملت الأشطر' : 'وقّت هنا: الشطر ${Ar.num(_t.length + 1)}'),
           ),
+          OutlinedButton.icon(
+            onPressed: _spread,
+            icon: const Icon(Icons.auto_fix_high_rounded, size: 18),
+            label: const Text('وزّع تلقائياً'),
+          ),
           OutlinedButton(onPressed: _t.isEmpty ? null : () => setState(() => _t.removeLast()), child: const Text('تراجع')),
           OutlinedButton(onPressed: _t.isEmpty ? null : () => setState(() => _t.clear()), child: const Text('امسح الكل')),
           FilledButton.tonal(
@@ -764,41 +798,102 @@ extension on _RecitalScreenState {
   }
 }
 
-/// «استمع» on a poem's page: shown only when one of the reciters recorded it.
-class ListenButton extends StatelessWidget {
+/// «استمع» on a poem's page: a coloured bar over the verses, one for each reciter who recorded
+/// the poem, with the length of the recording and a moving sign that there is a voice to hear.
+class ListenBar extends StatelessWidget {
   final Poem poem;
-  const ListenButton({super.key, required this.poem});
+  const ListenBar({super.key, required this.poem});
   @override
   Widget build(BuildContext context) => ListenableBuilder(
         listenable: Recitals.i,
         builder: (context, _) {
           final l = Recitals.i.forPoem(poem);
           if (l.isEmpty) return const SizedBox.shrink();
-          return IconButton(
-            tooltip: 'استمع: إلقاء ${l.first.reciter}',
-            icon: const Icon(Icons.headphones_rounded),
-            onPressed: () {
-              if (l.length == 1) return push(context, RecitalScreen(recital: l.first));
-              showModalBottomSheet<void>(
-                context: context,
-                showDragHandle: true,
-                builder: (s) => SafeArea(
-                  child: Column(mainAxisSize: MainAxisSize.min, children: [
-                    for (final r in l)
-                      ListTile(
-                        leading: const Icon(Icons.play_arrow_rounded),
-                        title: Text('إلقاء ${r.reciter}'),
-                        subtitle: Text(r.length),
-                        onTap: () {
-                          Navigator.pop(s);
-                          push(context, RecitalScreen(recital: r));
-                        },
-                      ),
-                  ]),
-                ),
-              );
-            },
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 14),
+            child: Column(children: [
+              for (final r in l) Padding(padding: const EdgeInsets.only(bottom: 6), child: ListenStrip(recital: r)),
+            ]),
           );
         },
       );
+}
+
+const listenA = Color(0xFF0E7C7B), listenB = Color(0xFF14506E);
+
+class ListenStrip extends StatefulWidget {
+  final Recital recital;
+  const ListenStrip({super.key, required this.recital});
+  @override
+  State<ListenStrip> createState() => _ListenStripState();
+}
+
+class _ListenStripState extends State<ListenStrip> with SingleTickerProviderStateMixin {
+  late final AnimationController _a = AnimationController(vsync: this, duration: const Duration(milliseconds: 1400))..repeat();
+
+  @override
+  void dispose() {
+    _a.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final r = widget.recital;
+    final mins = r.seconds <= 0 ? '' : (r.seconds < 60 ? 'أقل من دقيقة' : '${r.length} دقيقة');
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(18),
+        onTap: () => push(context, RecitalScreen(recital: r)),
+        child: Ink(
+          padding: const EdgeInsets.fromLTRB(12, 10, 14, 10),
+          decoration: BoxDecoration(
+            gradient: const LinearGradient(colors: [listenA, listenB], begin: AlignmentDirectional.centerStart, end: AlignmentDirectional.centerEnd),
+            borderRadius: BorderRadius.circular(18),
+            boxShadow: [BoxShadow(color: listenA.withValues(alpha: 0.28), blurRadius: 12, offset: const Offset(0, 4))],
+          ),
+          child: Row(children: [
+            AnimatedBuilder(
+              animation: _a,
+              builder: (context, child) {
+                final t = Curves.easeInOut.transform(_a.value < 0.5 ? _a.value * 2 : (1 - _a.value) * 2);
+                return Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: Colors.white,
+                    boxShadow: [BoxShadow(color: Colors.white.withValues(alpha: 0.55 * (1 - t)), blurRadius: 2, spreadRadius: 9 * t)],
+                  ),
+                  child: child,
+                );
+              },
+              child: const Icon(Icons.play_arrow_rounded, color: listenB, size: 30),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('استمع بصوت ${r.reciter}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800, color: Colors.white)),
+                if (mins.isNotEmpty) Text(mins, style: const TextStyle(fontSize: 12.5, color: Colors.white70)),
+              ]),
+            ),
+            // the little bars that rise and fall, as on a playing recording
+            AnimatedBuilder(
+              animation: _a,
+              builder: (context, _) => Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                for (var k = 0; k < 4; k++)
+                  Container(
+                    width: 3.5,
+                    height: 7 + 15 * (0.5 + 0.5 * sin(2 * pi * (_a.value + k * 0.23))),
+                    margin: const EdgeInsets.symmetric(horizontal: 1.5),
+                    decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(2)),
+                  ),
+              ]),
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
 }

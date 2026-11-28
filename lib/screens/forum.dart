@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -112,9 +113,12 @@ class Forum extends ChangeNotifier {
     return [
       for (final k in keys)
         for (final m in days[k]!)
-          if (_n(m['at']) > limit && !Cloud.i.isBlocked(m['uid'])) m
+          if (_n(m['at']) > limit && !Cloud.i.isBlocked(m['uid']) && !gone.contains(m['id'])) m
     ];
   }
+
+  /// Messages the supervisors deleted from a day that phones already keep.
+  Set<String> get gone => {for (final x in state['gone'] as List? ?? const []) '$x'};
 
   String get role => isDev ? 'dev' : (isStaff ? 'mod' : (Cloud.i.plus ? 'plus' : ''));
 
@@ -156,6 +160,7 @@ class Forum extends ChangeNotifier {
       blocked = false;
       if (!s.exists && isDev) await _create();
       await _loadDay(today);
+      _fromPhone();
       if (Cloud.i.signedIn) {
         final n = await _db.collection('forum_notes').doc(Cloud.i.uid).get();
         notes = n.data() ?? {};
@@ -195,16 +200,69 @@ class Forum extends ChangeNotifier {
     list.sort((a, b) => _n(a['at']).compareTo(_n(b['at'])));
     days[day] = list;
     oldestDay = min(oldestDay, day);
+    _keep(day);
+  }
+
+  // A day that has passed does not change, so the phone keeps it (as a chat app does): going
+  // back up shows it again with no button and no reading from the database.
+  void _keep(int day) {
+    if (day >= today) return;
+    try {
+      _p?.setString('forumDay:$day', jsonEncode(days[day] ?? const []));
+    } catch (_) {}
+  }
+
+  List<Doc>? _kept(int day) {
+    final t = _p?.getString('forumDay:$day');
+    if (t == null) return null;
+    try {
+      return [for (final m in jsonDecode(t) as List) Map<String, dynamic>.from(m as Map)];
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// The days the phone already holds, back from yesterday without a gap.
+  void _fromPhone() {
+    final p = _p;
+    if (p == null) return;
+    for (final k in p.getKeys().where((k) => k.startsWith('forumDay:')).toList()) {
+      if ((int.tryParse(k.substring(9)) ?? 0) <= today - keepDays) p.remove(k);
+    }
+    var d = today - 1;
+    while (d > today - keepDays) {
+      final l = _kept(d);
+      if (l == null) break;
+      days[d] = l;
+      d--;
+    }
+    oldestDay = min(oldestDay, d + 1);
   }
 
   bool get hasOlder => oldestDay > today - keepDays;
 
   /// One more day back (one read for a quiet day).
+  /// The whole day comes at once however many messages it holds, and stays on the phone.
+  /// A day with nothing in it is passed over (a few at most), so a press always brings something.
   Future<void> loadOlder() async {
-    if (!hasOlder) return;
-    try {
-      await _loadDay(oldestDay - 1);
-    } catch (_) {}
+    var read = 0;
+    while (hasOlder && read < 7) {
+      final day = oldestDay - 1;
+      final k = _kept(day);
+      if (k != null) {
+        days[day] = k;
+        oldestDay = day;
+        if (k.isNotEmpty) break;
+        continue;
+      }
+      try {
+        await _loadDay(day);
+      } catch (_) {
+        break;
+      }
+      read++;
+      if (days[day]!.isNotEmpty) break;
+    }
     notifyListeners();
   }
 
@@ -453,6 +511,11 @@ class Forum extends ChangeNotifier {
         k++;
       }
       days[day]?.removeWhere((x) => x['id'] == m['id']);
+      if (day < today) {
+        _keep(day);
+        // other phones keep that day: the supervisors' list of deleted messages hides it there
+        if (isStaff) _col.doc('state').update({'gone': FieldValue.arrayUnion(['${m['id']}'])}).catchError((_) {});
+      }
       notifyListeners();
       return true;
     } catch (_) {
@@ -761,6 +824,8 @@ class _ForumScreenState extends State<ForumScreen> {
   Doc? reply;
   Poem? poem;
   bool busy = false, loadingOlder = false;
+  bool searching = false;
+  String sq = '';
   late Future<void> job;
 
   @override
@@ -895,6 +960,14 @@ class _ForumScreenState extends State<ForumScreen> {
             ]),
             actions: [
               IconButton(
+                tooltip: 'ابحث في الرسائل',
+                onPressed: () => setState(() {
+                  searching = !searching;
+                  if (!searching) sq = '';
+                }),
+                icon: Icon(searching ? Icons.search_off_rounded : Icons.search_rounded),
+              ),
+              IconButton(
                 tooltip: f.notify ? 'إيقاف إشعارات المنتدى' : 'تشغيل إشعارات المنتدى',
                 onPressed: () {
                   f.setNotify(!f.notify);
@@ -919,8 +992,25 @@ class _ForumScreenState extends State<ForumScreen> {
                   ),
                 );
               }
-              final list = f.messages.reversed.toList();
+              final key = Ar.norm(sq.trim());
+              final list = [
+                for (final m in f.messages.reversed)
+                  if (key.isEmpty || Ar.norm('${m['name'] ?? ''} ${m['text'] ?? ''} ${m['a'] ?? ''} ${m['b'] ?? ''}').contains(key)) m
+              ];
               return Column(children: [
+                if (searching)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
+                    child: TextField(
+                      autofocus: true,
+                      decoration: InputDecoration(
+                        prefixIcon: const Icon(Icons.search_rounded),
+                        hintText: 'كلمة من رسالة، أو اسم كاتبها',
+                        helperText: key.isEmpty ? 'يبحث في الرسائل المحفوظة في جوالك. للأقدم اضغط «اعرض الأقدم» أولاً.' : '${Ar.num(list.length)} رسالة',
+                      ),
+                      onChanged: (v) => setState(() => sq = v),
+                    ),
+                  ),
                 if (f.pin.isNotEmpty)
                   Container(
                     width: double.infinity,
