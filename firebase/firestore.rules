@@ -118,6 +118,32 @@ service cloud.firestore {
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['strikes', 'frozenUntil', 'notes', 'seen', 'name'])
         && request.resource.data.get('frozenUntil', 0) >= resource.data.get('frozenUntil', 0);
     }
+    // المطوّر وكل مشرف مهما كانت صلاحياته.
+    function isStaff() {
+      return isDev() || (signedIn() && (request.auth.uid in modsList()
+        || (request.auth.token.email_verified == true && request.auth.token.email in modsList())));
+    }
+    // خلفيات الصفحات الشخصية: صورة القارئ تنتظر («pending») حتى يقبلها المطوّر أو مشرف «صور».
+    // المقبولة («approved») والمحذوفة («removed») يقرؤها مستودع التخزين في GitHub بلا حساب.
+    match /backgrounds/{uid} {
+      allow get: if resource == null;
+      allow read: if resource.data.status == 'approved' || resource.data.status == 'removed' || me(uid) || can('صور');
+      allow create, update: if me(uid) && request.resource.data.uid == uid && request.resource.data.size() < 14
+        && (request.resource.data.status == 'pending' || request.resource.data.status == 'removed' || isStaff());
+      // بعد وصول الصورة إلى المستودع يحذف صاحبها نسختها من هنا، ولا يغيّر غير ذلك.
+      allow update: if me(uid) && resource.data.status == 'approved'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['data', 'stored'])
+        && !('data' in request.resource.data) && request.resource.data.stored == true;
+      allow update: if can('صور');
+      allow delete: if me(uid) || can('صور');
+    }
+    // رسائل المشرفين: غرفة واحدة للمطوّر والمشرفين، والمطوّر وحده يغلقها ويفتحها.
+    match /modchat/{id} {
+      allow read: if isStaff();
+      allow create: if isStaff();
+      allow update: if isDev() || (isStaff() && resource.data.get('open', true) == true
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['msgs']));
+    }
     // نسخة الحساب الكاملة (خاصة بصاحبها)، وعدّاد الأجهزة التي فتحت التطبيق.
     match /saves/{uid}  { allow read, write: if me(uid); }
     match /visits/{device} { allow create: if true; allow read: if isDev(); }

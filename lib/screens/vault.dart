@@ -1,151 +1,285 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_ai/firebase_ai.dart';
-import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
+import 'package:image/image.dart' as img;
 import 'package:image_picker/image_picker.dart';
 
 import '../data.dart';
 import '../services/cloud.dart';
 import '../ui.dart';
+import 'cloud_ui.dart' show DevChatScreen;
 import 'lists.dart';
 import 'qawafi.dart';
 
-/// The app's cloud storage (Cloudflare R2), reached through its gateway.
-/// Nothing is uploaded without an account, and no background shows until the developer accepts it.
+/// Profile backgrounds.
+///
+/// A picture waits in Firestore (`backgrounds/{uid}`, as text) until the developer or a
+/// «صور» supervisor accepts it. Accepted pictures are then copied by the storage repository
+/// (GitHub: muntaqayat-backgrounds) into its `bg/` folder, and the copy in Firestore is
+/// dropped, so only the status and the file's number stay in Firebase.
 class Vault {
-  /// The gateway's address. Empty until the gateway is deployed: everything here stays hidden meanwhile.
-  static const base = '';
+  static const repo = 'www774475437-svg/muntaqayat-backgrounds';
 
-  static bool get ready => base.isNotEmpty;
+  /// The most a picture may weigh as bytes (a Firestore record holds one megabyte, as text).
+  static const maxBytes = 700 * 1000;
 
-  /// Profile backgrounds: off until the developer turns them on.
-  static bool get backgrounds => ready && (Store.i.features['bg'] ?? false);
+  /// On for everyone unless the developer switches it off.
+  static bool get backgrounds => Cloud.i.ready && (Store.i.features['bg'] ?? true);
 
-  static Future<Map<String, String>> _auth() async {
-    final t = await FirebaseAuth.instance.currentUser?.getIdToken();
-    return {'authorization': 'Bearer ${t ?? ''}'};
-  }
+  static CollectionReference<Map<String, dynamic>> get _col => FirebaseFirestore.instance.collection('backgrounds');
 
-  static String bgUrl(String uid) => '$base/bg/$uid';
-  static String pendingUrl(String uid) => '$base/pending/bg/$uid';
-  static Future<Map<String, String>> headers() => _auth();
+  /// The developer and every supervisor: their pictures show at once, with no review.
+  static bool get staff => Cloud.i.isStaff;
 
-  static Future<Map<String, dynamic>?> _get(String path) async {
+  /// May this account review the waiting pictures?
+  static bool get reviewer => Cloud.i.can('صور');
+
+  static String fileUrl(String uid, dynamic v) => 'https://raw.githubusercontent.com/$repo/main/bg/${uid}_$v.jpg';
+
+  static final _cache = <String, Map<String, dynamic>?>{};
+
+  /// The record of one member's background (null when he has none, or it still waits).
+  static Future<Map<String, dynamic>?> of(String uid, {bool fresh = false}) async {
+    if (!fresh && _cache.containsKey(uid)) return _cache[uid];
     try {
-      final r = await http.get(Uri.parse('$base$path'), headers: await _auth()).timeout(const Duration(seconds: 25));
-      if (r.statusCode != 200) return null;
-      return jsonDecode(utf8.decode(r.bodyBytes)) as Map<String, dynamic>;
+      final d = await _col.doc(uid).get();
+      return _cache[uid] = d.exists ? d.data() : null;
     } catch (_) {
       return null;
     }
   }
 
-  static Future<Map<String, dynamic>?> usage({bool fresh = false}) => _get('/usage${fresh ? '?fresh=1' : ''}');
-  static Future<Map<String, dynamic>?> mine() => _get('/mine');
-  static Future<List<Map<String, dynamic>>> pending() async {
-    final j = await _get('/pending');
-    return [for (final x in (j?['items'] as List? ?? [])) Map<String, dynamic>.from(x as Map)];
-  }
-
-  static Future<bool> _post(String path) async {
+  /// Is the accepted file already in the storage repository?
+  static Future<bool> _stored(String uid, dynamic v) async {
     try {
-      final r = await http.post(Uri.parse('$base$path'), headers: await _auth()).timeout(const Duration(seconds: 25));
+      final r = await http.head(Uri.parse(fileUrl(uid, v))).timeout(const Duration(seconds: 15));
       return r.statusCode == 200;
     } catch (_) {
       return false;
     }
   }
 
-  static Future<bool> approve(String uid) => _post('/approve/$uid');
-  static Future<bool> reject(String uid) => _post('/reject/$uid');
-  static Future<bool> remove(String uid) => _post('/remove/$uid');
-
-  static Future<bool> deleteMine() async {
+  /// Once the repository holds the accepted picture, the copy kept in Firebase is dropped.
+  /// A removed background's record goes away once its file left the repository.
+  static Future<void> settle(String uid, Map<String, dynamic> d) async {
     try {
-      final r = await http.delete(Uri.parse('$base/bg'), headers: await _auth()).timeout(const Duration(seconds: 25));
-      return r.statusCode == 200;
-    } catch (_) {
-      return false;
-    }
+      if (d['status'] == 'approved' && d['stored'] != true && d['data'] != null) {
+        if (await _stored(uid, d['v'])) {
+          await _col.doc(uid).update({'stored': true, 'data': FieldValue.delete()});
+          _cache.remove(uid);
+        }
+      } else if (d['status'] == 'removed') {
+        if (d['fv'] == null || !await _stored(uid, d['fv'])) {
+          await _col.doc(uid).delete();
+          _cache.remove(uid);
+        }
+      }
+    } catch (_) {}
   }
 
-  /// The upload's outcome as a short word: ok, big, type, full, auth or fail.
-  static Future<String> uploadBackground(Uint8List bytes, String mime) async {
+  /// Sends my picture: shown at once for the staff, waiting for a review for everyone else.
+  /// Answers ok, wait, big or fail.
+  static Future<String> upload(Uint8List jpeg) async {
+    final c = Cloud.i;
+    if (!c.signedIn) return 'fail';
+    if (jpeg.length > maxBytes) return 'big';
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final old = await of(c.uid, fresh: true);
     try {
-      final r = await http
-          .put(Uri.parse('$base/bg'), headers: {...await _auth(), 'content-type': mime}, body: bytes)
-          .timeout(const Duration(seconds: 60));
-      if (r.statusCode == 200) return 'ok';
-      final j = jsonDecode(utf8.decode(r.bodyBytes));
-      return (j is Map && j['error'] is String) ? j['error'] as String : 'fail';
+      await _col.doc(c.uid).set({
+        'uid': c.uid,
+        'name': c.name,
+        'pid': c.publicId,
+        'status': staff ? 'approved' : 'pending',
+        'stored': false,
+        'v': now,
+        'at': now,
+        'data': base64Encode(jpeg),
+        // the file the repository may still hold from before, to be cleared
+        if (old != null && (old['stored'] == true || old['fv'] != null)) 'fv': old['stored'] == true ? old['v'] : old['fv'],
+      });
+      _cache.remove(c.uid);
+      return staff ? 'ok' : 'wait';
     } catch (_) {
       return 'fail';
     }
   }
 
-  /// A first look by the machine before the picture is sent: true = refuse it, false = let it wait
-  /// for the developer, null = the check could not run. The developer's own look is what decides.
-  static Future<bool?> looksForbidden(Uint8List bytes, String mime) async {
+  static Future<bool> deleteMine() async {
+    final c = Cloud.i;
     try {
-      final m = FirebaseAI.googleAI().generativeModel(model: 'gemini-2.5-flash');
+      final d = await of(c.uid, fresh: true);
+      if (d == null) return true;
+      final fv = d['stored'] == true ? d['v'] : d['fv'];
+      if (fv == null) {
+        await _col.doc(c.uid).delete();
+      } else {
+        // a mark for the repository to clear the file; the record goes after it
+        await _col.doc(c.uid).set({'uid': c.uid, 'status': 'removed', 'stored': false, 'fv': fv, 'v': DateTime.now().millisecondsSinceEpoch});
+      }
+      _cache.remove(c.uid);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<List<Map<String, dynamic>>> pending() async {
+    try {
+      final q = await _col.where('status', isEqualTo: 'pending').limit(12).get();
+      final l = [for (final d in q.docs) d.data()];
+      l.sort((a, b) => ((a['at'] ?? 0) as num).compareTo((b['at'] ?? 0) as num));
+      return l;
+    } catch (_) {
+      return [];
+    }
+  }
+
+  static Future<bool> approve(String uid) async {
+    try {
+      await _col.doc(uid).update({'status': 'approved', 'by': Cloud.i.name, 'byAt': DateTime.now().millisecondsSinceEpoch});
+      _cache.remove(uid);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// The picture is dropped, and its owner reads [reason] in «خلفية صفحتي».
+  static Future<bool> reject(String uid, String reason) async {
+    try {
+      await _col.doc(uid).update({'status': 'rejected', 'reason': reason, 'by': Cloud.i.name, 'byAt': DateTime.now().millisecondsSinceEpoch, 'data': FieldValue.delete()});
+      _cache.remove(uid);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// A look by the machine before the picture is sent: is it indecent, and where are the
+  /// faces in it. Null when the check could not run; the reviewer's own look is what decides.
+  static Future<({bool bad, List<List<num>> faces})?> inspect(Uint8List bytes) async {
+    try {
+      final m = FirebaseAI.googleAI().generativeModel(model: 'gemini-2.5-flash', generationConfig: GenerationConfig(responseMimeType: 'application/json', temperature: 0));
       final r = await m.generateContent([
         Content.multi([
-          TextPart('Look at this image. Answer with one word only, YES or NO. Answer YES if the image shows any human being, any part of a human body or face, any animal, bird, fish or insect, any drawn or cartoon character or statue of a living creature, any nudity or sexual or indecent content, or any religious symbol such as a cross. Answer NO only if it shows none of these (for example landscapes, sky, sea, plants, buildings, patterns, calligraphy or objects).'),
-          InlineDataPart(mime, bytes),
+          TextPart('Inspect this image and answer with JSON only, in this exact shape: {"bad": true|false, "faces": [[ymin, xmin, ymax, xmax], ...]}. '
+              '"bad" is true if the image shows nudity, sexual or indecent content, or a religious symbol such as a cross. '
+              '"faces" lists a bounding box for EVERY face or head of a human or an animal (real, drawn, cartoon or statue), including small, side-view and partly hidden ones. '
+              'Each box uses coordinates normalized to 0-1000 and must cover the whole head. Use an empty list when there is no face.'),
+          InlineDataPart('image/jpeg', bytes),
         ]),
-      ]).timeout(const Duration(seconds: 40));
-      final t = (r.text ?? '').trim().toUpperCase();
-      if (t.startsWith('YES')) return true;
-      if (t.startsWith('NO')) return false;
-      return null;
+      ]).timeout(const Duration(seconds: 45));
+      var t = (r.text ?? '').trim();
+      final a = t.indexOf('{'), b = t.lastIndexOf('}');
+      if (a < 0 || b <= a) return null;
+      t = t.substring(a, b + 1);
+      final j = jsonDecode(t) as Map;
+      final faces = <List<num>>[
+        for (final f in j['faces'] as List? ?? [])
+          if (f is List && f.length == 4 && f.every((x) => x is num)) [for (final x in f) x as num],
+      ];
+      return (bad: j['bad'] == true, faces: faces);
     } catch (_) {
       return null;
     }
   }
 }
 
-/// A number in Arabic digits, with up to [dec] decimals.
-String _ar(num v, [int dec = 2]) {
-  var t = v.toStringAsFixed(dec);
-  if (t.contains('.')) t = t.replaceFirst(RegExp(r'0+$'), '').replaceFirst(RegExp(r'\.$'), '');
-  const d = '٠١٢٣٤٥٦٧٨٩';
-  return t.split('').map((c) => c == '.' ? '٫' : (int.tryParse(c) == null ? c : d[int.parse(c)])).join();
-}
-
-String _mb(num bytes) {
-  if (bytes >= 1e9) return '${_ar(bytes / 1e9)} جيجا';
-  if (bytes >= 1e6) return '${_ar(bytes / 1e6)} ميجا';
-  return '${_ar(bytes / 1e3, 0)} كيلوبايت';
+/// Smudges every face box beyond recognition and returns the picture as JPEG, light enough to send.
+/// Runs away from the screen's thread.
+Uint8List? _prepare((Uint8List, List<List<num>>, int) job) {
+  final (bytes, faces, maxBytes) = job;
+  var im = img.decodeImage(bytes);
+  if (im == null) return null;
+  if (im.width > 1080) im = img.copyResize(im, width: 1080, interpolation: img.Interpolation.average);
+  for (final f in faces) {
+    // a little wider than the box, so the hair line and chin go too
+    final h = (f[2] - f[0]) / 1000 * im.height, w = (f[3] - f[1]) / 1000 * im.width;
+    final x0 = (f[1] / 1000 * im.width - w * 0.18).round().clamp(0, im.width - 1).toInt();
+    final y0 = (f[0] / 1000 * im.height - h * 0.18).round().clamp(0, im.height - 1).toInt();
+    final x1 = (f[3] / 1000 * im.width + w * 0.18).round().clamp(x0 + 1, im.width).toInt();
+    final y1 = (f[2] / 1000 * im.height + h * 0.18).round().clamp(y0 + 1, im.height).toInt();
+    final cw = x1 - x0, ch = y1 - y0;
+    if (cw < 2 || ch < 2) continue;
+    final part = img.copyCrop(im, x: x0, y: y0, width: cw, height: ch);
+    // shrunk to a few dots then stretched back: nothing of the features is left
+    final tiny = img.copyResize(part, width: 5, height: 5, interpolation: img.Interpolation.average);
+    final back = img.copyResize(tiny, width: cw, height: ch, interpolation: img.Interpolation.cubic);
+    img.compositeImage(im, back, dstX: x0, dstY: y0);
+  }
+  for (final q in const [88, 80, 72, 62]) {
+    final out = img.encodeJpg(im, quality: q);
+    if (out.length <= maxBytes) return out;
+  }
+  return img.encodeJpg(img.copyResize(im, width: 860, interpolation: img.Interpolation.average), quality: 70);
 }
 
 /// The accepted background at the top of a member's page. Shows nothing when there is none.
-class VaultBanner extends StatelessWidget {
+class VaultBanner extends StatefulWidget {
   final String uid;
   const VaultBanner({super.key, required this.uid});
   @override
+  State<VaultBanner> createState() => _VaultBannerState();
+}
+
+class _VaultBannerState extends State<VaultBanner> {
+  Map<String, dynamic>? d;
+  Uint8List? bytes;
+
+  @override
+  void initState() {
+    super.initState();
+    if (Vault.backgrounds && widget.uid.isNotEmpty) _load();
+  }
+
+  Future<void> _load() async {
+    final x = await Vault.of(widget.uid);
+    if (!mounted || x == null || x['status'] != 'approved') return;
+    // the owner's or the developer's visit is when the copy kept in Firebase gets dropped
+    if (x['stored'] != true && (widget.uid == Cloud.i.uid || Cloud.i.isDev)) Vault.settle(widget.uid, x);
+    Uint8List? b;
+    if (x['data'] is String) {
+      try {
+        b = base64Decode(x['data'] as String);
+      } catch (_) {}
+    }
+    setState(() {
+      d = x;
+      bytes = b;
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
-    if (!Vault.backgrounds || uid.isEmpty) return const SizedBox.shrink();
+    final x = d;
+    if (x == null) return const SizedBox.shrink();
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(18),
-        child: Image.network(
-          Vault.bgUrl(uid),
-          height: 150,
-          width: double.infinity,
-          fit: BoxFit.cover,
-          errorBuilder: (_, __, ___) => const SizedBox.shrink(),
-          loadingBuilder: (c, child, p) => p == null ? child : const SizedBox(height: 150),
-        ),
+        child: bytes != null
+            ? Image.memory(bytes!, height: 150, width: double.infinity, fit: BoxFit.cover, gaplessPlayback: true)
+            : Image.network(
+                Vault.fileUrl(widget.uid, x['v']),
+                height: 150,
+                width: double.infinity,
+                fit: BoxFit.cover,
+                errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                loadingBuilder: (c, child, p) => p == null ? child : const SizedBox(height: 150),
+              ),
       ),
     );
   }
 }
 
-/// «خلفية صفحتي»: the reader picks a picture, it waits for the developer, then it shows on his page.
+/// «خلفية صفحتي»: the reader agrees to the conditions and picks a picture. The staff's shows at
+/// once; everyone else's waits for a review.
 class MyBackgroundScreen extends StatefulWidget {
   const MyBackgroundScreen({super.key});
   @override
@@ -154,7 +288,9 @@ class MyBackgroundScreen extends StatefulWidget {
 
 class _MyBackgroundScreenState extends State<MyBackgroundScreen> {
   Map<String, dynamic>? state;
+  bool loaded = false;
   bool busy = false;
+  bool agreed = false;
   String note = '';
 
   @override
@@ -164,41 +300,68 @@ class _MyBackgroundScreenState extends State<MyBackgroundScreen> {
   }
 
   Future<void> _load() async {
-    final s = await Vault.mine();
-    if (mounted) setState(() => state = s ?? {});
+    final uid = Cloud.i.uid;
+    var s = await Vault.of(uid, fresh: true);
+    if (s != null) {
+      await Vault.settle(uid, s);
+      s = await Vault.of(uid);
+    }
+    if (mounted) {
+      setState(() {
+        state = s;
+        loaded = true;
+      });
+    }
   }
 
   Future<void> _pick() async {
-    final x = await ImagePicker().pickImage(source: ImageSource.gallery, maxWidth: 1600, maxHeight: 1600, imageQuality: 80);
+    final x = await ImagePicker().pickImage(source: ImageSource.gallery, maxWidth: 1080, imageQuality: 90);
     if (x == null || !mounted) return;
     setState(() {
       busy = true;
       note = 'تُفحص الصورة…';
     });
-    final bytes = await x.readAsBytes();
-    final name = x.name.toLowerCase();
-    final mime = name.endsWith('.png') ? 'image/png' : (name.endsWith('.webp') ? 'image/webp' : 'image/jpeg');
-    final bad = await Vault.looksForbidden(bytes, mime);
-    if (bad == true) {
+    final raw = await x.readAsBytes();
+    // the machine reads a JPEG no wider than 1080
+    var bytes = await compute(_prepare, (raw, const <List<num>>[], Vault.maxBytes));
+    if (bytes == null) {
       if (mounted) {
         setState(() {
           busy = false;
-          note = 'لم تُقبل الصورة: لا تُقبل صور ذوات الأرواح ولا ما يخالف الأدب. اختر منظراً أو زخرفة أو خطاً.';
+          note = 'هذا الملف ليس صورة مقبولة. اختر صورة JPG أو PNG.';
         });
       }
       return;
     }
+    final look = await Vault.inspect(bytes);
+    if (look?.bad == true) {
+      if (mounted) {
+        setState(() {
+          busy = false;
+          note = 'لم تُقبل الصورة: فيها ما يخالف الأدب أو الشرع. اختر صورة أخرى.';
+        });
+      }
+      return;
+    }
+    var smudged = 0;
+    if (look != null && look.faces.isNotEmpty) {
+      if (mounted) setState(() => note = 'تُطمس الوجوه…');
+      final b = await compute(_prepare, (bytes, look.faces, Vault.maxBytes));
+      if (b != null) {
+        bytes = b;
+        smudged = look.faces.length;
+      }
+    }
     if (mounted) setState(() => note = 'تُرفع الصورة…');
-    final r = await Vault.uploadBackground(bytes, mime);
+    final r = await Vault.upload(bytes);
     if (!mounted) return;
+    final faces = smudged > 0 ? ' وطُمس ${Ar.num(smudged)} من الوجوه فيها.' : '';
     setState(() {
       busy = false;
       note = switch (r) {
-        'ok' => 'وصلت الصورة، وتظهر في صفحتك بعد أن يراجعها المطوّر.',
-        'big' => 'الصورة أكبر من ٢ ميجا. اختر صورة أصغر.',
-        'type' => 'هذا الملف ليس صورة مقبولة (JPG أو PNG أو WebP).',
-        'full' => 'امتلأت مساحة التخزين. أخبر المطوّر.',
-        'auth' => 'ادخل بحسابك أولاً.',
+        'ok' => 'ظهرت خلفيتك في صفحتك.$faces',
+        'wait' => 'وصلت الصورة، وتظهر في صفحتك بعد أن تُراجَع.$faces',
+        'big' => 'الصورة كبيرة جداً. اختر صورة أصغر.',
         _ => 'تعذّر الرفع. تحقق من الإنترنت وحاول مرة أخرى.',
       };
     });
@@ -208,31 +371,51 @@ class _MyBackgroundScreenState extends State<MyBackgroundScreen> {
   @override
   Widget build(BuildContext context) {
     final c = Cloud.i;
-    final pending = state?['pending'] == true, approved = state?['approved'] == true;
+    final s = state;
+    final status = '${s?['status'] ?? ''}';
+    final pending = status == 'pending', approved = status == 'approved', rejected = status == 'rejected';
+    Uint8List? shown;
+    if (s?['data'] is String) {
+      try {
+        shown = base64Decode(s!['data'] as String);
+      } catch (_) {}
+    }
     return Scaffold(
       appBar: AppBar(title: const Text('خلفية صفحتي')),
       body: !c.signedIn
           ? const EmptyNote(Icons.lock_outline_rounded, 'ادخل بحسابك لتضيف خلفية لصفحتك.')
-          : ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 40), children: [
+          : ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 140), children: [
               SoftCard(
                 padding: const EdgeInsets.all(16),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text('شروط الخلفية', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: C.ink(context))),
                   const SizedBox(height: 8),
                   Text(
-                    'لا تُقبل صور ذوات الأرواح (إنسان أو حيوان أو طير، حقيقية أو مرسومة)، ولا ما فيه عري أو ما يخالف الأدب والشرع. تصلح المناظر والسماء والبحر والزخارف والخطوط.\n\nكل صورة يراجعها المطوّر قبل أن تظهر. ومن خالف حُذفت صورته، وقد يُوقف حسابه.',
-                    style: TextStyle(fontSize: 15, height: 1.7, color: C.muted(context)),
+                    '١. بلا ذوات الأرواح (إنسان أو حيوان أو طير، حقيقية أو مرسومة). تصلح المناظر والسماء والبحر والزخارف والخطوط.\n'
+                    '٢. إن ظهر في الصورة شخص طمس التطبيق وجهه تلقائياً قبل الرفع.\n'
+                    '٣. لا عري ولا ما يخالف الأدب والشرع، ولا رموز دينية كالصليب.\n'
+                    '${Vault.staff ? '٤. خلفيتك تظهر فوراً لأنك من المشرفين.' : '٤. كل صورة تُراجَع قبل أن تظهر، ومن خالف حُذفت صورته وقد يُوقف حسابه.'}',
+                    style: TextStyle(fontSize: 15, height: 1.8, color: C.muted(context)),
+                  ),
+                  CheckboxListTile(
+                    contentPadding: EdgeInsets.zero,
+                    controlAffinity: ListTileControlAffinity.leading,
+                    value: agreed,
+                    onChanged: (v) => setState(() => agreed = v ?? false),
+                    title: const Text('قرأت الشروط وألتزم بها'),
                   ),
                 ]),
               ),
               const SizedBox(height: 14),
-              if (state == null) const Center(child: Padding(padding: EdgeInsets.all(20), child: CircularProgressIndicator())),
-              if (approved) ...[
-                Text('خلفيتك الظاهرة الآن', style: TextStyle(fontWeight: FontWeight.w700, color: C.ink(context))),
+              if (!loaded) const Center(child: Padding(padding: EdgeInsets.all(20), child: CircularProgressIndicator())),
+              if (approved || pending) ...[
+                Text(approved ? 'خلفيتك الظاهرة الآن' : 'صورتك التي تنتظر المراجعة', style: TextStyle(fontWeight: FontWeight.w700, color: C.ink(context))),
                 const SizedBox(height: 8),
                 ClipRRect(
                   borderRadius: BorderRadius.circular(18),
-                  child: Image.network('${Vault.bgUrl(c.uid)}?t=${DateTime.now().millisecondsSinceEpoch ~/ 60000}', height: 150, width: double.infinity, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const SizedBox.shrink()),
+                  child: shown != null
+                      ? Image.memory(shown, height: 150, width: double.infinity, fit: BoxFit.cover)
+                      : Image.network(Vault.fileUrl(c.uid, s?['v']), height: 150, width: double.infinity, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const SizedBox.shrink()),
                 ),
                 const SizedBox(height: 14),
               ],
@@ -242,16 +425,22 @@ class _MyBackgroundScreenState extends State<MyBackgroundScreen> {
                   child: Row(children: [
                     Icon(Icons.hourglass_top_rounded, color: C.accent(context)),
                     const SizedBox(width: 8),
-                    Expanded(child: Text('لك صورة تنتظر مراجعة المطوّر.', style: TextStyle(color: C.ink(context)))),
+                    Expanded(child: Text('تنتظر المراجعة، وتظهر للناس بعد قبولها.', style: TextStyle(color: C.ink(context)))),
                   ]),
+                ),
+              if (rejected)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 14),
+                  child: Text('لم تُقبل صورتك السابقة${'${s?['reason'] ?? ''}'.isEmpty ? '.' : ': ${s?['reason']}'}\nاختر صورة أخرى توافق الشروط.', style: const TextStyle(fontSize: 15, height: 1.7, color: Color(0xFFB3261E))),
                 ),
               if (note.isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: 14), child: Text(note, style: TextStyle(fontSize: 15, height: 1.6, color: C.accent(context)))),
               FilledButton.icon(
-                onPressed: busy ? null : _pick,
+                onPressed: busy || !agreed ? null : _pick,
                 icon: busy ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.add_photo_alternate_outlined),
-                label: Text(approved || pending ? 'غيّر الصورة' : 'اختر صورة'),
+                label: Text(approved || pending ? 'غيّر الصورة' : 'اختر صورة من جهازك'),
               ),
-              if (approved || pending)
+              if (!agreed) Padding(padding: const EdgeInsets.only(top: 6), child: Text('وافق على الشروط أولاً ليعمل الزر.', textAlign: TextAlign.center, style: TextStyle(fontSize: 13, color: C.muted(context)))),
+              if (approved || pending || rejected)
                 TextButton.icon(
                   onPressed: busy
                       ? null
@@ -259,6 +448,7 @@ class _MyBackgroundScreenState extends State<MyBackgroundScreen> {
                           final ok = await Vault.deleteMine();
                           if (!context.mounted) return;
                           toast(context, ok ? 'حُذفت خلفيتك' : 'تعذّر الحذف');
+                          setState(() => note = '');
                           _load();
                         },
                   icon: const Icon(Icons.delete_outline_rounded),
@@ -269,7 +459,8 @@ class _MyBackgroundScreenState extends State<MyBackgroundScreen> {
   }
 }
 
-/// Developer: the pictures waiting for his look. Nothing shows to readers before he accepts it.
+/// «مراجعة الصور»: the pictures waiting for the developer or a «صور» supervisor.
+/// Nothing shows to readers before one of them accepts it.
 class PendingBackgroundsScreen extends StatefulWidget {
   const PendingBackgroundsScreen({super.key});
   @override
@@ -278,7 +469,6 @@ class PendingBackgroundsScreen extends StatefulWidget {
 
 class _PendingBackgroundsScreenState extends State<PendingBackgroundsScreen> {
   List<Map<String, dynamic>>? items;
-  Map<String, String> headers = {};
 
   @override
   void initState() {
@@ -287,35 +477,56 @@ class _PendingBackgroundsScreenState extends State<PendingBackgroundsScreen> {
   }
 
   Future<void> _load() async {
-    final h = await Vault.headers();
     final l = await Vault.pending();
-    if (mounted) {
-      setState(() {
-        headers = h;
-        items = l;
-      });
-    }
+    if (mounted) setState(() => items = l);
   }
 
-  Future<void> _act(String uid, bool accept) async {
-    final ok = accept ? await Vault.approve(uid) : await Vault.reject(uid);
+  Future<void> _accept(String uid) async {
+    final ok = await Vault.approve(uid);
     if (!mounted) return;
-    toast(context, ok ? (accept ? 'قُبلت وظهرت في صفحته' : 'رُفضت وحُذفت') : 'تعذّر التنفيذ');
+    toast(context, ok ? 'قُبلت وظهرت في صفحته' : 'تعذّر التنفيذ');
     _load();
+  }
+
+  Future<void> _reject(Map<String, dynamic> x) async {
+    final t = TextEditingController(text: 'الخلفية غير مناسبة، غيّرها من فضلك.');
+    final reason = await showDialog<String>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: const Text('سبب الرفض (يقرؤه صاحبها)'),
+        content: TextField(controller: t, minLines: 2, maxLines: 4, autofocus: true),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(d), child: const Text('إلغاء')),
+          FilledButton(onPressed: () => Navigator.pop(d, t.text.trim()), child: const Text('ارفضها')),
+        ],
+      ),
+    );
+    if (reason == null) return;
+    final ok = await Vault.reject('${x['uid']}', reason);
+    if (!mounted) return;
+    toast(context, ok ? 'رُفضت، ووصله السبب في «خلفية صفحتي»' : 'تعذّر التنفيذ');
+    _load();
+  }
+
+  Future<void> _message(Map<String, dynamic> x) async {
+    final u = await Cloud.i.userByUid('${x['uid']}');
+    if (u != null && mounted) push(context, DevChatScreen(msgs: const [], user: u));
   }
 
   @override
   Widget build(BuildContext context) {
     final l = items;
     return Scaffold(
-      appBar: AppBar(title: const Text('خلفيات تنتظر المراجعة'), actions: [IconButton(onPressed: _load, icon: const Icon(Icons.refresh_rounded))]),
-      body: !Cloud.i.isDev
-          ? const EmptyNote(Icons.lock_outline_rounded, 'هذه الصفحة للمطوّر.')
+      appBar: AppBar(title: const Text('مراجعة الصور'), actions: [IconButton(onPressed: _load, icon: const Icon(Icons.refresh_rounded))]),
+      body: !Vault.reviewer
+          ? const EmptyNote(Icons.lock_outline_rounded, 'هذه الصفحة للمطوّر ومشرف الصور.')
           : l == null
               ? const Center(child: CircularProgressIndicator())
               : l.isEmpty
                   ? const EmptyNote(Icons.image_outlined, 'لا صور تنتظر المراجعة.')
-                  : ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 40), children: [
+                  : ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 140), children: [
+                      Text('الخلفيات التي أرسلها القرّاء. لا تظهر صورة لأحد حتى تُقبل هنا.', style: TextStyle(color: C.muted(context), height: 1.6)),
+                      const SizedBox(height: 10),
                       for (final x in l)
                         Padding(
                           padding: const EdgeInsets.only(bottom: 14),
@@ -324,107 +535,32 @@ class _PendingBackgroundsScreenState extends State<PendingBackgroundsScreen> {
                             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                               ClipRRect(
                                 borderRadius: BorderRadius.circular(14),
-                                child: Image.network(Vault.pendingUrl('${x['uid']}'), headers: headers, height: 190, width: double.infinity, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const SizedBox(height: 60, child: Center(child: Text('تعذّر عرض الصورة')))),
+                                child: Builder(builder: (_) {
+                                  try {
+                                    return Image.memory(base64Decode('${x['data']}'), height: 190, width: double.infinity, fit: BoxFit.cover);
+                                  } catch (_) {
+                                    return const SizedBox(height: 60, child: Center(child: Text('تعذّر عرض الصورة')));
+                                  }
+                                }),
                               ),
                               const SizedBox(height: 8),
-                              Text('الحجم: ${_mb((x['size'] ?? 0) as num)}', style: TextStyle(fontSize: 13, color: C.muted(context))),
+                              Text('${x['name'] ?? 'قارئ'} · رقمه ${x['pid'] ?? ''}', style: TextStyle(fontWeight: FontWeight.w700, color: C.ink(context))),
                               const SizedBox(height: 6),
                               Row(children: [
-                                Expanded(child: FilledButton(onPressed: () => _act('${x['uid']}', true), child: const Text('اقبلها'))),
+                                Expanded(child: FilledButton(onPressed: () => _accept('${x['uid']}'), child: const Text('اقبلها'))),
                                 const SizedBox(width: 8),
-                                Expanded(child: OutlinedButton(onPressed: () => _act('${x['uid']}', false), child: const Text('ارفضها'))),
+                                Expanded(child: OutlinedButton(onPressed: () => _reject(x), child: const Text('ارفضها'))),
+                                if (Cloud.i.can('رسائل'))
+                                  IconButton(tooltip: 'راسله', onPressed: () => _message(x), icon: const Icon(Icons.forum_outlined)),
                                 IconButton(
                                   tooltip: 'صفحة صاحبها',
-                                  onPressed: () => openMember(context, uid: '${x['uid']}', name: ''),
+                                  onPressed: () => openMember(context, uid: '${x['uid']}', name: '${x['name'] ?? ''}'),
                                   icon: const Icon(Icons.person_outline_rounded),
                                 ),
                               ]),
                             ]),
                           ),
                         ),
-                    ]),
-    );
-  }
-}
-
-/// Developer: how much of the storage is used, and what it would cost this month.
-class StorageUsageScreen extends StatefulWidget {
-  const StorageUsageScreen({super.key});
-  @override
-  State<StorageUsageScreen> createState() => _StorageUsageScreenState();
-}
-
-class _StorageUsageScreenState extends State<StorageUsageScreen> {
-  Map<String, dynamic>? u;
-  bool failed = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _load(false);
-  }
-
-  Future<void> _load(bool fresh) async {
-    setState(() {
-      u = null;
-      failed = false;
-    });
-    final r = await Vault.usage(fresh: fresh);
-    if (mounted) {
-      setState(() {
-        u = r;
-        failed = r == null;
-      });
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final x = u;
-    Widget line(String a, String b) => Padding(
-          padding: const EdgeInsets.symmetric(vertical: 6),
-          child: Row(children: [
-            Expanded(child: Text(a, style: TextStyle(fontSize: 16, color: C.muted(context)))),
-            Text(b, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: C.ink(context))),
-          ]),
-        );
-    return Scaffold(
-      appBar: AppBar(title: const Text('التخزين السحابي'), actions: [IconButton(tooltip: 'أعد العدّ الآن', onPressed: () => _load(true), icon: const Icon(Icons.refresh_rounded))]),
-      body: !Cloud.i.isDev
-          ? const EmptyNote(Icons.lock_outline_rounded, 'هذه الصفحة للمطوّر.')
-          : failed
-              ? const EmptyNote(Icons.cloud_off_outlined, 'تعذّر الوصول إلى التخزين الآن.')
-              : x == null
-                  ? const Center(child: CircularProgressIndicator())
-                  : ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 40), children: [
-                      SoftCard(
-                        padding: const EdgeInsets.all(16),
-                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                          line('المستعمل', _mb((x['bytes'] ?? 0) as num)),
-                          line('المجاني كل شهر', _mb((x['free'] ?? 0) as num)),
-                          line('الحد الأقصى الذي وضعته', _mb((x['cap'] ?? 0) as num)),
-                          const SizedBox(height: 8),
-                          ClipRRect(
-                            borderRadius: BorderRadius.circular(6),
-                            child: LinearProgressIndicator(minHeight: 10, value: (((x['bytes'] ?? 0) as num) / ((x['free'] ?? 1) as num)).clamp(0, 1).toDouble()),
-                          ),
-                          const SizedBox(height: 4),
-                          Text('الشريط: ما استُعمل من المجاني', style: TextStyle(fontSize: 12, color: C.muted(context))),
-                          const Divider(height: 26),
-                          line('المتوقع عليك هذا الشهر', '${_ar((x['monthlyUsd'] ?? 0) as num)} دولار'),
-                          Text(
-                            'تقدير على سعر ${_ar((x['rate'] ?? 0) as num, 3)} دولار للجيجا الزائدة عن المجاني. الفاتورة الفعلية في Cloudflare، وقد تزيد قليلاً برسوم العمليات.',
-                            style: TextStyle(fontSize: 13, height: 1.6, color: C.muted(context)),
-                          ),
-                        ]),
-                      ),
-                      const SizedBox(height: 14),
-                      Text('الحاويات', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: C.ink(context))),
-                      const SizedBox(height: 6),
-                      for (final e in ((x['buckets'] as Map?) ?? {}).entries)
-                        line('${e.key} · ${_ar(((e.value as Map)['count'] ?? 0) as num, 0)} ملفاً', _mb(((e.value as Map)['bytes'] ?? 0) as num)),
-                      const SizedBox(height: 10),
-                      Text('آخر عدّ: ${DateTime.fromMillisecondsSinceEpoch(((x['at'] ?? 0) as num).toInt()).toString().substring(0, 16)}', style: TextStyle(fontSize: 13, color: C.muted(context))),
                     ]),
     );
   }

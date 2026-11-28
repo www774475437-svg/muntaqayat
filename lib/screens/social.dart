@@ -13,6 +13,7 @@ import '../ui.dart';
 import 'cloud_ui.dart';
 import 'lists.dart';
 import 'vault.dart';
+import 'modchat.dart';
 import 'marks.dart';
 import 'mutun.dart';
 import 'review.dart';
@@ -536,10 +537,8 @@ class DeveloperHub extends StatelessWidget {
             _row(context, Icons.admin_panel_settings_outlined, 'المشرفون', 'أضف مشرفين ببريدهم أو من صفحاتهم وحدّد صلاحياتهم', () => push(context, const ModsScreen())),
             _row(context, Icons.history_rounded, 'سجلّ المشرفين', 'ما صنعه كل مشرف: تحرير وإخفاء وإظهار', () => push(context, const ModLogScreen())),
             _row(context, Icons.workspace_premium_outlined, 'الشارات وأصحابها', 'كل شارة ومن منحتها له', () => push(context, const BadgeHoldersScreen())),
-            if (Vault.ready) ...[
-              _row(context, Icons.cloud_outlined, 'التخزين السحابي', 'كم استعملت من المساحة، وكم عليك', () => push(context, const StorageUsageScreen())),
-              _row(context, Icons.image_search_outlined, 'خلفيات تنتظر المراجعة', 'لا تظهر صورة حتى تقبلها', () => push(context, const PendingBackgroundsScreen())),
-            ],
+            _row(context, Icons.image_search_outlined, 'مراجعة الصور', 'خلفيات القرّاء: لا تظهر صورة حتى تُقبل', () => push(context, const PendingBackgroundsScreen())),
+            _row(context, Icons.groups_2_outlined, 'رسائل المشرفين', 'حديثك مع المشرفين، وتغلقه متى شئت', () => push(context, const ModChatScreen())),
             _row(context, Icons.link_rounded, 'رابط الدفع لتصميم الكتاب', Store.i.payLink.isEmpty ? 'لم يُضف بعد: زر الدفع يفتح المعاينة' : Store.i.payLink, () {
               final t = TextEditingController(text: Store.i.payLink);
               showDialog(
@@ -582,14 +581,13 @@ class DeveloperHub extends StatelessWidget {
             Text('مجلس الشعر: شغّل وأوقف', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: C.accent(context))),
             for (final (k, t) in const [('tasks', 'المهام اليومية'), ('duel', 'المبارزات (مخفية حتى تشغّلها)'), ('train', 'التدريب (مخفي حتى تشغّله)'), ('friday', 'جولة الجمعة المضاعفة'), ('weekly', 'شاعر الأسبوع'), ('golden', 'بيت الذهب')])
               SwitchListTile(contentPadding: EdgeInsets.zero, dense: true, value: Store.i.feature(k), onChanged: (v) => Store.i.setFeature(k, v), title: Text(t, style: const TextStyle(fontSize: 16))),
-            if (Vault.ready)
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 dense: true,
-                value: Store.i.features['bg'] ?? false,
+                value: Store.i.features['bg'] ?? true,
                 onChanged: (v) => Store.i.setFeature('bg', v),
                 title: const Text('خلفيات صفحات الأعضاء', style: TextStyle(fontSize: 16)),
-                subtitle: const Text('مطفأة حتى تشغّلها. كل صورة تنتظر قبولك.'),
+                subtitle: const Text('لكل القرّاء. صور غير المشرفين تنتظر القبول في «مراجعة الصور».'),
               ),
             const Divider(height: 28),
             SwitchListTile(

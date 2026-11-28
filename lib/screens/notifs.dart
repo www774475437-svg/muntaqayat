@@ -9,6 +9,7 @@ import '../ui.dart';
 import 'cloud_ui.dart';
 import 'forum.dart';
 import 'lists.dart';
+import 'modchat.dart';
 import 'plus.dart' show PlusScreen;
 import 'qawafi.dart' show MemberScreen;
 
@@ -203,6 +204,36 @@ class _NotifsScreenState extends State<NotifsScreen> {
                   ]),
                   const SizedBox(height: 10),
                   _inboxRow(context),
+                  if (c.isStaff)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 10),
+                      child: FutureBuilder<int>(
+                        future: ModChat.unread(),
+                        builder: (context, s) => SoftCard(
+                          onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ModChatScreen())).then((_) {
+                            if (mounted) setState(() {});
+                          }),
+                          padding: const EdgeInsets.all(14),
+                          child: Row(children: [
+                            const RoundIcon(Icons.groups_2_outlined, size: 46),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                                Text('رسائل المشرفين', style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w700, color: C.ink(context))),
+                                Text('حديث المطوّر والمشرفين فيما بينهم', style: TextStyle(fontSize: 13.5, color: C.muted(context))),
+                              ]),
+                            ),
+                            if ((s.data ?? 0) > 0)
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                decoration: BoxDecoration(color: C.accent(context), borderRadius: BorderRadius.circular(20)),
+                                child: Text('${Ar.num(s.data!)} جديدة', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: C.card(context))),
+                              ),
+                            Icon(Icons.chevron_left_rounded, color: C.muted(context)),
+                          ]),
+                        ),
+                      ),
+                    ),
                   const SectionTitle('الجديد'),
                   if (nothingNew) Padding(padding: const EdgeInsets.symmetric(vertical: 10), child: Text('لا جديد منذ آخر مرة.', style: TextStyle(color: C.muted(context), fontSize: 15))),
                   if (nf > 0) _line(context, Icons.person_add_alt_1_outlined, 'تابعك ${Ar.num(nf)} منذ آخر مرة', () => push(context, FollowListScreen(title: 'المتابِعون', load: () => c.followers(c.uid)))),

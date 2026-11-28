@@ -11,6 +11,7 @@ import 'golden.dart';
 import 'group_challenge.dart';
 import 'lists.dart';
 import 'vault.dart';
+import 'modchat.dart';
 import 'majlis.dart';
 import 'majlis_plus.dart';
 import 'mutun.dart';
@@ -267,7 +268,9 @@ class MyAccount extends StatelessWidget {
       ],
       _row(context, Icons.people_outline_rounded, 'من أتابعهم', 'ابحث عن أي شخص برقمه الشخصي', () => push(context, const FollowingScreen())),
       if (Store.i.feature('pubOwn')) _row(context, Icons.inventory_2_outlined, 'مسودّاتي', 'شعرك المحفوظ عندك قبل نشره', () => push(context, const DraftsScreen())),
-      if (Vault.backgrounds) _row(context, Icons.wallpaper_rounded, 'خلفية صفحتي', 'تظهر أعلى صفحتك لكل من يزورها', () => push(context, const MyBackgroundScreen())),
+      if (Vault.backgrounds) _row(context, Icons.wallpaper_rounded, 'خلفية صفحتي', 'صورة من جهازك تظهر أعلى صفحتك', () => push(context, const MyBackgroundScreen())),
+      if (Vault.backgrounds && Vault.reviewer) _row(context, Icons.image_search_outlined, 'مراجعة الصور', 'خلفيات القرّاء التي تنتظر القبول', () => push(context, const PendingBackgroundsScreen())),
+      if (c.isStaff) _row(context, Icons.groups_2_outlined, 'رسائل المشرفين', 'حديث المطوّر والمشرفين فيما بينهم', () => push(context, const ModChatScreen())),
       _row(context, Icons.mark_email_unread_outlined, 'راسل المطوّر', '', () => push(context, const MessageDevScreen())),
       Wrap(spacing: 6, runSpacing: 6, children: [
         if (c.isDev) const Tag('حساب المطوّر'),
@@ -2076,7 +2079,7 @@ class _ModerationScreenState extends State<ModerationScreen> {
 /// The developer adds supervisors by email and chooses what each may do.
 class ModsScreen extends StatelessWidget {
   const ModsScreen({super.key});
-  static const perms = ['حظر', 'إيقاف', 'بلاغات', 'رسائل', 'مراجعة', 'توثيق', 'تحرير', 'إخفاء'];
+  static const perms = ['حظر', 'إيقاف', 'بلاغات', 'رسائل', 'مراجعة', 'صور', 'توثيق', 'تحرير', 'إخفاء'];
 
   /// Every power a supervisor can be given.
   static List<String> get allPerms => [...perms, 'شواهد', for (final s in Library.shawahidScholars) 'شواهد: $s', 'كتب الشعر', 'منتدى'];
@@ -2093,6 +2096,7 @@ class ModsScreen extends StatelessWidget {
     'بلاغات': 'يقرأ البلاغات',
     'رسائل': 'يقرأ الرسائل ويرد',
     'مراجعة': 'يحذف الاقتباسات المخالفة',
+    'صور': 'مشرف الصور: يقبل خلفيات القرّاء أو يرفضها',
     'منتدى': 'يدير المنتدى',
   };
   @override
@@ -2108,14 +2112,29 @@ class ModsScreen extends StatelessWidget {
                 showDialog(
                   context: context,
                   builder: (d) => AlertDialog(
-                    title: const Text('بريد المشرف (حساب جوجل)'),
-                    content: TextField(controller: t, keyboardType: TextInputType.emailAddress, textDirection: TextDirection.ltr, decoration: const InputDecoration(hintText: 'name@gmail.com')),
+                    title: const Text('بريد المشرف أو رقمه الشخصي'),
+                    content: TextField(controller: t, keyboardType: TextInputType.emailAddress, textDirection: TextDirection.ltr, decoration: const InputDecoration(hintText: 'name@gmail.com أو 1234567')),
                     actions: [
                       TextButton(onPressed: () => Navigator.pop(d), child: const Text('إلغاء')),
                       FilledButton(
-                        onPressed: () {
-                          if (t.text.contains('@')) Cloud.i.setMod(t.text, const []);
+                        onPressed: () async {
+                          final v = t.text.trim();
                           Navigator.pop(d);
+                          if (v.contains('@')) {
+                            Cloud.i.setMod(v, const []);
+                          } else if (RegExp(r'^[0-9]{7}$').hasMatch(v)) {
+                            // by the personal number shown in the app
+                            final u = await Cloud.i.findUser(v);
+                            if (!context.mounted) return;
+                            if (u == null) {
+                              toast(context, 'لا حساب بهذا الرقم.');
+                            } else {
+                              Cloud.i.setMod('${u['uid']}', const [], name: '${u['name'] ?? ''}');
+                              toast(context, 'أُضيف ${u['name'] ?? ''}. اختر صلاحياته.');
+                            }
+                          } else {
+                            toast(context, 'اكتب بريداً أو رقماً من سبعة أرقام.');
+                          }
                         },
                         child: const Text('أضف'),
                       ),
@@ -2127,7 +2146,7 @@ class ModsScreen extends StatelessWidget {
               label: const Text('أضف مشرفاً'),
             ),
             body: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 100), children: [
-              Text('أضف المشرف ببريده من هنا، أو من صفحته الشخصية (⋯ ثم «اجعله مشرفاً»)، ثم اختر صلاحياته. تظهر له الأزرار حين يدخل بحسابه. ما يصنعه كل مشرف تراه في «سجلّ المشرفين».',
+              Text('أضف المشرف ببريده أو برقمه الشخصي من هنا، أو من صفحته الشخصية (⋯ ثم «اجعله مشرفاً»)، ثم اختر صلاحياته. تظهر له الأزرار حين يدخل بحسابه. ما يصنعه كل مشرف تراه في «سجلّ المشرفين».',
                   style: TextStyle(color: C.muted(context), height: 1.6)),
               const SizedBox(height: 10),
               if (mods.isEmpty) const EmptyNote(Icons.admin_panel_settings_outlined, 'لا مشرفين بعد.'),

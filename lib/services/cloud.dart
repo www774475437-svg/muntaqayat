@@ -1264,6 +1264,14 @@ class Cloud extends ChangeNotifier {
   }
 
   /// A supervisor is known by his email, or by his account when the developer chose him from his page.
+  /// The developer and every supervisor, whatever his powers.
+  bool get isStaff {
+    if (isDev) return true;
+    if (!signedIn) return false;
+    final m = mods;
+    return m.containsKey(user!.email) || m.containsKey(uid);
+  }
+
   bool can(String what) {
     if (isDev) return true;
     if (!signedIn) return false;
