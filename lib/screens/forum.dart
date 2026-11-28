@@ -1124,7 +1124,7 @@ class _ForumScreenState extends State<ForumScreen> {
                 _openUser(m);
               },
             ),
-            if (!mine && (Cloud.i.isDev || Cloud.i.can('حظر') || Cloud.i.can('إيقاف')))
+            if (!mine && Cloud.i.canManage)
               ListTile(
                 leading: const Icon(Icons.admin_panel_settings_outlined),
                 title: const Text('إدارته: الحظر والصلاحيات والشارات'),

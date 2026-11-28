@@ -1949,7 +1949,7 @@ class _MemberScreenState extends State<MemberScreen> {
                 push(context, ModPermsScreen(uid: widget.uid, name: name));
               },
             ),
-          if (!mine && user != null && (c.isDev || c.can('حظر') || c.can('إيقاف')))
+          if (!mine && user != null && c.canManage)
             ListTile(
               leading: const Icon(Icons.admin_panel_settings_outlined),
               title: const Text('الإشراف وتفاصيل الحساب'),

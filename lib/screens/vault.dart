@@ -156,7 +156,7 @@ class Vault {
           await _col.doc(uid).update({'stored': true, 'data': FieldValue.delete()});
           _cache.remove(uid);
         }
-      } else if (d['status'] == 'removed') {
+      } else if (d['status'] == 'removed' && ((d['rej'] ?? 0) as num) == 0 && uid == Cloud.i.uid) {
         if (d['fv'] == null || !await _stored(uid, d['fv'])) {
           await _col.doc(uid).delete();
           _cache.remove(uid);
@@ -183,6 +183,8 @@ class Vault {
         'v': now,
         'at': now,
         'data': base64Encode(jpeg),
+        // rejections in a row stay on the record until a picture is accepted
+        if (((old?['rej'] ?? 0) as num) > 0) 'rej': old!['rej'],
         // the file the repository may still hold from before, to be cleared
         if (old != null && (old['stored'] == true || old['fv'] != null)) 'fv': old['stored'] == true ? old['v'] : old['fv'],
       });
@@ -199,11 +201,12 @@ class Vault {
       final d = await of(c.uid, fresh: true);
       if (d == null) return true;
       final fv = d['stored'] == true ? d['v'] : d['fv'];
-      if (fv == null) {
+      final rej = ((d['rej'] ?? 0) as num).toInt();
+      if (fv == null && rej == 0) {
         await _col.doc(c.uid).delete();
       } else {
         // a mark for the repository to clear the file; the record goes after it
-        await _col.doc(c.uid).set({'uid': c.uid, 'status': 'removed', 'stored': false, 'fv': fv, 'v': DateTime.now().millisecondsSinceEpoch});
+        await _col.doc(c.uid).set({'uid': c.uid, 'status': 'removed', 'stored': false, if (fv != null) 'fv': fv, 'v': DateTime.now().millisecondsSinceEpoch, if (rej > 0) 'rej': rej});
       }
       _cache.remove(c.uid);
       return true;
@@ -225,7 +228,7 @@ class Vault {
 
   static Future<bool> approve(String uid) async {
     try {
-      await _col.doc(uid).update({'status': 'approved', 'by': Cloud.i.name, 'byAt': DateTime.now().millisecondsSinceEpoch});
+      await _col.doc(uid).update({'status': 'approved', 'rej': 0, 'by': Cloud.i.name, 'byAt': DateTime.now().millisecondsSinceEpoch});
       _cache.remove(uid);
       return true;
     } catch (_) {
@@ -236,12 +239,54 @@ class Vault {
   /// The picture is dropped, and its owner reads [reason] in «خلفية صفحتي».
   static Future<bool> reject(String uid, String reason) async {
     try {
-      await _col.doc(uid).update({'status': 'rejected', 'reason': reason, 'by': Cloud.i.name, 'byAt': DateTime.now().millisecondsSinceEpoch, 'data': FieldValue.delete()});
+      await _col.doc(uid).update({'status': 'rejected', 'reason': reason, 'rej': FieldValue.increment(1), 'by': Cloud.i.name, 'byAt': DateTime.now().millisecondsSinceEpoch, 'data': FieldValue.delete()});
       _cache.remove(uid);
       return true;
     } catch (_) {
       return false;
     }
+  }
+
+  /// Three pictures refused in a row stop a reader until the developer lets him again.
+  static const maxRejected = 3;
+
+  /// A reader's changes in one day (the staff have no limit; a refused picture is not counted).
+  static const perDay = 2;
+
+  static Future<int> changesToday() async {
+    final p = await SharedPreferences.getInstance();
+    return p.getInt('bgDay:${Cloud.i.uid}') == Store.today ? (p.getInt('bgN:${Cloud.i.uid}') ?? 0) : 0;
+  }
+
+  static Future<void> countChange() async {
+    final p = await SharedPreferences.getInstance();
+    final n = await changesToday();
+    await p.setInt('bgDay:${Cloud.i.uid}', Store.today);
+    await p.setInt('bgN:${Cloud.i.uid}', n + 1);
+  }
+
+  /// A supervisor takes a member's background down from his page.
+  static Future<bool> removeOf(String uid) async {
+    try {
+      final d = (await _col.doc(uid).get()).data();
+      if (d == null) return true;
+      final fv = d['stored'] == true ? d['v'] : d['fv'];
+      await _col.doc(uid).set({'uid': uid, 'status': 'removed', 'stored': false, if (fv != null) 'fv': fv, 'v': DateTime.now().millisecondsSinceEpoch, if (((d['rej'] ?? 0) as num) > 0) 'rej': d['rej'], 'by': Cloud.i.name});
+      _cache.remove(uid);
+      _index?.remove(uid);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Lets a stopped reader add backgrounds again: the ban and the count of refusals both go.
+  static Future<bool> allow(String uid) async {
+    final ok = await Cloud.i.setNoBg(uid, false);
+    try {
+      await _col.doc(uid).update({'rej': 0});
+    } catch (_) {}
+    return ok;
   }
 
   /// A look by the machine before the picture is sent: is it indecent, and where are the
@@ -380,6 +425,7 @@ class _MyBackgroundScreenState extends State<MyBackgroundScreen> {
   bool loaded = false;
   bool busy = false;
   bool agreed = false;
+  bool asked = false;
   String note = '';
 
   @override
@@ -413,7 +459,13 @@ class _MyBackgroundScreenState extends State<MyBackgroundScreen> {
     }
   }
 
+  bool get _banned => Cloud.i.grants['noBg'] == true || ((state?['rej'] ?? 0) as num) >= Vault.maxRejected;
+
   Future<void> _pick() async {
+    if (!Vault.staff && state?['status'] != 'rejected' && await Vault.changesToday() >= Vault.perDay) {
+      if (mounted) setState(() => note = 'غيّرت خلفيتك مرتين اليوم. حاول غداً.');
+      return;
+    }
     final x = await ImagePicker().pickImage(source: ImageSource.gallery, maxWidth: 1080, imageQuality: 90);
     if (x == null || !mounted) return;
     setState(() {
@@ -459,7 +511,10 @@ class _MyBackgroundScreenState extends State<MyBackgroundScreen> {
       r = 'big';
     } else {
       // leaves with the next three-hour batch, not alone
+      final free = state?['status'] == 'rejected';
       await Vault.queue(bytes);
+      // a picture sent in place of a refused one is not counted
+      if (!free) await Vault.countChange();
       r = 'queued';
     }
     if (!mounted) return;
@@ -502,7 +557,7 @@ class _MyBackgroundScreenState extends State<MyBackgroundScreen> {
                     '١. بلا ذوات الأرواح (إنسان أو حيوان أو طير، حقيقية أو مرسومة). تصلح المناظر والسماء والبحر والزخارف والخطوط.\n'
                     '٢. إن ظهر في الصورة شخص طمس التطبيق وجهه تلقائياً قبل الرفع.\n'
                     '٣. لا عري ولا ما يخالف الأدب والشرع، ولا رموز دينية كالصليب.\n'
-                    '${Vault.staff ? '٤. خلفيتك تظهر فوراً لأنك من المشرفين.' : '٤. كل صورة تُراجَع قبل أن تظهر، ومن خالف حُذفت صورته وقد يُوقف حسابه.'}',
+                    '${Vault.staff ? '٤. خلفيتك تظهر فوراً لأنك من المشرفين.' : '٤. كل صورة تُراجَع قبل أن تظهر. لك تغييران في اليوم، ومن رُفضت صوره ثلاث مرات متتالية أُوقف عن الخلفيات.'}',
                     style: TextStyle(fontSize: 15, height: 1.8, color: C.muted(context)),
                   ),
                   CheckboxListTile(
@@ -562,12 +617,38 @@ class _MyBackgroundScreenState extends State<MyBackgroundScreen> {
                   child: Text('لم تُقبل صورتك السابقة${'${s?['reason'] ?? ''}'.isEmpty ? '.' : ': ${s?['reason']}'}\nاختر صورة أخرى توافق الشروط.', style: const TextStyle(fontSize: 15, height: 1.7, color: Color(0xFFB3261E))),
                 ),
               if (note.isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: 14), child: Text(note, style: TextStyle(fontSize: 15, height: 1.6, color: C.accent(context)))),
+              if (_banned && !Vault.staff) ...[
+                SoftCard(
+                  padding: const EdgeInsets.all(14),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(
+                      c.grants['noBg'] == true ? 'أُوقفت عن إضافة الخلفيات.' : 'رُفضت صورك ثلاث مرات متتالية، فأُوقفت عن إضافة الخلفيات.',
+                      style: const TextStyle(fontSize: 15.5, height: 1.6, fontWeight: FontWeight.w700, color: Color(0xFFB3261E)),
+                    ),
+                    const SizedBox(height: 4),
+                    Text('إن رأيت أن في ذلك خطأ فاطلب المراجعة، فيصل طلبك إلى المطوّر.', style: TextStyle(height: 1.6, color: C.muted(context))),
+                    const SizedBox(height: 8),
+                    OutlinedButton.icon(
+                      onPressed: asked
+                          ? null
+                          : () async {
+                              final ok = await c.askBgReview();
+                              if (!context.mounted) return;
+                              if (ok) setState(() => asked = true);
+                              toast(context, ok ? 'وصل طلبك إلى المطوّر' : 'تعذّر الإرسال');
+                            },
+                      icon: const Icon(Icons.rate_review_outlined),
+                      label: Text(asked ? 'أُرسل طلب المراجعة' : 'اطلب المراجعة'),
+                    ),
+                  ]),
+                ),
+              ] else
               FilledButton.icon(
                 onPressed: busy || !agreed ? null : _pick,
                 icon: busy ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.add_photo_alternate_outlined),
                 label: Text(approved || pending || waiting != null ? 'غيّر الصورة' : 'اختر صورة من جهازك'),
               ),
-              if (!agreed) Padding(padding: const EdgeInsets.only(top: 6), child: Text('وافق على الشروط أولاً ليعمل الزر.', textAlign: TextAlign.center, style: TextStyle(fontSize: 13, color: C.muted(context)))),
+              if (!agreed && !(_banned && !Vault.staff)) Padding(padding: const EdgeInsets.only(top: 6), child: Text('وافق على الشروط أولاً ليعمل الزر.', textAlign: TextAlign.center, style: TextStyle(fontSize: 13, color: C.muted(context)))),
               if (approved || pending || rejected || waiting != null)
                 TextButton.icon(
                   onPressed: busy

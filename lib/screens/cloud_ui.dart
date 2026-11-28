@@ -524,6 +524,7 @@ class _UserScreenState extends State<UserScreen> {
         ),
         if (devBanned) const Text('هاتفه محظور.', style: TextStyle(color: Color(0xFFB3261E))),
         if (g['noMsg'] == true) const Text('مراسلته للمطوّر موقوفة.', style: TextStyle(color: Color(0xFFB3261E))),
+        if (g['noBg'] == true) const Text('ممنوع من إضافة الخلفيات.', style: TextStyle(color: Color(0xFFB3261E))),
         for (final w in warns.reversed.take(5)) Text('• إنذار ${ago(w['at'])}: ${w['text']}', style: TextStyle(height: 1.6, color: C.ink(context))),
         const SizedBox(height: 8),
         if (c.isDev)
@@ -559,7 +560,7 @@ class _UserScreenState extends State<UserScreen> {
           child: OutlinedButton.icon(
             onPressed: () => setState(() => _tools = !_tools),
             icon: Icon(_tools ? Icons.expand_less_rounded : Icons.expand_more_rounded),
-            label: Text(_tools ? 'أخفِ الأزرار' : 'الإنذار والإيقاف والحظر والاشتراك'),
+            label: Text(_tools ? 'أخفِ الأزرار' : 'الإنذار والإيقاف والحظر والخلفية والاشتراك'),
           ),
         ),
         if (_tools)
@@ -609,6 +610,18 @@ class _UserScreenState extends State<UserScreen> {
               if (await c.setNoMsg(uid, on)) _g('noMsg', on);
             }),
           ],
+          if (c.can('حذف خلفية'))
+            b('احذف خلفيته', () async {
+              final ok = await Vault.removeOf(uid);
+              if (context.mounted) toast(context, ok ? 'حُذفت خلفيته' : 'تعذّر الحذف');
+            }),
+          if (c.can('منع من الخلفيات'))
+            b(g['noBg'] == true ? 'اسمح له بالخلفيات' : 'امنعه من الخلفيات', () async {
+              final on = g['noBg'] != true;
+              final ok = on ? await c.setNoBg(uid, true) : await Vault.allow(uid);
+              if (ok) _g('noBg', on);
+              if (context.mounted) toast(context, !ok ? 'تعذّر' : (on ? 'مُنع من الخلفيات' : 'سُمح له بالخلفيات'));
+            }),
           if (c.isDev) ...[
             if (user['plus'] == true && user['plusKind'] == 'مدفوع')
               const Padding(padding: EdgeInsets.symmetric(vertical: 10), child: Text('اشتراكه مدفوع: لا يُلغى.'))
@@ -739,7 +752,7 @@ class _UserScreenState extends State<UserScreen> {
                 ],
               ]),
             ),
-            if (!mine && (c.isDev || c.can('حظر') || c.can('إيقاف'))) ...[const SizedBox(height: 10), _moderation(context)],
+            if (!mine && c.canManage) ...[const SizedBox(height: 10), _moderation(context)],
             _section(context, 'اقتباساته'),
             QuotesList(of: uid),
           ]),
@@ -1962,7 +1975,7 @@ class _DevChatScreenState extends State<DevChatScreen> {
             Text('رقمه: $publicId', style: TextStyle(fontSize: 12.5, color: C.muted(context))),
           ]),
           actions: [
-            if (user != null && (Cloud.i.isDev || Cloud.i.can('حظر') || Cloud.i.can('إيقاف')))
+            if (user != null && Cloud.i.canManage)
               IconButton(
                 tooltip: 'إدارته: الحظر والصلاحيات والشارات',
                 onPressed: () => push(context, UserScreen(user: user!, admin: true)),
@@ -2079,7 +2092,7 @@ class _ModerationScreenState extends State<ModerationScreen> {
 /// The developer adds supervisors by email and chooses what each may do.
 class ModsScreen extends StatelessWidget {
   const ModsScreen({super.key});
-  static const perms = ['حظر', 'إيقاف', 'بلاغات', 'رسائل', 'مراجعة', 'صور', 'توثيق', 'تحرير', 'إخفاء'];
+  static const perms = ['حظر', 'إيقاف', 'بلاغات', 'رسائل', 'مراجعة', 'صور', 'منع من الخلفيات', 'حذف خلفية', 'توثيق', 'تحرير', 'إخفاء'];
 
   /// Every power a supervisor can be given.
   static List<String> get allPerms => [...perms, 'شواهد', for (final s in Library.shawahidScholars) 'شواهد: $s', 'كتب الشعر', 'منتدى'];
@@ -2097,6 +2110,8 @@ class ModsScreen extends StatelessWidget {
     'رسائل': 'يقرأ الرسائل ويرد',
     'مراجعة': 'يحذف الاقتباسات المخالفة',
     'صور': 'مشرف الصور: يقبل خلفيات القرّاء أو يرفضها',
+    'منع من الخلفيات': 'يمنع قارئاً من إضافة الخلفيات، ويرفع المنع',
+    'حذف خلفية': 'يحذف خلفية أي قارئ من صفحته',
     'منتدى': 'يدير المنتدى',
   };
   @override

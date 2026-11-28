@@ -715,10 +715,15 @@ class Store extends ChangeNotifier {
   /// «تصفّح»: the order of its buttons as the developer set it (empty = as first laid out), and the ones he hid.
   List<String> browseOrder = [];
   Set<String> browseHidden = {};
-  void setBrowse(List<String> order, Set<String> hidden) {
+
+  /// The shape the developer gave a button of «تصفّح»: id → 'w,s' where w is its width
+  /// (0 half a row, 1 the whole row) and s its size (0 small, 1 as it was, 2 big).
+  Map<String, String> browseSizes = {};
+  void setBrowse(List<String> order, Set<String> hidden, {Map<String, String>? sizes}) {
     browseOrder = [...order];
     browseHidden = {...hidden};
-    _p.setString('browse', jsonEncode({'order': browseOrder, 'hidden': browseHidden.toList()}));
+    if (sizes != null) browseSizes = {...sizes};
+    _p.setString('browse', jsonEncode({'order': browseOrder, 'hidden': browseHidden.toList(), 'sizes': browseSizes}));
     notifyListeners();
     cloudPush?.call();
   }
@@ -726,6 +731,7 @@ class Store extends ChangeNotifier {
   void _readBrowse(Map<String, dynamic> j) {
     browseOrder = [for (final x in (j['order'] as List? ?? const [])) '$x'];
     browseHidden = {for (final x in (j['hidden'] as List? ?? const [])) '$x'};
+    browseSizes = {for (final e in (j['sizes'] as Map? ?? const {}).entries) '${e.key}': '${e.value}'};
   }
 
   /// The developer's corrections: 'p:<selection number>' or 's:<piece id>' → {poet, lines}.

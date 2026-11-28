@@ -145,11 +145,11 @@ class BrowseScreen extends StatelessWidget {
       for (final x in BrowsePick.ordered())
         if (!Store.i.browseHidden.contains(x.id) && (x.id != 'books' || VerseBooksScreen.visible)) x
     ];
-    Widget card(BrowsePick x) => _pick(context, x.icon, x.title, sub(x), open[x.id]!);
+    Widget card(BrowsePick x) => _pick(context, x.icon, x.title, sub(x), open[x.id]!, size: x.size);
     final rows = <Widget>[];
     for (var i = 0; i < list.length; i++) {
       final x = list[i];
-      final pair = !x.wide && i + 1 < list.length && !list[i + 1].wide;
+      final pair = !x.isWide && i + 1 < list.length && !list[i + 1].isWide;
       rows.add(Padding(
         padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
         child: pair ? Row(children: [Expanded(child: card(x)), const SizedBox(width: 12), Expanded(child: card(list[i + 1]))]) : card(x),
@@ -204,20 +204,24 @@ class BrowseScreen extends StatelessWidget {
         ),
       );
 
-  Widget _pick(BuildContext context, IconData icon, String title, String sub, VoidCallback onTap) => SoftCard(
-        onTap: onTap,
-        padding: const EdgeInsets.all(16),
-        child: Row(children: [
-          RoundIcon(icon, size: 52),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(title, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: C.ink(context))),
-              Text(sub, style: TextStyle(fontSize: 13.5, color: C.muted(context)), maxLines: 2, overflow: TextOverflow.ellipsis),
-            ]),
-          ),
-        ]),
-      );
+  /// [size]: 0 small, 1 as first laid out, 2 big (set by the developer for every reader).
+  Widget _pick(BuildContext context, IconData icon, String title, String sub, VoidCallback onTap, {int size = 1}) {
+    final k = const [0.78, 1.0, 1.28][size.clamp(0, 2)];
+    return SoftCard(
+      onTap: onTap,
+      padding: EdgeInsets.all(16 * (size == 2 ? 1.5 : k)),
+      child: Row(children: [
+        RoundIcon(icon, size: 52 * k),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(title, style: TextStyle(fontSize: 18 * k, fontWeight: FontWeight.w700, color: C.ink(context))),
+            Text(sub, style: TextStyle(fontSize: 13.5 * (size == 0 ? 0.9 : k), color: C.muted(context)), maxLines: 2, overflow: TextOverflow.ellipsis),
+          ]),
+        ),
+      ]),
+    );
+  }
 }
 
 /// «دائرة العصور»: the eras set around one big circle. The middle opens them all, each small circle opens its own era.
@@ -420,6 +424,17 @@ class BrowsePick {
   final bool wide;
   const BrowsePick(this.id, this.icon, this.title, this.sub, {this.wide = false});
 
+  /// The developer's choice for this button, if he made one: 'w,s'.
+  List<int>? get _shape {
+    final t = Store.i.browseSizes[id];
+    if (t == null) return null;
+    final p = t.split(',');
+    return p.length == 2 ? [int.tryParse(p[0]) ?? (wide ? 1 : 0), int.tryParse(p[1]) ?? 1] : null;
+  }
+
+  bool get isWide => (_shape?[0] ?? (wide ? 1 : 0)) == 1;
+  int get size => (_shape?[1] ?? 1).clamp(0, 2);
+
   /// As the page was first laid out.
   static const all = [
     BrowsePick('iman', Icons.auto_stories_outlined, 'أبواب الإيمان', 'والرقائق'),
@@ -473,8 +488,8 @@ class BrowseEditScreen extends StatelessWidget {
               actions: [
                 TextButton(
                   onPressed: () {
-                    Store.i.setBrowse(const [], const {});
-                    toast(context, 'عاد الترتيب الأصلي');
+                    Store.i.setBrowse(const [], const {}, sizes: const {});
+                    toast(context, 'عاد الترتيب والمقاسات الأصلية');
                   },
                   child: const Text('الأصل'),
                 ),
@@ -483,7 +498,7 @@ class BrowseEditScreen extends StatelessWidget {
             body: Column(children: [
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-                child: Text('اضغط على الزر مطوّلاً ثم اسحبه إلى مكانه (وعلى الحاسوب اسحبه من الخطوط)، وأطفئ المفتاح لتخفيه. يتغيّر عند كل القرّاء.', style: TextStyle(color: C.muted(context), height: 1.6)),
+                child: Text('اضغط على الزر مطوّلاً ثم اسحبه إلى مكانه (وعلى الحاسوب اسحبه من الخطوط)، وأطفئ المفتاح لتخفيه. وتحت كل زر مقاسه: نصف السطر أو السطر كله، وصغير أو عادي أو كبير. يتغيّر عند كل القرّاء.', style: TextStyle(color: C.muted(context), height: 1.6)),
               ),
               Expanded(
                 child: ReorderableListView(
@@ -496,17 +511,39 @@ class BrowseEditScreen extends StatelessWidget {
                   },
                   children: [
                     for (final x in list)
-                      SwitchListTile(
-                        key: ValueKey(x.id),
-                        secondary: Icon(x.icon, color: C.accent(context)),
-                        title: Text(x.title),
-                        value: !hidden.contains(x.id),
-                        onChanged: (on) {
-                          final h = {...hidden};
-                          on ? h.remove(x.id) : h.add(x.id);
-                          Store.i.setBrowse([for (final y in list) y.id], h);
-                        },
-                      ),
+                      Column(key: ValueKey(x.id), mainAxisSize: MainAxisSize.min, children: [
+                        SwitchListTile(
+                          secondary: Icon(x.icon, color: C.accent(context)),
+                          title: Text(x.title),
+                          value: !hidden.contains(x.id),
+                          onChanged: (on) {
+                            final h = {...hidden};
+                            on ? h.remove(x.id) : h.add(x.id);
+                            Store.i.setBrowse([for (final y in list) y.id], h);
+                          },
+                        ),
+                        Padding(
+                          padding: const EdgeInsetsDirectional.fromSTEB(56, 0, 12, 6),
+                          child: Wrap(spacing: 6, runSpacing: 4, children: [
+                            for (final (w, t) in const [(0, 'نصف السطر'), (1, 'السطر كله')])
+                              ChoiceChip(
+                                label: Text(t),
+                                visualDensity: VisualDensity.compact,
+                                selected: (x.isWide ? 1 : 0) == w,
+                                onSelected: (_) => Store.i.setBrowse([for (final y in list) y.id], hidden, sizes: {...Store.i.browseSizes, x.id: '$w,${x.size}'}),
+                              ),
+                            const SizedBox(width: 6),
+                            for (final (z, t) in const [(0, 'صغير'), (1, 'عادي'), (2, 'كبير')])
+                              ChoiceChip(
+                                label: Text(t),
+                                visualDensity: VisualDensity.compact,
+                                selected: x.size == z,
+                                onSelected: (_) => Store.i.setBrowse([for (final y in list) y.id], hidden, sizes: {...Store.i.browseSizes, x.id: '${x.isWide ? 1 : 0},$z'}),
+                              ),
+                          ]),
+                        ),
+                        const Divider(height: 1),
+                      ]),
                   ],
                 ),
               ),

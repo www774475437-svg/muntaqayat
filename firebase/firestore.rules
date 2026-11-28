@@ -26,6 +26,9 @@ service cloud.firestore {
         // «إيقاف»: إنذار وإيقاف مؤقت فقط، بلا حظر دائم ولا شارات.
         || (can('إيقاف') && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['grants'])
             && request.resource.data.grants.diff(resource.data.get('grants', {})).affectedKeys().hasOnly(['until', 'reason', 'at', 'warns', 'nWarn', 'inbox']))
+        // «منع من الخلفيات»: يمنع قارئاً من إضافة الخلفيات ويرفع المنع، ولا يمسّ غير ذلك.
+        || (can('منع من الخلفيات') && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['grants'])
+            && request.resource.data.grants.diff(resource.data.get('grants', {})).affectedKeys().hasOnly(['noBg']))
         || (me(uid)
         && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['plus', 'plusHistory', 'banned', 'grants', 'publicId']));
       allow delete: if isDev();
@@ -126,16 +129,22 @@ service cloud.firestore {
     // خلفيات الصفحات الشخصية: صورة القارئ تنتظر («pending») حتى يقبلها المطوّر أو مشرف «صور».
     // المقبولة («approved») والمحذوفة («removed») يقرؤها مستودع التخزين في GitHub بلا حساب.
     match /backgrounds/{uid} {
+      function bgStaff() { return can('صور') || can('حذف خلفية') || can('منع من الخلفيات'); }
+      // عدد الرفض المتتالي: يزيده المراجع ويصفّره، ولا يغيّره صاحب الصورة.
+      function rejOf(d) { return d == null ? 0 : d.data.get('rej', 0); }
+      function noBg() { return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('grants', {}).get('noBg', false) == true; }
       allow get: if resource == null;
-      allow read: if resource.data.status == 'approved' || resource.data.status == 'removed' || me(uid) || can('صور');
+      allow read: if resource.data.status == 'approved' || resource.data.status == 'removed' || me(uid) || bgStaff();
       allow create, update: if me(uid) && request.resource.data.uid == uid && request.resource.data.size() < 14
-        && (request.resource.data.status == 'pending' || request.resource.data.status == 'removed' || isStaff());
+        && request.resource.data.get('rej', 0) == rejOf(resource)
+        && (request.resource.data.status == 'removed' || isStaff()
+          || (request.resource.data.status == 'pending' && !noBg() && rejOf(resource) < 3));
       // بعد وصول الصورة إلى المستودع يحذف صاحبها نسختها من هنا، ولا يغيّر غير ذلك.
       allow update: if me(uid) && resource.data.status == 'approved'
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['data', 'stored'])
         && !('data' in request.resource.data) && request.resource.data.stored == true;
-      allow update: if can('صور');
-      allow delete: if me(uid) || can('صور');
+      allow update: if bgStaff();
+      allow delete: if (me(uid) && rejOf(resource) == 0) || can('صور');
     }
     // رسائل المشرفين: غرفة واحدة للمطوّر والمشرفين، والمطوّر وحده يغلقها ويفتحها.
     match /modchat/{id} {

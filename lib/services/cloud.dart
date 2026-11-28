@@ -546,7 +546,7 @@ class Cloud extends ChangeNotifier {
         'payLink': s.payLink,
         'shuruh': jsonEncode(s.shuruh),
         'diwan': jsonEncode(s.diwan),
-        'browse': jsonEncode({'order': s.browseOrder, 'hidden': s.browseHidden.toList()}),
+        'browse': jsonEncode({'order': s.browseOrder, 'hidden': s.browseHidden.toList(), 'sizes': s.browseSizes}),
         'features': s.features,
         'bannedDevices': bannedDevices,
         'mods': jsonEncode(mods),
@@ -1264,6 +1264,22 @@ class Cloud extends ChangeNotifier {
   }
 
   /// A supervisor is known by his email, or by his account when the developer chose him from his page.
+  /// May this account open a reader's supervision card at all?
+  bool get canManage => isDev || can('حظر') || can('إيقاف') || can('منع من الخلفيات') || can('حذف خلفية');
+
+  /// Stops a reader from adding profile backgrounds, or lets him again.
+  Future<bool> setNoBg(String userUid, bool on) => _mod(userUid, {'grants.noBg': on});
+
+  /// The reader asks the developer to look again at his ban from backgrounds (one plain message).
+  Future<bool> askBgReview() async {
+    try {
+      await _db.collection('messages').add({'uid': uid, 'name': name, 'publicId': publicId, 'text': 'أطلب مراجعة منعي من إضافة خلفية لصفحتي.', 'kind': 'bg', 'reply': '', 'at': _now});
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// The developer and every supervisor, whatever his powers.
   bool get isStaff {
     if (isDev) return true;
