@@ -22,6 +22,12 @@ jobs:
           get nahari_playlists "https://www.youtube.com/channel/UCQPYLwcpqB67pbdhucUEALQ/playlists"
           get waaedh_videos "https://www.youtube.com/@osama.alwaaedh/videos"
           get waaedh_playlists "https://www.youtube.com/@osama.alwaaedh/playlists"
+          get waaedh_all "https://www.youtube.com/playlist?list=PLsSEznNvqQn8SK7T9J5h_AxCq93jB7d1H"
+          get waaedh_quran "https://www.youtube.com/playlist?list=PLsSEznNvqQn9VlDFuGqieQfX0CaZr305p"
+          get waaedh_shorts "https://www.youtube.com/@osama.alwaaedh/shorts"
+          get nahari_quran "https://www.youtube.com/playlist?list=PLmgWx19xOuXTSIzHqt8zLoronQXhBZkjS"
+          get nahari_shorts "https://www.youtube.com/channel/UCQPYLwcpqB67pbdhucUEALQ/shorts"
+          get nahari_streams "https://www.youtube.com/channel/UCQPYLwcpqB67pbdhucUEALQ/streams"
           for f in nahari waaedh; do
             curl -sL "https://www.youtube.com/feeds/videos.xml?channel_id=$([ $f = nahari ] && echo UCQPYLwcpqB67pbdhucUEALQ || echo UCpW8axbNiHMWZ73afJOw-CQ)" -o "tool/recitals/${f}_feed.xml" || true
           done
