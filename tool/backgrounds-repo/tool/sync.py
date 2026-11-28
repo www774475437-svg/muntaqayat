@@ -36,8 +36,12 @@ def waiting(status):
         }
     }
     req = urllib.request.Request(URL, data=json.dumps(q).encode(), headers={'content-type': 'application/json'})
-    with urllib.request.urlopen(req, timeout=60) as r:
-        rows = json.load(r)
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            rows = json.load(r)
+    except Exception as e:  # the database refused or was unreachable: nothing to do this round
+        print('could not read', status, '-', e)
+        return []
     out = []
     for row in rows:
         doc = row.get('document')
