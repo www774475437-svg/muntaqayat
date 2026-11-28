@@ -147,19 +147,40 @@ class Cloud extends ChangeNotifier {
     }
   }
 
-  /// «احذف حسابي»: the request reaches the developer, the public figures go at once, then the reader is signed out.
+  /// «احذف حسابي»: everything of the reader that he may remove goes at once (his record, his
+  /// personal number, what he published, his place on the board, his saved copy and his
+  /// background), then the sign-in account itself. A note reaches the developer so that
+  /// whatever could not be removed from the phone is removed by hand.
   Future<bool> requestDeletion() async {
     if (!signedIn) return false;
+    final me = uid, pid = publicId;
     try {
-      await _db.collection('messages').add({'uid': uid, 'name': name, 'publicId': publicId, 'text': 'طلب حذف الحساب وكل بياناته', 'kind': 'delete', 'reply': '', 'at': _now});
-      try {
-        await _db.collection('board').doc(uid).delete();
-      } catch (_) {}
-      await signOut();
-      return true;
+      await _db.collection('messages').add({'uid': me, 'name': name, 'publicId': pid, 'text': 'طلب حذف الحساب وكل بياناته', 'kind': 'delete', 'reply': '', 'at': _now});
     } catch (_) {
       return false;
     }
+    Future<void> tryIt(Future<void> Function() job) async {
+      try {
+        await job();
+      } catch (_) {}
+    }
+
+    await tryIt(() async {
+      final q = await _db.collection('quotes').where('uid', isEqualTo: me).limit(300).get();
+      for (final d in q.docs) {
+        await d.reference.delete();
+      }
+    });
+    await tryIt(() => _db.collection('board').doc(me).delete());
+    await tryIt(() => _db.collection('saves').doc(me).delete());
+    await tryIt(() => _db.collection('backgrounds').doc(me).delete());
+    await tryIt(() => _db.collection('forum_notes').doc(me).delete());
+    if (pid.isNotEmpty) await tryIt(() => _db.collection('ids').doc(pid).delete());
+    await tryIt(() => _db.collection('users').doc(me).delete());
+    // the sign-in account itself (Apple or Google); it needs a fresh sign-in, else the developer removes it
+    await tryIt(() => FirebaseAuth.instance.currentUser!.delete());
+    await signOut();
+    return true;
   }
 
   Future<void> signOut() async {
@@ -609,7 +630,7 @@ class Cloud extends ChangeNotifier {
   }
 
   // Readers' explanations live beside the quotes, marked «sharh», and stay out of the quote lists.
-  static bool _notSharh(Doc d) => d['kind'] != 'sharh';
+  bool _notSharh(Doc d) => d['kind'] != 'sharh' && !isBlocked(d['uid']);
 
   /// Whether this account carries a badge (the developer carries them all).
   bool hasTitle(String t) => isDev || ((grants['titles'] as List?)?.contains(t) ?? false);
@@ -650,7 +671,7 @@ class Cloud extends ChangeNotifier {
   /// Trial explanations the developer accepted (kept with the app's settings, which everyone reads).
   List<String> get acceptedSharh => _p.getStringList('acceptedSharh') ?? [];
   bool sharhOnTrial(Doc x) => x['trial'] == true && !acceptedSharh.contains(x['id']);
-  List<Doc> _visibleSharh(List<Doc> l) => [for (final x in l) if (!sharhOnTrial(x) || isDev || x['uid'] == uid) x];
+  List<Doc> _visibleSharh(List<Doc> l) => [for (final x in l) if ((!sharhOnTrial(x) || isDev || x['uid'] == uid) && !isBlocked(x['uid'])) x];
 
   Future<List<Doc>> sharhOf(int poemId) async {
     if (!ready) return [];
@@ -836,6 +857,37 @@ class Cloud extends ChangeNotifier {
   }
 
   // ------------------------------------------------------------ reports
+
+  // ------------------------------------------------------------ blocking another member
+
+  /// Members this reader blocked (account id → name): nothing they write shows on this phone.
+  Map<String, String> get blocked {
+    try {
+      return Map<String, String>.from(jsonDecode(_p.getString('blocked:${uid.isEmpty ? 'guest' : uid}') ?? '{}') as Map);
+    } catch (_) {
+      return {};
+    }
+  }
+
+  bool isBlocked(dynamic userUid) => userUid != null && blocked.containsKey('$userUid');
+
+  /// Blocks a member: his messages, quotes and poems disappear here at once, and the
+  /// supervisors are told, so they can look at what he wrote.
+  Future<void> blockUser(String userUid, String userName, {String why = ''}) async {
+    if (userUid.isEmpty || userUid == uid) return;
+    final b = blocked..[userUid] = userName;
+    await _p.setString('blocked:${uid.isEmpty ? 'guest' : uid}', jsonEncode(b));
+    _feed = null;
+    notifyListeners();
+    if (signedIn) await report('حجب', userUid, 'حجب المستخدم «$userName»${why.isEmpty ? '' : '\n$why'}', ofUid: userUid);
+  }
+
+  Future<void> unblockUser(String userUid) async {
+    final b = blocked..remove(userUid);
+    await _p.setString('blocked:${uid.isEmpty ? 'guest' : uid}', jsonEncode(b));
+    _feed = null;
+    notifyListeners();
+  }
 
   Future<bool> report(String kind, String target, String text, {String ofUid = ''}) async {
     if (!signedIn) return false;

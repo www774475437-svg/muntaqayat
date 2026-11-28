@@ -1919,6 +1919,18 @@ class _MemberScreenState extends State<MemberScreen> {
                 setState(() => tab = 3);
               },
             ),
+          if (!mine)
+            ListTile(
+              leading: const Icon(Icons.block_rounded),
+              title: Text(c.isBlocked(widget.uid) ? 'ارفع الحجب عنه' : 'احجب هذا المستخدم'),
+              subtitle: Text(c.isBlocked(widget.uid) ? 'ترى ما يكتبه من جديد' : 'لا ترى رسائله ولا اقتباساته ولا قصائده، ويُبلَّغ المشرفون'),
+              onTap: () async {
+                Navigator.pop(s);
+                final was = c.isBlocked(widget.uid);
+                was ? await c.unblockUser(widget.uid) : await c.blockUser(widget.uid, name);
+                if (context.mounted) toast(context, was ? 'رُفع الحجب' : 'حُجب. ترفع الحجب من حسابك ← «المحجوبون».');
+              },
+            ),
           if (!mine && user != null)
             ListTile(
               leading: const Icon(Icons.flag_outlined),

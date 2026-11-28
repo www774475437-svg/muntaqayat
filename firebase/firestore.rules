@@ -31,13 +31,15 @@ service cloud.firestore {
             && request.resource.data.grants.diff(resource.data.get('grants', {})).affectedKeys().hasOnly(['noBg']))
         || (me(uid)
         && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['plus', 'plusHistory', 'banned', 'grants', 'publicId']));
-      allow delete: if isDev();
+      // «احذف حسابي»: يحذف القارئ سجلّه بنفسه.
+      allow delete: if isDev() || me(uid);
     }
     // الرقم الشخصي (٧ أرقام) → حساب صاحبه.
     match /ids/{publicId} {
       allow read: if signedIn();
       allow create: if signedIn() && request.resource.data.uid == request.auth.uid;
-      allow update, delete: if isDev();
+      allow update: if isDev();
+      allow delete: if isDev() || (signedIn() && resource.data.uid == request.auth.uid);
     }
     // الاقتباسات المنشورة.
     match /quotes/{id} {

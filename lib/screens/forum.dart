@@ -112,7 +112,7 @@ class Forum extends ChangeNotifier {
     return [
       for (final k in keys)
         for (final m in days[k]!)
-          if (_n(m['at']) > limit) m
+          if (_n(m['at']) > limit && !Cloud.i.isBlocked(m['uid'])) m
     ];
   }
 
@@ -1166,6 +1166,19 @@ class _ForumScreenState extends State<ForumScreen> {
                 onTap: () {
                   Navigator.pop(c);
                   openUserAdmin(context, '${m['uid']}');
+                },
+              ),
+            if (!mine && m['role'] != 'dev')
+              ListTile(
+                leading: const Icon(Icons.block_rounded),
+                title: const Text('احجب صاحبها'),
+                subtitle: const Text('لا ترى ما يكتبه بعد الآن، ويُبلَّغ المشرفون'),
+                onTap: () async {
+                  Navigator.pop(c);
+                  await Cloud.i.blockUser('${m['uid']}', '${m['name'] ?? ''}', why: 'من رسالة في المنتدى: $body');
+                  if (!mounted) return;
+                  setState(() {});
+                  toast(context, 'حُجب. ترفع الحجب من حسابك ← «المحجوبون».');
                 },
               ),
             if (!mine)

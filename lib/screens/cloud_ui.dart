@@ -269,6 +269,7 @@ class MyAccount extends StatelessWidget {
       ],
       _row(context, Icons.people_outline_rounded, 'من أتابعهم', 'ابحث عن أي شخص برقمه الشخصي', () => push(context, const FollowingScreen())),
       if (Store.i.feature('pubOwn')) _row(context, Icons.inventory_2_outlined, 'مسودّاتي', 'شعرك المحفوظ عندك قبل نشره', () => push(context, const DraftsScreen())),
+      if (c.blocked.isNotEmpty) _row(context, Icons.block_rounded, 'المحجوبون', 'من حجبتهم: لا ترى ما يكتبون', () => push(context, const BlockedUsersScreen())),
       _row(context, Icons.graphic_eq_rounded, 'القرّاء', 'قصائد بإلقاء أسامة النهاري وأسامة الواعظ', () => push(context, const RecitersScreen())),
       if (Vault.backgrounds) _row(context, Icons.wallpaper_rounded, 'خلفية صفحتي', 'صورة من جهازك تظهر أعلى صفحتك', () => push(context, const MyBackgroundScreen())),
       if (Vault.backgrounds && Vault.reviewer) _row(context, Icons.image_search_outlined, 'مراجعة الصور', 'خلفيات القرّاء التي تنتظر القبول', () => push(context, const PendingBackgroundsScreen())),
@@ -309,7 +310,7 @@ class MyAccount extends StatelessWidget {
             context: context,
             builder: (d) => AlertDialog(
               title: const Text('حذف الحساب'),
-              content: const Text('يُحذف حسابك وكل ما فيه على الخادم: اسمك ورقمك الشخصي ونقاطك وما نشرته ورسائلك، خلال ثلاثين يوماً، ولا يُسترجع بعدها. ما في جوالك من إعجابات ومجموعات يبقى في الجوال.'),
+              content: const Text('يُحذف حسابك الآن وكل ما فيه على الخادم: اسمك ورقمك الشخصي ونقاطك وما نشرته وخلفيتك، ولا يُسترجع. وما قد يبقى من أثر (كرسائلك إلى المطوّر) يُزال خلال ثلاثين يوماً. ما في جوالك من إعجابات ومجموعات يبقى في الجوال.'),
               actions: [
                 TextButton(onPressed: () => Navigator.pop(d), child: const Text('إلغاء')),
                 FilledButton(onPressed: () => Navigator.pop(d, true), style: FilledButton.styleFrom(backgroundColor: const Color(0xFFB3261E)), child: const Text('احذف حسابي')),
@@ -319,7 +320,7 @@ class MyAccount extends StatelessWidget {
           if (ok != true) return;
           final done = await c.requestDeletion();
           if (!context.mounted) return;
-          toast(context, done ? 'وصل طلب الحذف، وخرجت من حسابك' : 'تعذّر الإرسال. حاول مرة أخرى.');
+          toast(context, done ? 'حُذف حسابك، وخرجت منه' : 'تعذّر الحذف. تحقّق من الإنترنت وحاول مرة أخرى.');
           if (done) home();
         },
         icon: const Icon(Icons.delete_forever_outlined, color: Color(0xFFB3261E)),
@@ -2824,6 +2825,40 @@ class _StatsScreenState extends State<StatsScreen> {
       ]),
     );
   }
+}
+
+/// The members this reader blocked, with a button to let each one back.
+class BlockedUsersScreen extends StatelessWidget {
+  const BlockedUsersScreen({super.key});
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: Cloud.i,
+        builder: (context, _) {
+          final b = Cloud.i.blocked;
+          return Scaffold(
+            appBar: AppBar(title: const Text('المحجوبون')),
+            body: b.isEmpty
+                ? const EmptyNote(Icons.block_rounded, 'لم تحجب أحداً.')
+                : ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 140), children: [
+                    Text('لا ترى رسائلهم في المنتدى ولا اقتباساتهم ولا قصائدهم. ارفع الحجب لتراها من جديد.', style: TextStyle(color: C.muted(context), height: 1.6)),
+                    const SizedBox(height: 10),
+                    for (final e in b.entries)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: SoftCard(
+                          padding: const EdgeInsets.all(12),
+                          child: Row(children: [
+                            const RoundIcon(Icons.person_off_outlined, size: 44),
+                            const SizedBox(width: 12),
+                            Expanded(child: Text(e.value.isEmpty ? 'قارئ' : e.value, style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w700, color: C.ink(context)))),
+                            OutlinedButton(onPressed: () => Cloud.i.unblockUser(e.key), child: const Text('ارفع الحجب')),
+                          ]),
+                        ),
+                      ),
+                  ]),
+          );
+        },
+      );
 }
 
 /// Shown instead of the app when the developer banned this phone.
