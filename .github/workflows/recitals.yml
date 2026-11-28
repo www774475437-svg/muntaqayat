@@ -1,0 +1,39 @@
+name: Recitals list
+
+# Brings the list of recordings (title, video number, length) of the reciters' YouTube channels
+# into tool/recitals/, so the app's «القرّاء» page can be built from it. Run by hand.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  list:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch the lists
+        run: |
+          python3 -m pip install -q yt-dlp
+          mkdir -p tool/recitals
+          get() { yt-dlp --flat-playlist -J "$2" > "tool/recitals/$1.json" 2> "tool/recitals/$1.log" || echo "failed $1"; tail -3 "tool/recitals/$1.log"; ls -la "tool/recitals/$1.json"; }
+          get nahari_videos "https://www.youtube.com/channel/UCQPYLwcpqB67pbdhucUEALQ/videos"
+          get nahari_playlists "https://www.youtube.com/channel/UCQPYLwcpqB67pbdhucUEALQ/playlists"
+          get waaedh_videos "https://www.youtube.com/@osama.alwaaedh/videos"
+          get waaedh_playlists "https://www.youtube.com/@osama.alwaaedh/playlists"
+          for f in nahari waaedh; do
+            curl -sL "https://www.youtube.com/feeds/videos.xml?channel_id=$([ $f = nahari ] && echo UCQPYLwcpqB67pbdhucUEALQ || echo UCpW8axbNiHMWZ73afJOw-CQ)" -o "tool/recitals/${f}_feed.xml" || true
+          done
+          curl -sL -A "Mozilla/5.0" "https://www.aldiwan.net/user/Osamahalnahary11" -o tool/recitals/aldiwan_user.html || true
+          curl -sL -A "Mozilla/5.0" "https://t.me/s/osaaamaaahhh" -o tool/recitals/tg_nahari.html || true
+          ls -la tool/recitals
+      - name: Save
+        run: |
+          git config user.name "www774475437-svg"
+          git config user.email "338496743+www774475437-svg@users.noreply.github.com"
+          git add -A tool/recitals
+          git diff --cached --quiet && exit 0
+          git commit -m "قوائم تسجيلات القرّاء"
+          git pull -q --rebase
+          git push
