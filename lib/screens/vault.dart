@@ -348,6 +348,9 @@ Uint8List? _prepare((Uint8List, List<List<num>>, int) job) {
   return img.encodeJpg(img.copyResize(im, width: 860, interpolation: img.Interpolation.average), quality: 70);
 }
 
+/// A picture made ready to send: a JPEG no wider than 1080 and no heavier than [maxBytes].
+Future<Uint8List?> prepareJpeg(Uint8List raw, {int maxBytes = Vault.maxBytes}) => compute(_prepare, (raw, const <List<num>>[], maxBytes));
+
 /// The accepted background at the top of a member's page. Shows nothing when there is none.
 class VaultBanner extends StatefulWidget {
   final String uid;

@@ -1,0 +1,118 @@
+import 'dart:convert';
+import 'dart:math';
+import 'dart:typed_data';
+
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
+
+import '../services/cloud.dart';
+import '../ui.dart';
+import 'vault.dart' show prepareJpeg;
+
+/// Pictures the developer and the supervisors send in the forum and in «رسائل المشرفين».
+/// A picture is one small record of its own (`pics/{id}`), and the message only carries its
+/// number, so the day's record of messages stays light. A phone reads a picture once and keeps it.
+class Pics {
+  static const maxBytes = 420 * 1000;
+  static CollectionReference<Map<String, dynamic>> get _col => FirebaseFirestore.instance.collection('pics');
+  static final _mem = <String, Uint8List?>{};
+
+  /// Only the developer and the supervisors send pictures.
+  static bool get canSend => Cloud.i.isStaff;
+
+  /// Lets the sender choose a picture from his phone and stores it. [where] is «forum» (seen by
+  /// every reader) or «mod» (seen by the supervisors only). Returns its number, or null.
+  static Future<String?> pickAndUpload(BuildContext context, String where) async {
+    if (!canSend) return null;
+    final x = await ImagePicker().pickImage(source: ImageSource.gallery, maxWidth: 1280, imageQuality: 88);
+    if (x == null) return null;
+    final bytes = await prepareJpeg(await x.readAsBytes(), maxBytes: maxBytes);
+    if (bytes == null || bytes.length > 700 * 1000) {
+      if (context.mounted) toast(context, 'تعذّر تجهيز الصورة. اختر صورة أخرى.');
+      return null;
+    }
+    final r = Random.secure();
+    final id = List.generate(16, (_) => 'abcdefghijklmnopqrstuvwxyz0123456789'[r.nextInt(36)]).join();
+    try {
+      await _col.doc(id).set({'uid': Cloud.i.uid, 'name': Cloud.i.name, 'where': where, 'at': DateTime.now().millisecondsSinceEpoch, 'data': base64Encode(bytes)});
+      _mem[id] = bytes;
+      return id;
+    } catch (_) {
+      if (context.mounted) toast(context, 'تعذّر رفع الصورة. تحقّق من الإنترنت أو من صلاحيتك.');
+      return null;
+    }
+  }
+
+  /// The picture's bytes: from memory, then from what the phone kept, then from the server.
+  static Future<Uint8List?> load(String id) async {
+    if (_mem.containsKey(id)) return _mem[id];
+    Map<String, dynamic>? d;
+    try {
+      d = (await _col.doc(id).get(const GetOptions(source: Source.cache))).data();
+    } catch (_) {}
+    if (d == null) {
+      try {
+        d = (await _col.doc(id).get()).data();
+      } catch (_) {
+        return null;
+      }
+    }
+    try {
+      return _mem[id] = d == null ? null : base64Decode('${d['data']}');
+    } catch (_) {
+      return _mem[id] = null;
+    }
+  }
+
+  static Future<void> delete(String id) async {
+    try {
+      await _col.doc(id).delete();
+    } catch (_) {}
+    _mem.remove(id);
+  }
+}
+
+/// A picture inside a message. A tap opens it full screen, where it can be zoomed.
+class PicView extends StatefulWidget {
+  final String id;
+  const PicView(this.id, {super.key});
+  @override
+  State<PicView> createState() => _PicViewState();
+}
+
+class _PicViewState extends State<PicView> {
+  late final Future<Uint8List?> job = Pics.load(widget.id);
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(top: 6),
+        child: FutureBuilder<Uint8List?>(
+          future: job,
+          builder: (context, s) {
+            if (s.connectionState != ConnectionState.done) {
+              return Container(height: 150, alignment: Alignment.center, decoration: BoxDecoration(color: C.bg(context), borderRadius: BorderRadius.circular(14)), child: const CircularProgressIndicator(strokeWidth: 2));
+            }
+            final b = s.data;
+            if (b == null) return Text('صورة (تعذّر عرضها)', style: TextStyle(fontSize: 13, color: C.muted(context)));
+            return GestureDetector(
+              onTap: () => Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(fullscreenDialog: true, builder: (_) => _FullPic(b))),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(14),
+                child: ConstrainedBox(constraints: const BoxConstraints(maxHeight: 280), child: Image.memory(b, fit: BoxFit.cover, gaplessPlayback: true)),
+              ),
+            );
+          },
+        ),
+      );
+}
+
+class _FullPic extends StatelessWidget {
+  final Uint8List bytes;
+  const _FullPic(this.bytes);
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        backgroundColor: Colors.black,
+        appBar: AppBar(backgroundColor: Colors.black, foregroundColor: Colors.white),
+        body: Center(child: InteractiveViewer(maxScale: 5, child: Image.memory(bytes))),
+      );
+}

@@ -10,6 +10,7 @@ import 'cloud_ui.dart';
 import 'forum.dart';
 import 'lists.dart';
 import 'modchat.dart';
+import 'recitals.dart';
 import 'plus.dart' show PlusScreen;
 import 'qawafi.dart' show MemberScreen;
 
@@ -170,6 +171,7 @@ class _NotifsScreenState extends State<NotifsScreen> {
       });
       Notifs.markSeen();
     });
+    if (Recitals.canApprove) Recitals.i.load(fresh: true);
   }
 
   @override
@@ -233,6 +235,30 @@ class _NotifsScreenState extends State<NotifsScreen> {
                           ]),
                         ),
                       ),
+                    ),
+                  if (Recitals.canApprove)
+                    ListenableBuilder(
+                      listenable: Recitals.i,
+                      builder: (context, _) => Recitals.i.waiting.isEmpty
+                          ? const SizedBox.shrink()
+                          : Padding(
+                              padding: const EdgeInsets.only(top: 10),
+                              child: SoftCard(
+                                onTap: () => push(context, const RecitersScreen()),
+                                padding: const EdgeInsets.all(14),
+                                child: Row(children: [
+                                  const RoundIcon(Icons.fact_check_outlined, size: 46),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                                      Text('توقيت ينتظر اعتمادك', style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w700, color: C.ink(context))),
+                                      Text('${Ar.num(Recitals.i.waiting.length)} من القصائد وقّتها المشرفون. افتح «مراجعة التوقيت» في «القرّاء».', style: TextStyle(fontSize: 13.5, height: 1.5, color: C.muted(context))),
+                                    ]),
+                                  ),
+                                  Icon(Icons.chevron_left_rounded, color: C.muted(context)),
+                                ]),
+                              ),
+                            ),
                     ),
                   const SectionTitle('الجديد'),
                   if (nothingNew) Padding(padding: const EdgeInsets.symmetric(vertical: 10), child: Text('لا جديد منذ آخر مرة.', style: TextStyle(color: C.muted(context), fontSize: 15))),

@@ -82,8 +82,9 @@ service cloud.firestore {
       allow update: if id == 'marks' && can('إخفاء') && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['modHidden']);
       // مشرف «تحرير»: تصحيحات النص واسم الشاعر في سجلّها الخاص.
       allow create, update: if id == 'edits' && can('تحرير');
-      // مشرف «توقيت»: توقيت أشطر القصائد على تسجيلات القرّاء، ولا يحذف تسجيلاً.
-      allow create, update: if id == 'recitals' && can('توقيت') && (resource == null || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['times']));
+      // مشرف «توقيت»: يرسل توقيته لينتظر الاعتماد. ومشرف «توقيت موثّق»: يعتمد ويظهر توقيته فوراً. ولا يحذفان تسجيلاً.
+      allow create, update: if id == 'recitals' && can('توقيت') && (resource == null || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['pending']));
+      allow create, update: if id == 'recitals' && can('توقيت موثّق') && (resource == null || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['times', 'pending']));
     }
     // سجلّ المشرفين: يكتب كل واحد سطره، ويقرؤه المطوّر وحده.
     match /modlog/{id} {
@@ -147,6 +148,13 @@ service cloud.firestore {
         && !('data' in request.resource.data) && request.resource.data.stored == true;
       allow update: if bgStaff();
       allow delete: if (me(uid) && rejOf(resource) == 0) || can('صور');
+    }
+    // صور المطوّر والمشرفين في المنتدى («forum»: يراها الجميع) وفي رسائل المشرفين («mod»: لهم وحدهم).
+    match /pics/{id} {
+      allow get: if resource == null || resource.data.where == 'forum' || isStaff();
+      allow create: if isStaff() && request.resource.data.uid == request.auth.uid
+        && request.resource.data.where in ['forum', 'mod'] && request.resource.data.size() < 8;
+      allow delete: if isDev() || (signedIn() && resource.data.uid == request.auth.uid) || can('منتدى');
     }
     // رسائل المشرفين: غرفة واحدة للمطوّر والمشرفين، والمطوّر وحده يغلقها ويفتحها.
     match /modchat/{id} {

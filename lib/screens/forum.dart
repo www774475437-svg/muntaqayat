@@ -12,6 +12,7 @@ import '../services/cloud.dart';
 import '../ui.dart';
 import 'cloud_ui.dart';
 import 'lists.dart';
+import 'pics.dart';
 import 'qawafi.dart' show MiniTitles;
 
 // «المنتدى»: one page where the developer talks with the members and they with one another.
@@ -316,7 +317,7 @@ class Forum extends ChangeNotifier {
     return List.generate(12, (_) => 'abcdefghijklmnopqrstuvwxyz0123456789'[r.nextInt(36)]).join();
   }
 
-  Doc _message(String text, {Doc? reply, Poem? poem, int verse = 0}) {
+  Doc _message(String text, {Doc? reply, Poem? poem, int verse = 0, String? pic}) {
     final c = Cloud.i;
     return {
       'id': _id(),
@@ -327,12 +328,13 @@ class Forum extends ChangeNotifier {
       if ((c.grants['titles'] as List? ?? const []).isNotEmpty) 'titles': c.grants['titles'],
       'text': text,
       'at': _now,
+      if (pic != null) 'pic': pic,
       if (reply != null)
         're': {
           'id': reply['id'],
           'uid': reply['uid'],
           'name': reply['name'],
-          'text': _short('${reply['text'] ?? ''}'.isEmpty ? '${reply['a'] ?? ''}' : '${reply['text']}'),
+          'text': _short('${reply['text'] ?? ''}'.isEmpty ? (reply['pic'] != null ? 'صورة' : '${reply['a'] ?? ''}') : '${reply['text']}'),
         },
       if (poem != null) ...{
         'poem': poem.id,
@@ -347,15 +349,15 @@ class Forum extends ChangeNotifier {
   static String _short(String s) => s.length > 70 ? '${s.substring(0, 70)}…' : s;
 
   /// Sends a message. Returns a line to show the member, or null when it went through as usual.
-  Future<String?> send(String text, {Doc? reply, Poem? poem, int verse = 0}) async {
+  Future<String?> send(String text, {Doc? reply, Poem? poem, int verse = 0, String? pic}) async {
     text = text.trim();
-    if (text.isEmpty && poem == null) return 'اكتب رسالتك.';
+    if (text.isEmpty && poem == null && pic == null) return 'اكتب رسالتك.';
     if (text.length > 500) return 'الرسالة طويلة: خمسمئة حرف على الأكثر.';
     final no = cannot;
     if (no != null) return no;
     final w = waitLeft;
     if (w > 0) return 'انتظر ${Ar.num(w)} ثانية ثم أرسل.';
-    final m = _message(text, reply: reply, poem: poem, verse: verse);
+    final m = _message(text, reply: reply, poem: poem, verse: verse, pic: pic);
     try {
       if (!isStaff && notes['review'] == true) {
         await _col.doc('pending').update({
@@ -814,6 +816,32 @@ class _ForumScreenState extends State<ForumScreen> {
     return ok == true;
   }
 
+  /// The developer or a supervisor sends a picture, with what is written in the field as its caption.
+  Future<void> _sendPic() async {
+    if (busy || !Pics.canSend) return;
+    if (!f.loaded) await f.refresh();
+    if (!mounted) return;
+    setState(() => busy = true);
+    final id = await Pics.pickAndUpload(context, 'forum');
+    if (id == null) {
+      if (mounted) setState(() => busy = false);
+      return;
+    }
+    final note = await f.send(ctl.text.trim(), reply: reply, pic: id);
+    if (!mounted) return;
+    setState(() {
+      busy = false;
+      if (note == null) {
+        ctl.clear();
+        reply = null;
+      }
+    });
+    if (note != null) {
+      Pics.delete(id);
+      toast(context, note);
+    }
+  }
+
   Future<void> _send() async {
     if (busy) return;
     if (!await needAccount(context, 'تكتب في المنتدى باسمك ورقمك الشخصي.')) return;
@@ -981,6 +1009,7 @@ class _ForumScreenState extends State<ForumScreen> {
                       decoration: BoxDecoration(border: BorderDirectional(start: BorderSide(color: C.accent(context), width: 3)), color: C.bg(context).withValues(alpha: 0.5)),
                       child: Text('${re['name']}: ${re['text']}', maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: C.muted(context))),
                     ),
+                  if (m['pic'] != null) PicView('${m['pic']}'),
                   if (hasVerse)
                     InkWell(
                       onTap: () {
@@ -1051,6 +1080,12 @@ class _ForumScreenState extends State<ForumScreen> {
             Padding(padding: const EdgeInsets.symmetric(vertical: 10), child: Text(no, textAlign: TextAlign.center, style: TextStyle(color: C.muted(context), fontSize: 14.5)))
           else
             Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+              if (Pics.canSend)
+                IconButton(
+                  tooltip: 'أرسل صورة',
+                  onPressed: busy ? null : _sendPic,
+                  icon: Icon(Icons.add_photo_alternate_outlined, color: C.accent(context)),
+                ),
               Expanded(
                 child: TextField(
                   controller: ctl,

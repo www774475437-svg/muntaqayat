@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../services/cloud.dart';
 import '../ui.dart';
 import 'cloud_ui.dart' show ago;
+import 'pics.dart';
 
 /// «رسائل المشرفين»: one room where the developer and the supervisors talk together.
 /// Nobody else sees it, and only the developer closes or opens it.
@@ -14,9 +15,9 @@ class ModChat {
   /// The newest lines kept in the room.
   static const keep = 300;
 
-  static Future<bool> send(String text) async {
+  static Future<bool> send(String text, {String? pic}) async {
     final c = Cloud.i;
-    final line = {'uid': c.uid, 'name': c.name, 'dev': c.isDev, 'text': text, 'at': DateTime.now().millisecondsSinceEpoch};
+    final line = {'uid': c.uid, 'name': c.name, 'dev': c.isDev, 'text': text, 'at': DateTime.now().millisecondsSinceEpoch, if (pic != null) 'pic': pic};
     try {
       final d = await room.get();
       if (!d.exists) {
@@ -83,6 +84,21 @@ class _ModChatScreenState extends State<ModChatScreen> {
     ModChat.markSeen();
     t.dispose();
     super.dispose();
+  }
+
+  Future<void> _sendPic() async {
+    if (busy) return;
+    setState(() => busy = true);
+    final id = await Pics.pickAndUpload(context, 'mod');
+    final ok = id != null && await ModChat.send(t.text.trim(), pic: id);
+    if (!mounted) return;
+    setState(() => busy = false);
+    if (ok) {
+      t.clear();
+    } else if (id != null) {
+      Pics.delete(id);
+      toast(context, 'تعذّر الإرسال. تحقّق من الإنترنت.');
+    }
   }
 
   Future<void> _send() async {
@@ -159,7 +175,8 @@ class _ModChatScreenState extends State<ModChatScreen> {
                                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                                       Text('${m['name'] ?? 'مشرف'}${m['dev'] == true ? ' · المطوّر' : ''}', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: m['dev'] == true ? const Color(0xFFB08A3E) : C.accent(context))),
                                       const SizedBox(height: 2),
-                                      SelectableText('${m['text'] ?? ''}', style: TextStyle(fontSize: 16, height: 1.6, color: C.ink(context))),
+                                      if (m['pic'] != null) PicView('${m['pic']}'),
+                                      if ('${m['text'] ?? ''}'.isNotEmpty) SelectableText('${m['text']}', style: TextStyle(fontSize: 16, height: 1.6, color: C.ink(context))),
                                       Text(ago(m['at']), style: TextStyle(fontSize: 11, color: C.muted(context))),
                                     ]),
                                   ),
@@ -173,6 +190,7 @@ class _ModChatScreenState extends State<ModChatScreen> {
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(12, 6, 12, 8),
                   child: Row(children: [
+                    IconButton(tooltip: 'أرسل صورة', onPressed: busy ? null : _sendPic, icon: Icon(Icons.add_photo_alternate_outlined, color: C.accent(context))),
                     Expanded(child: TextField(controller: t, minLines: 1, maxLines: 4, decoration: const InputDecoration(hintText: 'اكتب للمشرفين…'))),
                     const SizedBox(width: 6),
                     IconButton.filled(onPressed: busy ? null : _send, icon: const Icon(Icons.send_rounded)),

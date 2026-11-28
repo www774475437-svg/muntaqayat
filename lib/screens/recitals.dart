@@ -57,17 +57,30 @@ class Recitals extends ChangeNotifier {
   /// Video → the start of each hemistich in milliseconds, in the poem's order.
   Map<String, List<int>> times = {};
 
+  /// Timings a «توقيت» supervisor sent, waiting for the developer (or a «توقيت موثّق» supervisor):
+  /// video → {t: the timings, by, uid, at, note: why it was sent back}.
+  Map<String, Map<String, dynamic>> pending = {};
+
+  /// Those still waiting for a decision (not the ones sent back to their writer).
+  List<String> get waiting => [for (final e in pending.entries) if ('${e.value['note'] ?? ''}'.isEmpty) e.key];
+
+  static List<int> _nums(dynamic v) => [for (final t in '$v'.split(',')) if (int.tryParse(t) != null) int.parse(t)];
+
   bool _loaded = false;
   int _cloudAt = 0;
   Map<String, (Poem, int)>? _byOpening;
 
   static DocumentReference<Map<String, dynamic>> get _doc => FirebaseFirestore.instance.collection('config').doc('recitals');
 
-  static bool get canTime => Cloud.i.can('توقيت');
+  static bool get canTime => Cloud.i.can('توقيت') || Cloud.i.can('توقيت موثّق');
+
+  /// The developer and «توقيت موثّق» supervisors: their timing shows at once, and they decide on others'.
+  static bool get canApprove => Cloud.i.can('توقيت موثّق');
 
   List<Recital> get shown => [for (final r in all) if (!hidden.contains(r.id)) r];
 
-  Future<void> load() async {
+  Future<void> load({bool fresh = false}) async {
+    if (fresh) _cloudAt = 0;
     if (!_loaded) {
       _loaded = true;
       try {
@@ -98,7 +111,7 @@ class Recitals extends ChangeNotifier {
       final d = await _doc.get();
       if (d.exists) {
         _read(d.data()!);
-        (await SharedPreferences.getInstance()).setString('recitals', jsonEncode({'hidden': hidden.toList(), 'times': {for (final e in times.entries) e.key: e.value.join(',')}}));
+        (await SharedPreferences.getInstance()).setString('recitals', jsonEncode({'hidden': hidden.toList(), 'times': {for (final e in times.entries) e.key: e.value.join(',')}, 'pending': pending}));
         notifyListeners();
       }
     } catch (_) {}
@@ -106,9 +119,10 @@ class Recitals extends ChangeNotifier {
 
   void _read(Map<String, dynamic> j) {
     hidden = {for (final x in j['hidden'] as List? ?? const []) '$x'};
-    times = {
-      for (final e in (j['times'] as Map? ?? const {}).entries)
-        '${e.key}': [for (final t in '${e.value}'.split(',')) if (int.tryParse(t) != null) int.parse(t)],
+    times = {for (final e in (j['times'] as Map? ?? const {}).entries) '${e.key}': _nums(e.value)};
+    pending = {
+      for (final e in (j['pending'] as Map? ?? const {}).entries)
+        if (e.value is Map) '${e.key}': Map<String, dynamic>.from(e.value as Map),
     };
   }
 
@@ -124,12 +138,47 @@ class Recitals extends ChangeNotifier {
     }
   }
 
-  /// Saves the hemistich timings of one recording for every reader.
-  Future<bool> saveTimes(String id, List<int> t) async {
-    times[id] = [...t];
-    notifyListeners();
+  /// Saves the hemistich timings of one recording. From the developer or a «توقيت موثّق»
+  /// supervisor they reach every reader at once; from a «توقيت» supervisor they wait for approval.
+  /// Answers 'live', 'wait' or 'fail'.
+  Future<String> saveTimes(String id, List<int> t) async {
     try {
-      await _doc.set({'times': {id: t.join(',')}}, SetOptions(merge: true));
+      if (canApprove) {
+        times[id] = [...t];
+        pending.remove(id);
+        notifyListeners();
+        await _doc.set({'times': {id: t.join(',')}}, SetOptions(merge: true));
+        try {
+          await _doc.update({FieldPath(['pending', id]): FieldValue.delete()});
+        } catch (_) {}
+        return 'live';
+      }
+      final e = {'t': t.join(','), 'by': Cloud.i.name, 'uid': Cloud.i.uid, 'at': DateTime.now().millisecondsSinceEpoch, 'note': ''};
+      pending[id] = e;
+      notifyListeners();
+      await _doc.set({'pending': {id: e}}, SetOptions(merge: true));
+      return 'wait';
+    } catch (_) {
+      return 'fail';
+    }
+  }
+
+  /// Accepts a waiting timing (it reaches every reader), or sends it back with a note for its writer.
+  Future<bool> decide(String id, {required bool accept, String note = ''}) async {
+    final e = pending[id];
+    if (e == null || !canApprove) return false;
+    try {
+      if (accept) {
+        final t = _nums(e['t']);
+        await _doc.set({'times': {id: t.join(',')}}, SetOptions(merge: true));
+        await _doc.update({FieldPath(['pending', id]): FieldValue.delete()});
+        times[id] = t;
+        pending.remove(id);
+      } else {
+        await _doc.update({FieldPath(['pending', id, 'note']): note.isEmpty ? 'يحتاج تعديلاً' : note});
+        e['note'] = note.isEmpty ? 'يحتاج تعديلاً' : note;
+      }
+      notifyListeners();
       return true;
     } catch (_) {
       return false;
@@ -185,11 +234,12 @@ class _RecitersScreenState extends State<RecitersScreen> {
   String by = '';
   bool removed = false;
   bool withText = false;
+  bool review = false;
 
   @override
   void initState() {
     super.initState();
-    Recitals.i.load();
+    Recitals.i.load(fresh: Recitals.canTime);
   }
 
   @override
@@ -198,10 +248,13 @@ class _RecitersScreenState extends State<RecitersScreen> {
         builder: (context, _) {
           final r = Recitals.i;
           final dev = Cloud.i.isDev;
+          final mine = [for (final e in r.pending.entries) if (e.value['uid'] == Cloud.i.uid) e.key];
           final k = Ar.norm(q.trim());
           final list = [
             for (final x in (removed ? r.all.where((x) => r.hidden.contains(x.id)) : r.shown))
-              if ((by.isEmpty || x.by == by) && (!withText || r.qasidaOf(x) != null || r.poemOf(x) != null) && (k.isEmpty || Ar.norm(x.title).contains(k) || Ar.norm(x.poet).contains(k))) x
+              if (review && !(Recitals.canApprove ? r.waiting : mine).contains(x.id))
+                ...const <Recital>[]
+              else if ((by.isEmpty || x.by == by) && (!withText || r.qasidaOf(x) != null || r.poemOf(x) != null) && (k.isEmpty || Ar.norm(x.title).contains(k) || Ar.norm(x.poet).contains(k))) x
           ];
           return Scaffold(
             appBar: AppBar(title: const Text('القرّاء')),
@@ -229,6 +282,16 @@ class _RecitersScreenState extends State<RecitersScreen> {
                     padding: const EdgeInsetsDirectional.only(end: 8),
                     child: FilterChip(label: const Text('لها نص'), selected: withText, onSelected: (v) => setState(() => withText = v)),
                   ),
+                  if (Recitals.canApprove && r.waiting.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsetsDirectional.only(end: 8),
+                      child: FilterChip(avatar: const Icon(Icons.fact_check_outlined, size: 18), label: Text('مراجعة التوقيت (${Ar.num(r.waiting.length)})'), selected: review, onSelected: (v) => setState(() => review = v)),
+                    ),
+                  if (!Recitals.canApprove && mine.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsetsDirectional.only(end: 8),
+                      child: FilterChip(label: Text('توقيتي المنتظر (${Ar.num(mine.length)})'), selected: review, onSelected: (v) => setState(() => review = v)),
+                    ),
                   if (dev && r.hidden.isNotEmpty)
                     ChoiceChip(label: Text('المحذوفة (${Ar.num(r.hidden.length)})'), selected: removed, onSelected: (_) => setState(() => removed = !removed)),
                 ]),
@@ -253,7 +316,7 @@ class _RecitersScreenState extends State<RecitersScreen> {
                               return Padding(
                                 padding: const EdgeInsets.only(bottom: 8),
                                 child: SoftCard(
-                                  onTap: () => push(context, RecitalScreen(recital: x)),
+                                  onTap: () => push(context, RecitalScreen(recital: x, review: review && Recitals.canApprove)),
                                   padding: const EdgeInsets.all(12),
                                   child: Row(children: [
                                     const RoundIcon(Icons.play_arrow_rounded, size: 44),
@@ -294,7 +357,10 @@ class _RecitersScreenState extends State<RecitersScreen> {
 /// being recited is lit, and a tap on any hemistich starts the recording from it.
 class RecitalScreen extends StatefulWidget {
   final Recital recital;
-  const RecitalScreen({super.key, required this.recital});
+
+  /// Opened from «مراجعة التوقيت»: plays the waiting timing and shows what it changes.
+  final bool review;
+  const RecitalScreen({super.key, required this.recital, this.review = false});
   @override
   State<RecitalScreen> createState() => _RecitalScreenState();
 }
@@ -332,7 +398,10 @@ class _RecitalScreenState extends State<RecitalScreen> {
   bool _editing = false;
   List<int> _t = [];
 
-  List<int> get _times => _editing ? _t : (Recitals.i.times[widget.recital.id] ?? const []);
+  Map<String, dynamic>? get _wait => Recitals.i.pending[widget.recital.id];
+  List<int> get _live => Recitals.i.times[widget.recital.id] ?? const [];
+  bool get _reviewing => widget.review && _wait != null;
+  List<int> get _times => _editing ? _t : (_reviewing ? Recitals._nums(_wait!['t']) : _live);
 
   @override
   void initState() {
@@ -453,7 +522,8 @@ class _RecitalScreenState extends State<RecitalScreen> {
               TextButton.icon(
                 onPressed: () => setState(() {
                   _editing = !_editing;
-                  if (_editing) _t = [...(Recitals.i.times[r.id] ?? const [])];
+                  // a supervisor goes on from what he sent, the others from what readers have now
+                  if (_editing) _t = _wait != null && (_wait!['uid'] == Cloud.i.uid || Recitals.canApprove) ? Recitals._nums(_wait!['t']) : [..._live];
                 }),
                 icon: Icon(_editing ? Icons.close_rounded : Icons.timer_outlined, size: 18),
                 label: Text(_editing ? 'أغلق التوقيت' : 'وقّت الأشطر'),
@@ -474,6 +544,15 @@ class _RecitalScreenState extends State<RecitalScreen> {
             child: ActionChip(avatar: const Icon(Icons.repeat_rounded, size: 18), label: const Text('يتكرّر الآن · أوقف التكرار'), onPressed: () => setState(() => _loop = null)),
           ),
         if (_editing) _timingBar(context),
+        if (_reviewing && !_editing) _reviewBar(context),
+        if (!_reviewing && !_editing && _wait != null && _wait!['uid'] == Cloud.i.uid)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+            child: Text(
+              '${_wait!['note'] ?? ''}'.isEmpty ? 'توقيتك أُرسل وينتظر الاعتماد.' : 'رُدّ توقيتك: ${_wait!['note']}. عدّله من «وقّت الأشطر» ثم احفظ.',
+              style: TextStyle(height: 1.6, color: '${_wait!['note'] ?? ''}'.isEmpty ? C.accent(context) : const Color(0xFFB3261E)),
+            ),
+          ),
         Expanded(
           child: _parts.isEmpty
               ? Padding(
@@ -521,6 +600,17 @@ class _RecitalScreenState extends State<RecitalScreen> {
                               child: Text(_parts[n], style: TextStyle(fontFamily: verseFont, fontSize: 21, height: 1.7, fontWeight: lit ? FontWeight.w700 : FontWeight.w400, color: lit ? C.accent(context) : C.ink(context))),
                             ),
                           ),
+                          if (_reviewing && !_editing && has)
+                            Builder(builder: (_) {
+                              final was = n < _live.length ? _live[n] : null;
+                              final now2 = _times[n];
+                              if (was == now2) return const SizedBox.shrink();
+                              return Text(
+                                was == null ? 'جديد ${_clock(now2)}' : '${_clock(was)} ← ${_clock(now2)}',
+                                textDirection: TextDirection.ltr,
+                                style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: Color(0xFFB3261E)),
+                              );
+                            }),
                           if (_editing && has) ...[
                             IconButton(visualDensity: VisualDensity.compact, tooltip: 'أبكر بعُشر ثانية', onPressed: () => setState(() => _t[n] = _t[n] < 100 ? 0 : _t[n] - 100), icon: const Icon(Icons.remove_rounded, size: 18)),
                             Text(_clock(_times[n]), textDirection: TextDirection.ltr, style: TextStyle(fontSize: 12, color: C.muted(context))),
@@ -571,16 +661,74 @@ class _RecitalScreenState extends State<RecitalScreen> {
               for (var i = 1; i < _t.length; i++) {
                 if (_t[i] < _t[i - 1]) _t[i] = _t[i - 1];
               }
-              final ok = await Recitals.i.saveTimes(widget.recital.id, _t);
+              final r = await Recitals.i.saveTimes(widget.recital.id, _t);
               if (!context.mounted) return;
-              toast(context, ok ? 'حُفظ التوقيت عند الجميع' : 'حُفظ عندك فقط: تحقّق من الإنترنت أو من صلاحيتك');
-              if (ok) setState(() => _editing = false);
+              toast(context, r == 'live' ? 'حُفظ التوقيت عند الجميع' : (r == 'wait' ? 'أُرسل توقيتك، ويظهر للقرّاء بعد اعتماده' : 'لم يُحفظ: تحقّق من الإنترنت أو من صلاحيتك'));
+              if (r != 'fail') setState(() => _editing = false);
             },
             child: const Text('احفظ'),
           ),
           Text('الآن ${_clock(_ms)}', textDirection: TextDirection.ltr, style: TextStyle(fontSize: 12.5, color: C.muted(context))),
         ]),
       );
+}
+
+extension on _RecitalScreenState {
+  /// The developer's bar over a waiting timing: who sent it, how much it changes, accept or send back.
+  Widget _reviewBar(BuildContext context) {
+    final w = _wait!;
+    final t = _times;
+    var changed = 0;
+    for (var i = 0; i < t.length; i++) {
+      if (i >= _live.length || _live[i] != t[i]) changed++;
+    }
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(12, 6, 12, 8),
+      decoration: BoxDecoration(color: C.card(context), border: Border(bottom: BorderSide(color: C.line(context)))),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(
+          'توقيت من ${w['by'] ?? 'مشرف'} · ${Ar.num(t.length)} شطراً${_live.isEmpty ? ' (أول توقيت للقصيدة)' : ' · تغيّر منها ${Ar.num(changed)}، وهي المعلَّمة بالأحمر'}',
+          style: TextStyle(height: 1.6, color: C.ink(context)),
+        ),
+        const SizedBox(height: 6),
+        Wrap(spacing: 8, runSpacing: 6, children: [
+          FilledButton.icon(
+            onPressed: () async {
+              final ok = await Recitals.i.decide(widget.recital.id, accept: true);
+              if (!context.mounted) return;
+              toast(context, ok ? 'اعتُمد وظهر للقرّاء' : 'تعذّر');
+              if (ok) Navigator.pop(context);
+            },
+            icon: const Icon(Icons.check_rounded, size: 18),
+            label: const Text('اعتمده'),
+          ),
+          OutlinedButton(
+            onPressed: () async {
+              final c = TextEditingController();
+              final note = await showDialog<String>(
+                context: context,
+                builder: (d) => AlertDialog(
+                  title: const Text('ملاحظتك للمشرف'),
+                  content: TextField(controller: c, autofocus: true, minLines: 2, maxLines: 4, decoration: const InputDecoration(hintText: 'مثلاً: الشطر الخامس متأخر')),
+                  actions: [
+                    TextButton(onPressed: () => Navigator.pop(d), child: const Text('إلغاء')),
+                    FilledButton(onPressed: () => Navigator.pop(d, c.text.trim()), child: const Text('ردّه')),
+                  ],
+                ),
+              );
+              if (note == null) return;
+              final ok = await Recitals.i.decide(widget.recital.id, accept: false, note: note);
+              if (!context.mounted) return;
+              toast(context, ok ? 'رُدّ إليه مع ملاحظتك' : 'تعذّر');
+              if (ok) Navigator.pop(context);
+            },
+            child: const Text('ردّه بملاحظة'),
+          ),
+        ]),
+      ]),
+    );
+  }
 }
 
 /// «استمع» on a poem's page: shown only when one of the reciters recorded it.
