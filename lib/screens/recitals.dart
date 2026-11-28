@@ -22,6 +22,19 @@ class Recital {
   String get length => seconds <= 0 ? '' : '${Ar.num(seconds ~/ 60)}:${Ar.num(seconds % 60).padLeft(2, '٠')}';
 }
 
+/// A whole poem (not one of the book's short selections), with the printed source its verses were
+/// compared with, the recordings that recite it, and an old commentary on its verses when there is one.
+class Qasida {
+  final String id, title, poet, era, source, notesFrom;
+  final bool checked;
+  final List<String> rec;
+  final List<List<String>> lines;
+
+  /// Verse number (from 0) → what the commentator said about it.
+  final Map<int, String> notes;
+  const Qasida(this.id, this.title, this.poet, this.era, this.source, this.notesFrom, this.checked, this.rec, this.lines, this.notes);
+}
+
 /// «القرّاء»: the recordings of the reciters, what the developer took out of them, and the
 /// moment each hemistich starts (set by hand by the developer or a «توقيت» supervisor).
 /// The list ships with the app; the removals and the timings live in one record for every reader.
@@ -30,6 +43,15 @@ class Recitals extends ChangeNotifier {
   static final i = Recitals._();
 
   List<Recital> all = [];
+  List<Qasida> qasaid = [];
+
+  /// The whole poem a recording recites, when the app holds its text.
+  Qasida? qasidaOf(Recital r) {
+    for (final q in qasaid) {
+      if (q.rec.contains(r.id)) return q;
+    }
+    return null;
+  }
   Set<String> hidden = {};
 
   /// Video → the start of each hemistich in milliseconds, in the poem's order.
@@ -51,6 +73,18 @@ class Recitals extends ChangeNotifier {
       try {
         final j = jsonDecode(await rootBundle.loadString('assets/data/recitals.json')) as List;
         all = [for (final x in j) Recital('${x['id']}', '${x['t']}', '${x['p'] ?? ''}', '${x['by']}', (x['d'] ?? 0) as int)];
+      } catch (_) {}
+      try {
+        final j = jsonDecode(await rootBundle.loadString('assets/data/qasaid.json')) as List;
+        qasaid = [
+          for (final x in j)
+            Qasida(
+              '${x['id']}', '${x['title']}', '${x['poet']}', '${x['era'] ?? ''}', '${x['source'] ?? ''}', '${x['notesFrom'] ?? ''}', x['checked'] == true,
+              [for (final r in x['rec'] as List? ?? const []) '$r'],
+              [for (final l in x['lines'] as List) [for (final h in l as List) '$h']],
+              {for (final e in (x['notes'] as Map? ?? const {}).entries) int.parse('${e.key}'): '${e.value}'},
+            ),
+        ];
       } catch (_) {}
       final p = await SharedPreferences.getInstance();
       _read(jsonDecode(p.getString('recitals') ?? '{}') as Map<String, dynamic>);
@@ -150,6 +184,7 @@ class _RecitersScreenState extends State<RecitersScreen> {
   String q = '';
   String by = '';
   bool removed = false;
+  bool withText = false;
 
   @override
   void initState() {
@@ -166,7 +201,7 @@ class _RecitersScreenState extends State<RecitersScreen> {
           final k = Ar.norm(q.trim());
           final list = [
             for (final x in (removed ? r.all.where((x) => r.hidden.contains(x.id)) : r.shown))
-              if ((by.isEmpty || x.by == by) && (k.isEmpty || Ar.norm(x.title).contains(k) || Ar.norm(x.poet).contains(k))) x
+              if ((by.isEmpty || x.by == by) && (!withText || r.qasidaOf(x) != null || r.poemOf(x) != null) && (k.isEmpty || Ar.norm(x.title).contains(k) || Ar.norm(x.poet).contains(k))) x
           ];
           return Scaffold(
             appBar: AppBar(title: const Text('القرّاء')),
@@ -190,6 +225,10 @@ class _RecitersScreenState extends State<RecitersScreen> {
                             removed = false;
                           })),
                     ),
+                  Padding(
+                    padding: const EdgeInsetsDirectional.only(end: 8),
+                    child: FilterChip(label: const Text('لها نص'), selected: withText, onSelected: (v) => setState(() => withText = v)),
+                  ),
                   if (dev && r.hidden.isNotEmpty)
                     ChoiceChip(label: Text('المحذوفة (${Ar.num(r.hidden.length)})'), selected: removed, onSelected: (_) => setState(() => removed = !removed)),
                 ]),
@@ -228,6 +267,7 @@ class _RecitersScreenState extends State<RecitersScreen> {
                                         ),
                                       ]),
                                     ),
+                                    if (r.qasidaOf(x) != null) Padding(padding: const EdgeInsetsDirectional.only(start: 4), child: Icon(Icons.article_outlined, size: 18, color: C.accent(context))),
                                     if (r.times.containsKey(x.id)) Padding(padding: const EdgeInsetsDirectional.only(start: 4), child: Icon(Icons.timer_outlined, size: 18, color: C.accent(context))),
                                     if (dev)
                                       IconButton(
@@ -267,14 +307,26 @@ class _RecitalScreenState extends State<RecitalScreen> {
   Timer? _tick;
   int _ms = 0;
 
-  // The hemistichs of the poem in order, from the line the recording opens with.
-  late final (Poem, int)? _hit = Recitals.i.poemOf(widget.recital);
+  // The whole poem when the app holds it; otherwise the selection that opens with the same hemistich.
+  late final Qasida? _q = Recitals.i.qasidaOf(widget.recital);
+  late final (Poem, int)? _hit = _q == null ? Recitals.i.poemOf(widget.recital) : null;
+  late final List<List<String>> _lines = _q != null ? _q!.lines : [if (_hit != null) ..._hit!.$1.lines.skip(_hit!.$2)];
+
+  // The hemistichs in order, and the verse each belongs to.
   late final List<String> _parts = [
-    if (_hit != null)
-      for (final l in _hit!.$1.lines.skip(_hit!.$2))
-        for (final h in l)
-          if (h.trim().isNotEmpty) h
+    for (final l in _lines)
+      for (final h in l)
+        if (h.trim().isNotEmpty) h
   ];
+  late final List<int> _verseOf = [
+    for (var v = 0; v < _lines.length; v++)
+      for (final h in _lines[v])
+        if (h.trim().isNotEmpty) v
+  ];
+
+  // a hemistich or a verse played again and again: from … to (milliseconds)
+  (int, int)? _loop;
+  final _open = <int>{}; // verses whose commentary is unfolded
 
   // timing by hand
   bool _editing = false;
@@ -290,6 +342,11 @@ class _RecitalScreenState extends State<RecitalScreen> {
       try {
         final s = await _c.currentTime;
         final ms = (s * 1000).round();
+        final l = _loop;
+        if (l != null && (ms >= l.$2 || ms < l.$1 - 400)) {
+          _c.seekTo(seconds: l.$1 / 1000, allowSeekAhead: true);
+          return;
+        }
         if (mounted && ms != _ms) setState(() => _ms = ms);
       } catch (_) {}
     });
@@ -317,6 +374,62 @@ class _RecitalScreenState extends State<RecitalScreen> {
     if (i >= t.length) return;
     await _c.seekTo(seconds: t[i] / 1000, allowSeekAhead: true);
     _c.playVideo();
+  }
+
+  /// Where the hemistich [i] ends: the start of the next one, or the end of the recording.
+  int _endOf(int i) {
+    final t = _times;
+    if (i + 1 < t.length) return t[i + 1];
+    return widget.recital.seconds > 0 ? widget.recital.seconds * 1000 : t[i] + 15000;
+  }
+
+  /// What a tap on a timed hemistich offers: from here to the end, or this part again and again.
+  void _choose(int i) {
+    final v = _verseOf[i];
+    final first = _verseOf.indexOf(v), last = _verseOf.lastIndexOf(v);
+    final t = _times;
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (s) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+            child: Text(_parts[i], textAlign: TextAlign.center, style: TextStyle(fontFamily: verseFont, fontSize: 20, height: 1.6, color: C.ink(s))),
+          ),
+          ListTile(
+            leading: const Icon(Icons.play_arrow_rounded),
+            title: const Text('استمع من هنا'),
+            subtitle: const Text('إلى آخر القصيدة'),
+            onTap: () {
+              Navigator.pop(s);
+              setState(() => _loop = null);
+              _seek(i);
+            },
+          ),
+          ListTile(
+            leading: const Icon(Icons.repeat_one_rounded),
+            title: const Text('كرّر هذا الشطر'),
+            onTap: () {
+              Navigator.pop(s);
+              setState(() => _loop = (t[i], _endOf(i)));
+              _seek(i);
+            },
+          ),
+          if (last < t.length && last > first)
+            ListTile(
+              leading: const Icon(Icons.repeat_rounded),
+              title: const Text('كرّر هذا البيت'),
+              onTap: () {
+                Navigator.pop(s);
+                setState(() => _loop = (t[first], _endOf(last)));
+                _seek(first);
+              },
+            ),
+          const SizedBox(height: 8),
+        ]),
+      ),
+    );
   }
 
   String _clock(int ms) => '${ms ~/ 60000}:${((ms % 60000) / 1000).toStringAsFixed(2).padLeft(5, '0')}';
@@ -347,6 +460,19 @@ class _RecitalScreenState extends State<RecitalScreen> {
               ),
           ]),
         ),
+        if (_q != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+            child: Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: Text('${_q!.title} · ${Ar.num(_q!.lines.length)} بيتاً${_q!.checked ? '' : ' · تحتاج مقابلة أخيرة'}\n${_q!.source}', style: TextStyle(fontSize: 12.5, height: 1.6, color: C.muted(context))),
+            ),
+          ),
+        if (_loop != null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 4),
+            child: ActionChip(avatar: const Icon(Icons.repeat_rounded, size: 18), label: const Text('يتكرّر الآن · أوقف التكرار'), onPressed: () => setState(() => _loop = null)),
+          ),
         if (_editing) _timingBar(context),
         Expanded(
           child: _parts.isEmpty
@@ -365,8 +491,10 @@ class _RecitalScreenState extends State<RecitalScreen> {
                           _editing
                               ? 'شغّل التسجيل، واضغط «وقّت هنا» عند أول كل شطر. ثم عدّل بالأزرار الصغيرة واحفظ.'
                               : timed
-                                  ? 'اضغط على أي شطر ليبدأ التسجيل منه.'
-                                  : 'نص القصيدة كما في التطبيق. قد يقرأ الملقي أبياتاً ليست هنا.',
+                                  ? 'اضغط على أي شطر: استمع منه إلى الآخر، أو كرّره، أو كرّر بيته.'
+                                  : _q != null
+                                      ? 'نص القصيدة كاملاً. لم تُوقَّت أشطرها بعد، فالضغط عليها لا يحرّك التسجيل.'
+                                      : 'نص القصيدة كما في التطبيق. قد يقرأ الملقي أبياتاً ليست هنا.',
                           style: TextStyle(fontSize: 13, height: 1.6, color: C.muted(context)),
                         ),
                       );
@@ -374,18 +502,22 @@ class _RecitalScreenState extends State<RecitalScreen> {
                     final n = i - 1;
                     final lit = n == now && timed;
                     final has = n < _times.length;
-                    return InkWell(
+                    final verse = _verseOf[n];
+                    final lastOfVerse = n + 1 >= _parts.length || _verseOf[n + 1] != verse;
+                    final note = lastOfVerse ? _q?.notes[verse] : null;
+                    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                     InkWell(
                       borderRadius: BorderRadius.circular(12),
-                      onTap: has ? () => _seek(n) : null,
+                      onTap: _editing ? (has ? () => _seek(n) : null) : (has ? () => _choose(n) : null),
                       child: AnimatedContainer(
                         duration: const Duration(milliseconds: 200),
-                        margin: EdgeInsets.only(bottom: n.isOdd ? 12 : 2),
+                        margin: EdgeInsets.only(bottom: lastOfVerse && note == null ? 12 : 2),
                         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                         decoration: BoxDecoration(color: lit ? C.accent(context).withValues(alpha: 0.14) : Colors.transparent, borderRadius: BorderRadius.circular(12)),
                         child: Row(children: [
                           Expanded(
                             child: Align(
-                              alignment: n.isOdd ? AlignmentDirectional.centerEnd : AlignmentDirectional.centerStart,
+                              alignment: lastOfVerse && n > 0 && _verseOf[n - 1] == verse ? AlignmentDirectional.centerEnd : AlignmentDirectional.centerStart,
                               child: Text(_parts[n], style: TextStyle(fontFamily: verseFont, fontSize: 21, height: 1.7, fontWeight: lit ? FontWeight.w700 : FontWeight.w400, color: lit ? C.accent(context) : C.ink(context))),
                             ),
                           ),
@@ -396,7 +528,19 @@ class _RecitalScreenState extends State<RecitalScreen> {
                           ],
                         ]),
                       ),
-                    );
+                     ),
+                      if (note != null)
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                          child: InkWell(
+                            onTap: () => setState(() => _open.contains(verse) ? _open.remove(verse) : _open.add(verse)),
+                            child: Text(
+                              _open.contains(verse) ? '$note\n— ${_q!.notesFrom}' : 'الشرح ⌄',
+                              style: TextStyle(fontSize: _open.contains(verse) ? 14.5 : 12.5, height: 1.8, color: _open.contains(verse) ? C.ink(context) : C.accent(context)),
+                            ),
+                          ),
+                        ),
+                    ]);
                   },
                 ),
         ),

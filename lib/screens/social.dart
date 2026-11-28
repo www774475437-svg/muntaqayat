@@ -14,6 +14,7 @@ import 'cloud_ui.dart';
 import 'lists.dart';
 import 'vault.dart';
 import 'modchat.dart';
+import 'usage.dart';
 import 'marks.dart';
 import 'mutun.dart';
 import 'review.dart';
@@ -537,6 +538,7 @@ class DeveloperHub extends StatelessWidget {
             _row(context, Icons.admin_panel_settings_outlined, 'المشرفون', 'أضف مشرفين ببريدهم أو من صفحاتهم وحدّد صلاحياتهم', () => push(context, const ModsScreen())),
             _row(context, Icons.history_rounded, 'سجلّ المشرفين', 'ما صنعه كل مشرف: تحرير وإخفاء وإظهار', () => push(context, const ModLogScreen())),
             _row(context, Icons.workspace_premium_outlined, 'الشارات وأصحابها', 'كل شارة ومن منحتها له', () => push(context, const BadgeHoldersScreen())),
+            _row(context, Icons.data_usage_rounded, 'استهلاك Firebase', 'كم قراءة وكتابة اليوم من المجاني (٥٠ ألف قراءة و٢٠ ألف كتابة)', () => push(context, const FirebaseUsageScreen())),
             _row(context, Icons.image_search_outlined, 'مراجعة الصور', 'خلفيات القرّاء: لا تظهر صورة حتى تُقبل', () => push(context, const PendingBackgroundsScreen())),
             _row(context, Icons.groups_2_outlined, 'رسائل المشرفين', 'حديثك مع المشرفين، وتغلقه متى شئت', () => push(context, const ModChatScreen())),
             _row(context, Icons.link_rounded, 'رابط الدفع لتصميم الكتاب', Store.i.payLink.isEmpty ? 'لم يُضف بعد: زر الدفع يفتح المعاينة' : Store.i.payLink, () {
