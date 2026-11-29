@@ -327,7 +327,7 @@ class YouTubeScreen extends StatefulWidget {
 
 class _YouTubeScreenState extends State<YouTubeScreen> {
   late final YoutubePlayerController _c =
-      YoutubePlayerController.fromVideoId(videoId: widget.id, params: const YoutubePlayerParams(showFullscreenButton: true));
+      YoutubePlayerController.fromVideoId(videoId: widget.id, params: const YoutubePlayerParams(origin: 'https://www.youtube-nocookie.com', showFullscreenButton: true));
 
   @override
   void dispose() {

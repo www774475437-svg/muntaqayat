@@ -478,7 +478,7 @@ class _RecitalScreenState extends State<RecitalScreen> {
   late final YoutubePlayerController _c = YoutubePlayerController.fromVideoId(
     videoId: widget.recital.id,
     autoPlay: widget.loop,
-    params: const YoutubePlayerParams(showFullscreenButton: false),
+    params: const YoutubePlayerParams(origin: 'https://www.youtube-nocookie.com', showFullscreenButton: false),
   );
   Timer? _tick;
   int _ms = 0;

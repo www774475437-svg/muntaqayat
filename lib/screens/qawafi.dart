@@ -1,6 +1,7 @@
 import 'dart:math';
 
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -314,7 +315,26 @@ class _QawafiScreenState extends State<QawafiScreen> {
   List<WallItem> items = [];
   final _rnd = Random();
   final _seen = <String>{};
+  // What the reader already passed, on any day: kept on the phone, so «استكشف» brings what is
+  // new to him, and an old page comes back only now and then.
+  List<String> _passedList = [];
+  Set<String> _passed = {};
+  SharedPreferences? _prefs;
   PageController _page = PageController();
+
+  bool _old(String key) => _passed.contains(key) && _rnd.nextInt(12) != 0;
+
+  void _pass(int i) {
+    if (i < 0 || i >= items.length) return;
+    final k = items[i].key;
+    if (!_passed.add(k)) return;
+    _passedList.add(k);
+    if (_passedList.length > 6000) {
+      _passedList = _passedList.sublist(_passedList.length - 5000);
+      _passed = _passedList.toSet();
+    }
+    _prefs?.setStringList('wallPassed', _passedList);
+  }
 
   bool _started = false, _fetched = false;
 
@@ -348,6 +368,11 @@ class _QawafiScreenState extends State<QawafiScreen> {
 
   Future<void> _load({bool refresh = false}) async {
     setState(() => loading = true);
+    if (_prefs == null) {
+      _prefs = await SharedPreferences.getInstance();
+      _passedList = _prefs!.getStringList('wallPassed') ?? [];
+      _passed = _passedList.toSet();
+    }
     if (Cloud.i.ready) _fetched = true;
     posts = await Cloud.i.wall(refresh: refresh);
     if (!mounted) return;
@@ -364,12 +389,13 @@ class _QawafiScreenState extends State<QawafiScreen> {
         final n = _rnd.nextInt(sh.length);
         if (!sh[n].shown || sh[n].lines.isEmpty) continue;
         final it = WallItem.library(shahidPoem(sh[n], n), 0);
+        if (_old(it.key)) continue;
         if (_seen.add(it.key)) return it;
       }
     }
     final all = Library.poems;
     if (all.isEmpty) return null;
-    for (var tries = 0; tries < 40; tries++) {
+    for (var tries = 0; tries < 80; tries++) {
       final p = all[_rnd.nextInt(all.length)];
       if (p.lines.isEmpty) continue;
       var v = _rnd.nextInt(p.lines.length);
@@ -377,6 +403,8 @@ class _QawafiScreenState extends State<QawafiScreen> {
       if (p.gone(v + 1)) continue;
       if (purpose.isNotEmpty && !_fits(p)) continue;
       final it = WallItem.library(p, v);
+      // when he has passed nearly everything, the old returns rather than an empty wall
+      if (tries < 60 && _old(it.key)) continue;
       if (_seen.add(it.key)) return it;
     }
     return null;
@@ -406,7 +434,10 @@ class _QawafiScreenState extends State<QawafiScreen> {
 
   void _rebuild() {
     _seen.clear();
-    final mine = [for (final d in posts) if (_keep(d)) WallItem.post(d)];
+    final mine = [
+      for (final d in posts)
+        if (_keep(d) && !(filter == 0 && _old('p${d['id']}'))) WallItem.post(d)
+    ];
     final out = <WallItem>[];
     final mix = filter == 0 || filter == 2;
     for (var i = 0; i < mine.length; i++) {
@@ -429,6 +460,8 @@ class _QawafiScreenState extends State<QawafiScreen> {
   }
 
   Future<void> _onPage(int i) async {
+    // the page he left is one he has seen
+    _pass(i - 1);
     if (i < items.length - 6) return;
     final before = posts.length;
     if (!Cloud.i.wallEnd && Cloud.i.ready) {
@@ -437,7 +470,7 @@ class _QawafiScreenState extends State<QawafiScreen> {
     }
     setState(() {
       for (final d in posts.skip(before)) {
-        if (_keep(d)) items.add(WallItem.post(d));
+        if (_keep(d) && !(filter == 0 && _old('p${d['id']}'))) items.add(WallItem.post(d));
       }
       if (filter == 0 || filter == 2) _more(items, 16);
     });
