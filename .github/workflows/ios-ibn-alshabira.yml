@@ -95,6 +95,8 @@ jobs:
           fastlane sigh --api_key_path "$RUNNER_TEMP/asc.json" --app_identifier com.ibnalshabira.ibnAlshabira --provisioning_name "Ibn Alshabira App Store" --cert_id "$CERT_ID" --force true --output_path "$RUNNER_TEMP/pp" --filename appstore.mobileprovision
           mkdir -p ~/Library/MobileDevice/Provisioning\ Profiles
           cp "$RUNNER_TEMP/pp/appstore.mobileprovision" ~/Library/MobileDevice/Provisioning\ Profiles/
+          security cms -D -i "$RUNNER_TEMP/pp/appstore.mobileprovision" > "$RUNNER_TEMP/pp.plist"
+          echo "PROFILE_NAME=$(/usr/libexec/PlistBuddy -c 'Print :Name' "$RUNNER_TEMP/pp.plist")" >> "$GITHUB_ENV"
           rm -f "$RUNNER_TEMP/asc.json"
 
       - name: Patch iOS (name, permissions, sign-in, signing)
