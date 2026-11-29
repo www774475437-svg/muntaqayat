@@ -371,7 +371,7 @@ class _VoteScreenState extends State<VoteScreen> {
   }
 }
 
-/// Under «بيت اليوم» on the first page: today's recitation, and the part of the khatma in hand.
+/// Under «بيت اليوم» on the first page: today's recitation, as one slim line.
 class TodayCards extends StatefulWidget {
   const TodayCards({super.key});
   @override
@@ -382,7 +382,6 @@ class _TodayCardsState extends State<TodayCards> {
   @override
   void initState() {
     super.initState();
-    Khatma.i.load();
     Recitals.i.load();
   }
 
@@ -395,41 +394,36 @@ class _TodayCardsState extends State<TodayCards> {
     return list[(Khatma.today * 17) % list.length];
   }
 
-  Widget _card(BuildContext context, IconData icon, String head, String title, String sub, VoidCallback onTap) => Expanded(
-        child: SoftCard(
-          padding: const EdgeInsets.all(14),
-          onTap: onTap,
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Row(children: [
-              RoundIcon(icon, size: 38),
-              const SizedBox(width: 8),
-              Expanded(child: Text(head, style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: C.accent(context)))),
-            ]),
-            const SizedBox(height: 8),
-            Text(title, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontFamily: verseFont, fontSize: 17, height: 1.5, color: C.ink(context))),
-            Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: C.muted(context))),
-          ]),
-        ),
-      );
-
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-        listenable: Listenable.merge([Recitals.i, Khatma.i]),
+        listenable: Recitals.i,
         builder: (context, _) {
           final r = ofDay();
           if (r == null) return const SizedBox.shrink();
-          final k = Khatma.i;
-          final cur = Recitals.i.shown.where((x) => x.id == k.rid).firstOrNull;
+          // one slim line under the verse of the day
           return Padding(
-            padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
-            child: IntrinsicHeight(
-              child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                _card(context, Icons.play_arrow_rounded, 'إلقاء اليوم', r.title, 'بصوت ${r.reciter}${r.length.isEmpty ? '' : ' · ${r.length}'}', () => push(context, RecitalScreen(recital: r, loop: true))),
-                const SizedBox(width: 10),
-                cur == null
-                    ? _card(context, Icons.flag_outlined, 'ختمة الشعر', 'ابدأ ختمتك', 'قصيدة مسموعة كل أسبوع', () => push(context, const KhatmaScreen()))
-                    : _card(context, Icons.flag_outlined, 'ختمتك', cur.title, 'حفظت ${Ar.num(k.done.length)} مقاطع · أكمل اليوم', () => push(context, const KhatmaScreen())),
-              ]),
+            padding: const EdgeInsets.fromLTRB(22, 6, 22, 0),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(22),
+              onTap: () => push(context, RecitalScreen(recital: r, loop: true)),
+              child: Container(
+                padding: const EdgeInsetsDirectional.fromSTEB(6, 5, 14, 5),
+                decoration: BoxDecoration(borderRadius: BorderRadius.circular(22), border: Border.all(color: C.line(context))),
+                child: Row(children: [
+                  Container(
+                    width: 26,
+                    height: 26,
+                    decoration: BoxDecoration(shape: BoxShape.circle, color: C.accent(context).withValues(alpha: 0.12)),
+                    child: Icon(Icons.play_arrow_rounded, size: 18, color: C.accent(context)),
+                  ),
+                  const SizedBox(width: 8),
+                  Text('إلقاء اليوم', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: C.accent(context))),
+                  const SizedBox(width: 8),
+                  Expanded(child: Text(r.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: C.ink(context)))),
+                  const SizedBox(width: 8),
+                  Text('${r.reciter}${r.length.isEmpty ? '' : ' · ${r.length}'}', style: TextStyle(fontSize: 11.5, color: C.muted(context))),
+                ]),
+              ),
             ),
           );
         },
