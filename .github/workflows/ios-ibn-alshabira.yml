@@ -75,7 +75,24 @@ jobs:
           k = os.environ
           json.dump({"key_id": k["ASC_KEY_ID"], "issuer_id": k["ASC_ISSUER_ID"], "key": open(os.path.expanduser(f"~/.appstoreconnect/private_keys/AuthKey_{k['ASC_KEY_ID']}.p8")).read(), "in_house": False}, open(os.path.join(k["RUNNER_TEMP"], "asc.json"), "w"))
           PY
-          fastlane sigh --api_key_path "$RUNNER_TEMP/asc.json" --app_identifier com.ibnalshabira.ibnAlshabira --provisioning_name "Ibn Alshabira App Store" --include_all_certificates true --output_path "$RUNNER_TEMP/pp" --filename appstore.mobileprovision
+          pip3 install --quiet --break-system-packages pyjwt cryptography
+          CERT_ID=$(python3 - <<'PY'
+          import base64, json, os, time, urllib.request, jwt
+          k = os.environ
+          key = open(os.path.expanduser(f"~/.appstoreconnect/private_keys/AuthKey_{k['ASC_KEY_ID']}.p8")).read()
+          tok = jwt.encode({"iss": k["ASC_ISSUER_ID"], "iat": int(time.time()), "exp": int(time.time()) + 600, "aud": "appstoreconnect-v1"},
+                           key, algorithm="ES256", headers={"kid": k["ASC_KEY_ID"], "typ": "JWT"})
+          req = urllib.request.Request("https://api.appstoreconnect.apple.com/v1/certificates?limit=200", headers={"Authorization": "Bearer " + tok})
+          mine = open("mq/signing/ios_dist.cer", "rb").read()
+          for c in json.load(urllib.request.urlopen(req))["data"]:
+              if base64.b64decode(c["attributes"]["certificateContent"]) == mine:
+                  print(c["id"])
+                  break
+          PY
+          )
+          echo "Certificate: $CERT_ID"
+          test -n "$CERT_ID"
+          fastlane sigh --api_key_path "$RUNNER_TEMP/asc.json" --app_identifier com.ibnalshabira.ibnAlshabira --provisioning_name "Ibn Alshabira App Store" --cert_id "$CERT_ID" --force true --output_path "$RUNNER_TEMP/pp" --filename appstore.mobileprovision
           mkdir -p ~/Library/MobileDevice/Provisioning\ Profiles
           cp "$RUNNER_TEMP/pp/appstore.mobileprovision" ~/Library/MobileDevice/Provisioning\ Profiles/
           rm -f "$RUNNER_TEMP/asc.json"
