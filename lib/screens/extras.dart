@@ -435,6 +435,56 @@ class _AnswersState extends State<AnswersScreen> {
   }
 }
 
+/// One «بيت وجوابه» on the first page, another each day; a tap opens them all.
+class AnswerOfDay extends StatefulWidget {
+  const AnswerOfDay({super.key});
+  @override
+  State<AnswerOfDay> createState() => _AnswerOfDayState();
+}
+
+class _AnswerOfDayState extends State<AnswerOfDay> {
+  @override
+  void initState() {
+    super.initState();
+    if (_AnswersState._data == null) {
+      rootBundle.loadString('assets/data/answers.json').then((raw) {
+        _AnswersState._data = jsonDecode(raw) as Map<String, dynamic>;
+        if (mounted) setState(() {});
+      }).catchError((_) {});
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final pairs = (_AnswersState._data?['pairs'] as List?) ?? const [];
+    if (pairs.isEmpty) return const SizedBox.shrink();
+    final now = DateTime.now();
+    final p = pairs[(DateTime(now.year, now.month, now.day).difference(DateTime(2024)).inDays * 7) % pairs.length] as Map<String, dynamic>;
+    final matla = p['matla'] == true;
+    List<List<String>> lines(List v) => [
+          for (final x in v) [for (final h in (x as Map)['l'] as List) h as String]
+        ];
+    void open() => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const AnswersScreen()));
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      SectionTitle('بيت وجوابه', onMore: open),
+      SoftCard(
+        margin: const EdgeInsets.symmetric(horizontal: 16),
+        onTap: open,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(matla ? 'قال ${p['a']}، ومطلع قصيدته:' : 'قال ${p['a']}:', style: TextStyle(color: C.accent(context), fontWeight: FontWeight.w700)),
+          for (final l in lines(p['av'] as List)) Padding(padding: const EdgeInsets.only(bottom: 4), child: VerseLines(l, size: 21)),
+          const SizedBox(height: 6),
+          Row(children: [
+            Icon(Icons.subdirectory_arrow_left_rounded, color: C.muted(context)),
+            Expanded(child: Text(matla ? 'فأجابه ${p['b']}، ومطلع نقيضته:' : 'فأجابه ${p['b']}:', style: TextStyle(color: C.accent(context), fontWeight: FontWeight.w700))),
+          ]),
+          for (final l in lines(p['bv'] as List)) Padding(padding: const EdgeInsets.only(bottom: 4), child: VerseLines(l, size: 21)),
+        ]),
+      ),
+    ]);
+  }
+}
+
 // ------------------------------------------------------------ معاني الغريب
 
 /// The words of a verse: tap one to look it up in the dictionary.

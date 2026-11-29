@@ -13,6 +13,7 @@ import 'plus.dart';
 import 'poem.dart';
 import '../services/device.dart';
 import '../services/words.dart';
+import 'extras.dart' show AnswerOfDay;
 import 'golden.dart';
 import 'khatma.dart' show TodayCards;
 import 'proverbs_quiz.dart';
@@ -219,6 +220,7 @@ class TodayScreen extends StatelessWidget {
         ],
         SectionTitle('من باب «${chapterOfDay.name}»', onMore: () => openList(context, chapterOfDay.name, chapterPoems)),
         _row(context, chapterPoems.take(8).toList()),
+        if (!Store.i.browseHidden.contains('answers')) const AnswerOfDay(),
         const SizedBox(height: 18),
         Center(
           child: TextButton.icon(

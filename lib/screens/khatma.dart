@@ -396,10 +396,11 @@ class _TodayCardsState extends State<TodayCards> {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-        listenable: Recitals.i,
+        listenable: Listenable.merge([Recitals.i, Store.i]),
         builder: (context, _) {
           final r = ofDay();
-          if (r == null) return const SizedBox.shrink();
+          // the developer shows this line to people or hides it, from «خانة المطوّر»
+          if (r == null || !Store.i.feature('dayRecital')) return const SizedBox.shrink();
           // one slim line under the verse of the day
           return Padding(
             padding: const EdgeInsets.fromLTRB(22, 6, 22, 0),

@@ -1459,6 +1459,7 @@ class _MemberScreenState extends State<MemberScreen> {
   @override
   void initState() {
     super.initState();
+    if (mine) tab = 3; // one's own page opens on «حسابي»: nothing to press first
     _load();
   }
 
@@ -1474,7 +1475,7 @@ class _MemberScreenState extends State<MemberScreen> {
       followers?.then((v) {
         if (mounted) setState(() => followersN = v);
       });
-      if (posts.where((p) => p['kind'] == 'own').isEmpty) tab = 1;
+      if (!mine && posts.where((p) => p['kind'] == 'own').isEmpty) tab = 1;
     });
   }
 
@@ -1517,14 +1518,16 @@ class _MemberScreenState extends State<MemberScreen> {
                     SingleChildScrollView(
                       scrollDirection: Axis.horizontal,
                       child: Row(children: [
+                        if (mine) ...[
+                          _tabBtn(context, 'حسابي', 3),
+                          const SizedBox(width: 8),
+                        ],
                         _tabBtn(context, '${mine ? 'ديواني' : 'ديوانه'} ${Ar.num(own.length)}', 0),
                         const SizedBox(width: 8),
                         _tabBtn(context, '${mine ? 'اقتباساتي' : 'اقتباساته'} ${Ar.num(quotes.length)}', 1),
                         if (mine) ...[
                           const SizedBox(width: 8),
                           _tabBtn(context, 'إنجازاتي', 2),
-                          const SizedBox(width: 8),
-                          _tabBtn(context, 'حسابي', 3),
                         ],
                       ]),
                     ),
