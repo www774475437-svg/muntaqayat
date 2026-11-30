@@ -632,18 +632,84 @@ void _soon(BuildContext context, String text) {
   );
 }
 
-/// Send a suggestion to the developer (Telegram).
+/// Send a suggestion or a correction to the developer from inside the app: it reaches his messages.
 void suggest(BuildContext context, String start) {
-  Clipboard.setData(ClipboardData(text: start));
+  final isVerse = start.startsWith('اقتراح');
+  final text = TextEditingController();
+  final poet = TextEditingController();
+  var sending = false;
   showModalBottomSheet(
     context: context,
     showDragHandle: true,
-    builder: (_) => const Padding(
-      padding: EdgeInsets.fromLTRB(24, 0, 24, 40),
-      child: Text(
-        'أرسل اقتراحك أو تصحيحك إلى المطوّر على تيليجرام: t.me/alhsaar4\nنسختُ لك رقم المقطع، فالصقه في رسالتك.',
-        style: TextStyle(fontSize: 17, height: 1.7),
-      ),
+    isScrollControlled: true,
+    builder: (sheet) => StatefulBuilder(
+      builder: (sheet, setSheet) {
+        final q = Ar.plain(poet.text.trim());
+        final names = !isVerse || q.length < 2
+            ? const <String>[]
+            : [for (final x in Library.poets) if (Ar.plain(x.name).contains(q) && x.name != poet.text.trim()) x.name].take(6).toList();
+        return Padding(
+          padding: EdgeInsets.fromLTRB(20, 0, 20, MediaQuery.of(sheet).viewInsets.bottom + 24),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Text(isVerse ? 'اقترح بيتاً أو قصيدة' : 'أبلغ عن مشكلة', style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w700)),
+            const SizedBox(height: 6),
+            Text(isVerse ? 'اكتب الأبيات مشكولة ما أمكن، واسم شاعرها. تصل إلى المطوّر داخل التطبيق.' : 'اكتب ما رأيته من خطأ. تصل رسالتك إلى المطوّر داخل التطبيق.',
+                style: TextStyle(fontSize: 14.5, height: 1.6, color: C.muted(context))),
+            const SizedBox(height: 12),
+            if (isVerse) ...[
+              TextField(
+                controller: poet,
+                onChanged: (_) => setSheet(() {}),
+                decoration: const InputDecoration(labelText: 'اسم الشاعر', border: OutlineInputBorder()),
+              ),
+              if (names.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Wrap(spacing: 6, runSpacing: 6, children: [
+                    for (final n in names)
+                      ActionChip(
+                        label: Text(n),
+                        onPressed: () => setSheet(() {
+                          poet.text = n;
+                        }),
+                      ),
+                  ]),
+                ),
+              const SizedBox(height: 10),
+            ],
+            TextField(
+              controller: text,
+              minLines: 3,
+              maxLines: 8,
+              maxLength: 1500,
+              decoration: InputDecoration(labelText: isVerse ? 'الأبيات' : 'المشكلة', alignLabelWithHint: true, border: const OutlineInputBorder()),
+            ),
+            const SizedBox(height: 6),
+            FilledButton(
+              onPressed: sending
+                  ? null
+                  : () async {
+                      if (text.text.trim().isEmpty) {
+                        toast(context, isVerse ? 'اكتب الأبيات أولاً.' : 'اكتب المشكلة أولاً.');
+                        return;
+                      }
+                      setSheet(() => sending = true);
+                      final body = isVerse ? 'اقتراح بيت أو قصيدة\nالشاعر: ${poet.text.trim().isEmpty ? 'لم يُذكر' : poet.text.trim()}\n\n${text.text.trim()}' : '$start${text.text.trim()}';
+                      final err = await Cloud.i.sendMessage(body, kind: isVerse ? 'suggest' : 'fix');
+                      if (!sheet.mounted) return;
+                      if (err == null) {
+                        Navigator.pop(sheet);
+                        if (context.mounted) toast(context, 'وصل إلى المطوّر. جزاك الله خيراً.');
+                      } else {
+                        setSheet(() => sending = false);
+                        if (context.mounted) toast(context, err);
+                      }
+                    },
+              child: Text(sending ? 'يُرسل…' : 'إرسال'),
+            ),
+          ]),
+        );
+      },
     ),
   );
 }

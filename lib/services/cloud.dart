@@ -979,7 +979,9 @@ class Cloud extends ChangeNotifier {
     final now = DateTime.now(), dayStart = DateTime(now.year, now.month, now.day).millisecondsSinceEpoch;
     final sent = (await myMessages()).where((m) => (m['kind'] ?? 'message') == kind && ((m['at'] ?? 0) as num) >= dayStart).length;
     _p.setInt(_dayKey(counter), sent);
-    if (!isDev && sent >= (kind == 'message' ? messagesLimit : 1)) {
+    final limit = kind == 'message' ? messagesLimit : (kind == 'suggest' || kind == 'fix' ? 5 : 1);
+    if (!isDev && sent >= limit) {
+      if (kind == 'suggest' || kind == 'fix') return 'أرسلت خمسة اليوم. عُد غداً.';
       if (grants['msgLimit'] is num) return 'بلغت الحدّ اليومي لرسائلك ($messagesLimit). عُد غداً.';
       return plus ? 'أرسلت عشرين رسالة اليوم. عُد غداً.' : 'المجاني رسالة واحدة في اليوم. عُد غداً، أو اشترك لتراسل عشرين مرة في اليوم.';
     }

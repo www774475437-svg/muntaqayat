@@ -21,6 +21,7 @@ import 'mutun.dart';
 import 'poem.dart';
 import 'qawafi.dart' show titlePresets, earlyTitle, bronze, MemberScreen, DraftsScreen;
 import 'sharh.dart';
+import 'forum.dart' show ForumScreen;
 
 // Screens that talk to the server: accounts, quotes, tests by number,
 // messages, reports, subscribers and statistics.
@@ -2408,6 +2409,95 @@ class _DevReportsScreenState extends State<DevReportsScreen> {
   late Future<List<Doc>> job = Cloud.i.reports();
   void reload() => setState(() => job = Cloud.i.reports());
 
+  /// The branch shown: all, poetry, the forum, quotes, people, or the rest.
+  String _branch = 'الكل';
+  static const _branches = ['الكل', 'الشعر', 'المنتدى', 'الاقتباسات', 'الأشخاص', 'أخرى'];
+  static String _branchOf(Doc r) {
+    final k = '${r['kind'] ?? ''}';
+    if (k.contains('بيت') || k.contains('قصيد') || k.contains('شعر')) return 'الشعر';
+    if (k.contains('منتدى')) return 'المنتدى';
+    if (k.contains('اقتباس')) return 'الاقتباسات';
+    if (k == 'اسم' || k.contains('حجب') || k.contains('شخص') || k.contains('خلفية')) return 'الأشخاص';
+    return 'أخرى';
+  }
+
+  /// The same thing reported more than once becomes one card that lists everyone who reported it.
+  static List<Doc> _merged(List<Doc> l) {
+    final seen = <String, Doc>{};
+    final out = <Doc>[];
+    for (final r in l) {
+      final target = '${r['target'] ?? ''}';
+      final key = target.isEmpty ? 'id:${r['id']}' : '${r['kind']}|$target';
+      final first = seen[key];
+      if (first == null) {
+        final c = Map<String, dynamic>.from(r);
+        c['_ids'] = <String>['${r['id']}'];
+        c['_by'] = <Doc>[r];
+        seen[key] = c;
+        out.add(c);
+      } else {
+        (first['_ids'] as List).add('${r['id']}');
+        if (!(first['_by'] as List).any((x) => '${(x as Map)['by']}' == '${r['by']}')) (first['_by'] as List).add(r);
+      }
+    }
+    return out;
+  }
+
+  Future<void> _closeAll(Doc r, {bool closed = true}) async {
+    for (final id in (r['_ids'] as List? ?? ['${r['id']}'])) {
+      await Cloud.i.closeReport('$id', closed: closed);
+    }
+  }
+
+  /// Opens what was reported: the poem, the member's page, or the full text with a way to its place.
+  void _openTarget(BuildContext context, Doc r) {
+    final branch = _branchOf(r);
+    final of = '${r['ofUid'] ?? ''}';
+    if (branch == 'الشعر') {
+      final poem = Library.byId[int.tryParse('${r['target']}') ?? -1];
+      if (poem != null) {
+        push(context, PoemScreen(poem: poem));
+        return;
+      }
+    }
+    if (branch == 'الأشخاص' && of.isNotEmpty) {
+      push(context, MemberScreen(uid: of, name: '${r['text'] ?? ''}'.split('\n').first, publicId: ''));
+      return;
+    }
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (sheet) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Text('بلاغ عن ${r['kind']}', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: C.accent(context))),
+            const SizedBox(height: 10),
+            Flexible(child: SingleChildScrollView(child: SelectableText('${r['text']}', style: TextStyle(fontSize: 17, height: 1.8, color: C.ink(context))))),
+            const SizedBox(height: 14),
+            if (branch == 'المنتدى')
+              FilledButton.tonal(
+                onPressed: () {
+                  Navigator.pop(sheet);
+                  push(context, const ForumScreen());
+                },
+                child: const Text('افتح المنتدى'),
+              ),
+            if (of.isNotEmpty)
+              TextButton(
+                onPressed: () {
+                  Navigator.pop(sheet);
+                  push(context, MemberScreen(uid: of, name: '', publicId: ''));
+                },
+                child: const Text('افتح صفحة صاحبه'),
+              ),
+          ]),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) => DefaultTabController(
         length: 3,
@@ -2432,9 +2522,32 @@ class _DevReportsScreenState extends State<DevReportsScreen> {
                     ];
                     final fromMuted = <Doc>[for (final r in all) if (r['closed'] != true && muted.contains('${r['by']}')) r];
                     final archive = <Doc>[for (final r in all) if (r['closed'] == true) r];
-                    Widget list(List<Doc> l, String empty, int tab) => l.isEmpty
-                        ? EmptyNote(Icons.flag_outlined, empty)
-                        : ListView(padding: const EdgeInsets.fromLTRB(16, 10, 16, 40), children: [for (final r in l) _item(context, r, tab)]);
+                    Widget list(List<Doc> l, String empty, int tab) {
+                      final merged = _merged(l);
+                      final shown = _branch == 'الكل' ? merged : [for (final r in merged) if (_branchOf(r) == _branch) r];
+                      return ListView(padding: const EdgeInsets.fromLTRB(16, 10, 16, 120), children: [
+                        SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: Row(children: [
+                            for (final b in _branches)
+                              Padding(
+                                padding: const EdgeInsetsDirectional.only(end: 8),
+                                child: ChoiceChip(
+                                  label: Text(() {
+                                    final n = b == 'الكل' ? merged.length : merged.where((r) => _branchOf(r) == b).length;
+                                    return n == 0 ? b : '$b ${Ar.num(n)}';
+                                  }()),
+                                  selected: _branch == b,
+                                  onSelected: (_) => setState(() => _branch = b),
+                                ),
+                              ),
+                          ]),
+                        ),
+                        const SizedBox(height: 10),
+                        if (shown.isEmpty) Padding(padding: const EdgeInsets.only(top: 60), child: EmptyNote(Icons.flag_outlined, empty)),
+                        for (final r in shown) _item(context, r, tab),
+                      ]);
+                    }
                     return TabBarView(children: [
                       list(open, 'لا بلاغات.', 0),
                       list(fromMuted, 'لا بلاغات ممن حظرت بلاغاتهم.', 1),
@@ -2452,16 +2565,38 @@ class _DevReportsScreenState extends State<DevReportsScreen> {
       child: SoftCard(
         padding: const EdgeInsets.all(14),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('بلاغ عن ${r['kind']} · ${ago(r['at'])}', style: TextStyle(fontWeight: FontWeight.w700, color: C.accent(context))),
-          Text('${r['text']}', style: TextStyle(fontSize: 16, height: 1.6, color: C.ink(context))),
-          if ('${r['target'] ?? ''}'.isNotEmpty) Text('الموضع: ${r['target']}', style: TextStyle(fontSize: 13, color: C.muted(context))),
-          Text('المبلِّغ: ${r['byName']}${(r['byTitles'] as List? ?? const []).isEmpty ? '' : ' (${(r['byTitles'] as List).join('، ')})'}', style: TextStyle(color: C.muted(context))),
+          Text('بلاغ عن ${r['kind']} · ${ago(r['at'])}${(r['_ids'] as List? ?? const []).length > 1 ? ' · بُلّغ عنه ${Ar.num((r['_ids'] as List).length)}' : ''}',
+              style: TextStyle(fontWeight: FontWeight.w700, color: C.accent(context))),
+          InkWell(
+            onTap: () => _openTarget(context, r),
+            borderRadius: BorderRadius.circular(10),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Expanded(child: Text('${r['text']}', maxLines: 6, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 16, height: 1.6, color: C.ink(context)))),
+                Padding(padding: const EdgeInsets.only(top: 6), child: Icon(Icons.open_in_new_rounded, size: 17, color: C.muted(context))),
+              ]),
+            ),
+          ),
+          Wrap(crossAxisAlignment: WrapCrossAlignment.center, children: [
+            Text('المبلِّغ: ', style: TextStyle(color: C.muted(context))),
+            for (final x in (r['_by'] as List? ?? [r]).cast<Map>())
+              InkWell(
+                onTap: '${x['by'] ?? ''}'.isEmpty ? null : () => push(context, MemberScreen(uid: '${x['by']}', name: '${x['byName'] ?? ''}', publicId: '')),
+                borderRadius: BorderRadius.circular(8),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+                  child: Text('${x['byName']}${(x['byTitles'] as List? ?? const []).isEmpty ? '' : ' (${(x['byTitles'] as List).join('، ')})'}',
+                      style: TextStyle(color: C.accent(context), decoration: TextDecoration.underline)),
+                ),
+              ),
+          ]),
           Wrap(spacing: 4, children: [
             if (tab != 2 && r['kind'] == 'اقتباس')
               TextButton(
                 onPressed: () async {
                   await Cloud.i.deleteQuote('${r['target']}');
-                  await Cloud.i.closeReport('${r['id']}');
+                  await _closeAll(r);
                   reload();
                 },
                 child: const Text('احذف الاقتباس'),
@@ -2503,7 +2638,7 @@ class _DevReportsScreenState extends State<DevReportsScreen> {
             if (tab != 2)
               TextButton(
                 onPressed: () async {
-                  await Cloud.i.closeReport('${r['id']}');
+                  await _closeAll(r);
                   reload();
                 },
                 child: const Text('إلى الأرشيف'),
@@ -2511,14 +2646,16 @@ class _DevReportsScreenState extends State<DevReportsScreen> {
             if (tab == 2) ...[
               TextButton(
                 onPressed: () async {
-                  await Cloud.i.closeReport('${r['id']}', closed: false);
+                  await _closeAll(r, closed: false);
                   reload();
                 },
                 child: const Text('أعد فتحه'),
               ),
               TextButton(
                 onPressed: () async {
-                  await Cloud.i.deleteReport('${r['id']}');
+                  for (final id in (r['_ids'] as List? ?? ['${r['id']}'])) {
+                    await Cloud.i.deleteReport('$id');
+                  }
                   reload();
                 },
                 child: const Text('احذفه نهائياً'),

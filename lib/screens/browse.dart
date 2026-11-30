@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../data.dart';
 import '../main.dart';
 import '../ui.dart';
+import 'arud.dart';
 import 'extras.dart';
 import 'lists.dart';
 import 'recitals.dart';
@@ -63,7 +64,7 @@ class BrowseScreen extends StatelessWidget {
               child: Row(children: [
                 _entry(context, Icons.badge_outlined, 'الشعراء', () => push(context, Builder(builder: poetsScreen))),
                 _sep(context),
-                _entry(context, Icons.graphic_eq_rounded, 'البحور', () => soonSheet(context, 'البحور', 'يُضاف بحر كل بيت بعد التحقق منه، ثم تتصفّح الأبيات بحسب بحورها — قريباً بإذن الله.')),
+                _entry(context, Icons.graphic_eq_rounded, 'البحور', () => push(context, const BuhurScreen())),
                 _sep(context),
                 _entry(context, Icons.menu_book_outlined, 'الأبواب', () => push(context, const ChaptersScreen())),
                 _sep(context),
@@ -94,6 +95,7 @@ class BrowseScreen extends StatelessWidget {
           ]),
         ),
         const ErasWheel(),
+        const ArudBanner(),
         const SectionTitle('مختارات'),
         if (Store.i.developer)
           Padding(
