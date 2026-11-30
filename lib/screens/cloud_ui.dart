@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../data.dart';
 import '../services/cloud.dart';
@@ -1650,13 +1651,22 @@ class _ChatInput extends StatelessWidget {
 
   /// A small control shown beside the send button.
   final Widget? extra;
-  const _ChatInput({required this.ctl, required this.busy, required this.hint, required this.onSend, this.extra});
+  /// Shows the small arrow of the saved replies above the writing line.
+  final bool quick;
+  const _ChatInput({required this.ctl, required this.busy, required this.hint, required this.onSend, this.extra, this.quick = false});
   @override
   Widget build(BuildContext context) => SafeArea(
         top: false,
         child: Padding(
           padding: const EdgeInsets.fromLTRB(12, 6, 12, 10),
-          child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            if (quick) QuickReplies(ctl: ctl),
+            _row(context),
+          ]),
+        ),
+      );
+
+  Widget _row(BuildContext context) => Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
             Expanded(
               child: TextField(
                 controller: ctl,
@@ -1674,9 +1684,112 @@ class _ChatInput extends StatelessWidget {
             const SizedBox(width: 8),
             if (extra != null) ...[extra!, const SizedBox(width: 4)],
             IconButton.filled(onPressed: busy ? null : onSend, icon: const Icon(Icons.send_rounded)),
+          ]);
+}
+
+/// «ردود جاهزة»: a small arrow above the writing line. The replies are kept on this phone,
+/// and the one tapped is placed in the writing box.
+class QuickReplies extends StatelessWidget {
+  final TextEditingController ctl;
+  const QuickReplies({super.key, required this.ctl});
+
+  static const _key = 'quickReplies';
+  static const _first = ['وعليكم السلام ورحمة الله وبركاته', 'جزاك الله خيراً', 'وصلت رسالتك، وسأنظر فيها بإذن الله.', 'تمّ بحمد الله.'];
+  static Future<List<String>> _load() async => (await SharedPreferences.getInstance()).getStringList(_key) ?? [..._first];
+  static Future<void> _save(List<String> l) async => (await SharedPreferences.getInstance()).setStringList(_key, l);
+
+  @override
+  Widget build(BuildContext context) => InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: () => _open(context),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Icon(Icons.keyboard_arrow_up_rounded, size: 20, color: C.muted(context)),
+            Text('ردود جاهزة', style: TextStyle(fontSize: 12.5, color: C.muted(context))),
           ]),
         ),
       );
+
+  Future<void> _open(BuildContext context) async {
+    var list = await _load();
+    if (!context.mounted) return;
+    Future<String?> ask(BuildContext c, String start) {
+      final t = TextEditingController(text: start);
+      return showDialog<String>(
+        context: c,
+        builder: (d) => AlertDialog(
+          title: const Text('ردّ جاهز'),
+          content: TextField(controller: t, autofocus: true, minLines: 2, maxLines: 6),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(d), child: const Text('إلغاء')),
+            FilledButton(onPressed: () => Navigator.pop(d, t.text.trim()), child: const Text('حفظ')),
+          ],
+        ),
+      );
+    }
+
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (sheet) => StatefulBuilder(
+        builder: (sheet, set) => SafeArea(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: MediaQuery.of(sheet).size.height * 0.7),
+            child: ListView(shrinkWrap: true, padding: const EdgeInsets.fromLTRB(12, 0, 12, 16), children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+                child: Text('ردود جاهزة', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: C.ink(context))),
+              ),
+              for (var i = 0; i < list.length; i++)
+                ListTile(
+                  title: Text(list[i], style: const TextStyle(height: 1.6)),
+                  onTap: () {
+                    ctl.text = ctl.text.trim().isEmpty ? list[i] : '${ctl.text.trim()} ${list[i]}';
+                    ctl.selection = TextSelection.collapsed(offset: ctl.text.length);
+                    Navigator.pop(sheet);
+                  },
+                  trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                    IconButton(
+                      tooltip: 'عدّل',
+                      icon: const Icon(Icons.edit_outlined, size: 20),
+                      onPressed: () async {
+                        final v = await ask(sheet, list[i]);
+                        if (v == null || v.isEmpty) return;
+                        list = [...list]..[i] = v;
+                        await _save(list);
+                        set(() {});
+                      },
+                    ),
+                    IconButton(
+                      tooltip: 'احذف',
+                      icon: const Icon(Icons.delete_outline_rounded, size: 20),
+                      onPressed: () async {
+                        list = [...list]..removeAt(i);
+                        await _save(list);
+                        set(() {});
+                      },
+                    ),
+                  ]),
+                ),
+              ListTile(
+                leading: Icon(Icons.add_rounded, color: C.accent(context)),
+                title: Text('أضف ردّاً', style: TextStyle(color: C.accent(context))),
+                onTap: () async {
+                  final v = await ask(sheet, '');
+                  if (v == null || v.isEmpty) return;
+                  list = [...list, v];
+                  await _save(list);
+                  set(() {});
+                },
+              ),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// The reader's conversation with the developer.
@@ -2103,7 +2216,7 @@ class _DevChatScreenState extends State<DevChatScreen> {
                 ? const EmptyNote(Icons.forum_outlined, 'اكتب له أول رسالة. تصله في «راسل المطوّر».')
                 : _Bubbles(_thread(msgs, inbox), dev: true),
           ),
-          _ChatInput(ctl: c, busy: busy, hint: 'اكتب رسالتك له', onSend: _send, extra: user == null ? null : _limitButton(context)),
+          _ChatInput(ctl: c, busy: busy, hint: 'اكتب رسالتك له', onSend: _send, quick: true, extra: user == null ? null : _limitButton(context)),
         ]),
       );
 }

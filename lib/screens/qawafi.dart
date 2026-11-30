@@ -1657,6 +1657,24 @@ class _MemberScreenState extends State<MemberScreen> {
           onPressed: () => Share.share('صفحة $name في «منتقيات الشعر»\nرقمه الشخصي: $publicId\n$siteUrl'),
           icon: const Icon(Icons.ios_share_rounded),
         ),
+        if (!mine && (c.isDev || c.can('رسائل'))) ...[
+          const SizedBox(width: 10),
+          IconButton.filledTonal(
+            tooltip: 'راسله',
+            onPressed: () async {
+              final user = await c.userByUid(widget.uid);
+              if (!context.mounted) return;
+              if (user == null) {
+                toast(context, 'تعذّر فتح المحادثة. تحقّق من الإنترنت.');
+                return;
+              }
+              final all = await c.messagesOf(widget.uid);
+              if (!context.mounted) return;
+              push(context, DevChatScreen(msgs: all, user: user));
+            },
+            icon: const Icon(Icons.forum_outlined),
+          ),
+        ],
       ]),
     ]);
   }

@@ -977,6 +977,7 @@ class _ForumScreenState extends State<ForumScreen> {
               ),
               IconButton(tooltip: 'قواعد المنتدى', onPressed: () => _tell(context, 'قواعد المنتدى', f.rules), icon: const Icon(Icons.gavel_rounded)),
               if (f.isStaff) IconButton(tooltip: 'الإشراف', onPressed: () => push(context, const ForumStaffScreen()), icon: const Icon(Icons.admin_panel_settings_outlined)),
+              IconButton(tooltip: 'من حجبتهم', onPressed: () => _blockedSheet(context), icon: const Icon(Icons.menu_rounded)),
             ],
           ),
           body: FutureBuilder<void>(
@@ -1168,7 +1169,8 @@ class _ForumScreenState extends State<ForumScreen> {
             )
           else if (no != null && Cloud.i.signedIn)
             Padding(padding: const EdgeInsets.symmetric(vertical: 10), child: Text(no, textAlign: TextAlign.center, style: TextStyle(color: C.muted(context), fontSize: 14.5)))
-          else
+          else ...[
+            if (Cloud.i.isStaff) QuickReplies(ctl: ctl),
             Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
               if (Pics.canSend)
                 IconButton(
@@ -1200,7 +1202,52 @@ class _ForumScreenState extends State<ForumScreen> {
                 child: busy ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)) : const Icon(Icons.send_rounded, size: 20),
               ),
             ]),
+          ],
         ]),
+      ),
+    );
+  }
+
+  /// The three-lines menu: everyone this reader blocked, each with a button that lifts the block.
+  void _blockedSheet(BuildContext context) {
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (sheet) => StatefulBuilder(
+        builder: (sheet, setSheet) {
+          final blocked = Cloud.i.blocked;
+          return SafeArea(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: MediaQuery.of(sheet).size.height * 0.7),
+              child: ListView(shrinkWrap: true, padding: const EdgeInsets.fromLTRB(16, 0, 16, 20), children: [
+                Text('من حجبتهم', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: C.ink(context))),
+                const SizedBox(height: 4),
+                Text('لا ترى رسائل من حجبته. ارفع الحجب لتعود رسائله.', style: TextStyle(fontSize: 14, height: 1.6, color: C.muted(context))),
+                const SizedBox(height: 8),
+                if (blocked.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 24),
+                    child: Text('لم تحجب أحداً.', textAlign: TextAlign.center, style: TextStyle(color: C.muted(context))),
+                  ),
+                for (final e in blocked.entries)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(Icons.block_rounded, color: C.muted(context)),
+                    title: Text(e.value.isEmpty ? 'قارئ' : e.value),
+                    trailing: TextButton(
+                      onPressed: () async {
+                        await Cloud.i.unblockUser(e.key);
+                        setSheet(() {});
+                        if (mounted) setState(() {});
+                      },
+                      child: const Text('ارفع الحجب'),
+                    ),
+                  ),
+              ]),
+            ),
+          );
+        },
       ),
     );
   }
