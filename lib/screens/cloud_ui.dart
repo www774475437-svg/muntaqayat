@@ -1646,7 +1646,10 @@ class _ChatInput extends StatelessWidget {
   final bool busy;
   final String hint;
   final VoidCallback onSend;
-  const _ChatInput({required this.ctl, required this.busy, required this.hint, required this.onSend});
+
+  /// A small control shown beside the send button.
+  final Widget? extra;
+  const _ChatInput({required this.ctl, required this.busy, required this.hint, required this.onSend, this.extra});
   @override
   Widget build(BuildContext context) => SafeArea(
         top: false,
@@ -1668,6 +1671,7 @@ class _ChatInput extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 8),
+            if (extra != null) ...[extra!, const SizedBox(width: 4)],
             IconButton.filled(onPressed: busy ? null : onSend, icon: const Icon(Icons.send_rounded)),
           ]),
         ),
@@ -1956,6 +1960,67 @@ class _DevChatScreenState extends State<DevChatScreen> {
     }
   }
 
+  int? get _limit => ((user?['grants'] as Map?)?['msgLimit'] as num?)?.toInt();
+  int get _shownLimit => _limit ?? (user?['plus'] == true ? 20 : 1);
+
+  /// Beside the send button: how many messages this reader may send each day.
+  Widget _limitButton(BuildContext context) => InkWell(
+        borderRadius: BorderRadius.circular(18),
+        onTap: () async {
+          var n = _shownLimit;
+          final r = await showDialog<int?>(
+            context: context,
+            builder: (d) => StatefulBuilder(
+              builder: (d, set) => AlertDialog(
+                title: const Text('رسائله كل يوم'),
+                content: Column(mainAxisSize: MainAxisSize.min, children: [
+                  const Text('كم رسالة يستطيع هذا القارئ أن يرسلها لك في اليوم؟'),
+                  const SizedBox(height: 12),
+                  Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                    IconButton.outlined(onPressed: n > 0 ? () => set(() => n--) : null, icon: const Icon(Icons.remove_rounded)),
+                    Padding(padding: const EdgeInsets.symmetric(horizontal: 18), child: Text(Ar.num(n), style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w800))),
+                    IconButton.outlined(onPressed: n < 200 ? () => set(() => n++) : null, icon: const Icon(Icons.add_rounded)),
+                  ]),
+                ]),
+                actions: [
+                  TextButton(onPressed: () => Navigator.pop(d, -1), child: const Text('الافتراضي')),
+                  FilledButton(onPressed: () => Navigator.pop(d, n), child: const Text('حفظ')),
+                ],
+              ),
+            ),
+          );
+          if (r == null || user == null) return;
+          final ok = await Cloud.i.setMsgLimit('${user!['uid']}', r < 0 ? null : r);
+          if (!mounted) return;
+          if (!ok) {
+            toast(context, 'تعذّر الحفظ');
+            return;
+          }
+          setState(() {
+            final g = Map<String, dynamic>.from(user!['grants'] as Map? ?? {});
+            if (r < 0) {
+              g.remove('msgLimit');
+            } else {
+              g['msgLimit'] = r;
+            }
+            user!['grants'] = g;
+          });
+          toast(context, r < 0 ? 'رجع الحدّ إلى الافتراضي' : 'يستطيع الآن ${Ar.num(r)} رسالة كل يوم');
+        },
+        child: Tooltip(
+          message: 'عدد رسائله كل يوم',
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+            decoration: BoxDecoration(border: Border.all(color: C.line(context)), borderRadius: BorderRadius.circular(18)),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              Icon(Icons.mark_chat_unread_outlined, size: 18, color: C.muted(context)),
+              const SizedBox(width: 4),
+              Text(Ar.num(_shownLimit), style: TextStyle(fontWeight: FontWeight.w800, color: C.ink(context))),
+            ]),
+          ),
+        ),
+      );
+
   Future<void> _send() async {
     final text = c.text.trim();
     if (text.isEmpty) return;
@@ -2037,7 +2102,7 @@ class _DevChatScreenState extends State<DevChatScreen> {
                 ? const EmptyNote(Icons.forum_outlined, 'اكتب له أول رسالة. تصله في «راسل المطوّر».')
                 : _Bubbles(_thread(msgs, inbox), dev: true),
           ),
-          _ChatInput(ctl: c, busy: busy, hint: 'اكتب رسالتك له', onSend: _send),
+          _ChatInput(ctl: c, busy: busy, hint: 'اكتب رسالتك له', onSend: _send, extra: user == null ? null : _limitButton(context)),
         ]),
       );
 }

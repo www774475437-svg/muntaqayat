@@ -610,7 +610,7 @@ class Cloud extends ChangeNotifier {
   }
 
   /// One message a day for free, twenty for subscribers.
-  int get messagesLimit => plus ? 20 : 1;
+  int get messagesLimit => grants['msgLimit'] is num ? (grants['msgLimit'] as num).toInt() : (plus ? 20 : 1);
   int get messagesLeft => isDev ? 99 : messagesLimit - _count('msg');
   Set<String> get likedQuotes => (_p.getStringList('likedQ') ?? []).toSet();
 
@@ -980,6 +980,7 @@ class Cloud extends ChangeNotifier {
     final sent = (await myMessages()).where((m) => (m['kind'] ?? 'message') == kind && ((m['at'] ?? 0) as num) >= dayStart).length;
     _p.setInt(_dayKey(counter), sent);
     if (!isDev && sent >= (kind == 'message' ? messagesLimit : 1)) {
+      if (grants['msgLimit'] is num) return 'بلغت الحدّ اليومي لرسائلك ($messagesLimit). عُد غداً.';
       return plus ? 'أرسلت عشرين رسالة اليوم. عُد غداً.' : 'المجاني رسالة واحدة في اليوم. عُد غداً، أو اشترك لتراسل عشرين مرة في اليوم.';
     }
     try {
@@ -1469,6 +1470,9 @@ class Cloud extends ChangeNotifier {
   Future<bool> banUser(String userUid, bool on, String reason) =>
       _mod(userUid, {'banned': on, 'grants.reason': reason, 'grants.at': _now, if (!on) 'grants.until': 0});
   Future<bool> setNoMsg(String userUid, bool on) => _mod(userUid, {'grants.noMsg': on});
+
+  /// How many messages one reader may send the developer each day (null: back to the usual 1 / 20).
+  Future<bool> setMsgLimit(String userUid, int? n) => _mod(userUid, {'grants.msgLimit': n == null ? FieldValue.delete() : n});
 
   /// The developer writes first: it lands in the reader's messages.
   Future<bool> inboxSend(String userUid, String text) => _mod(userUid, {
