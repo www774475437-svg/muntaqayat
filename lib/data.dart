@@ -503,7 +503,7 @@ class Library {
   static Poem poemOfDay([DateTime? day]) {
     // Only the book's own fixed data decides this, never the hidden or removed marks
     // kept on each phone: those differ between devices and would give each person another verse.
-    final full = all.where((p) => p.lines.isNotEmpty && p.lines.first.length == 2 && p.flags.isEmpty).toList();
+    final full = all.where(inDailyOrder).toList();
     final list = full.isEmpty ? all : full;
     var i = (_dayIndex(day) * 37) % list.length;
     // a verse the developer took out of the coming days gives its day to the one after it
@@ -513,6 +513,10 @@ class Library {
     }
     return list[i];
   }
+
+  /// The pieces the verse of the day walks through. Pieces separated or added after that order
+  /// was fixed (number 436 and everything after 490) stay out of it, so no day's verse moves or repeats.
+  static bool inDailyOrder(Poem p) => p.lines.isNotEmpty && p.lines.first.length == 2 && p.flags.isEmpty && p.id <= 490 && p.id != 436;
 
   static int chapterNamed(String name) => chapters.indexWhere((c) => c.name == name);
 

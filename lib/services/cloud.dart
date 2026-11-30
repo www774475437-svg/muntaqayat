@@ -612,7 +612,7 @@ class Cloud extends ChangeNotifier {
   }
 
   /// One message a day for free, twenty for subscribers.
-  int get messagesLimit => grants['msgLimit'] is num ? (grants['msgLimit'] as num).toInt() : (plus ? 20 : 1);
+  int get messagesLimit => grants['msgLimit'] is num ? (grants['msgLimit'] as num).toInt() : (plus ? 20 : 3);
   int get messagesLeft => isDev ? 99 : messagesLimit - _count('msg');
 
   /// Pictures a reader may send the developer each day: one, unless the developer changed it for him.
@@ -1001,7 +1001,7 @@ class Cloud extends ChangeNotifier {
       if (kind == 'pic') return limit <= 0 ? 'إرسال الصور موقوف لك.' : 'بلغت حدّ الصور اليومي (${Ar.num(limit)}). عُد غداً.';
       if (kind == 'suggest' || kind == 'fix') return 'أرسلت خمسة اليوم. عُد غداً.';
       if (grants['msgLimit'] is num) return 'بلغت الحدّ اليومي لرسائلك ($messagesLimit). عُد غداً.';
-      return plus ? 'أرسلت عشرين رسالة اليوم. عُد غداً.' : 'المجاني رسالة واحدة في اليوم. عُد غداً، أو اشترك لتراسل عشرين مرة في اليوم.';
+      return plus ? 'أرسلت عشرين رسالة اليوم. عُد غداً.' : 'المجاني ثلاث رسائل في اليوم. عُد غداً، أو اشترك لتراسل عشرين مرة في اليوم.';
     }
     try {
       await _db.collection('messages').add({'uid': uid, 'name': name, 'publicId': publicId, 'text': text.trim(), 'kind': kind, 'reply': '', 'at': _now, ...?extra});
@@ -1135,12 +1135,18 @@ class Cloud extends ChangeNotifier {
 
   // ------------------------------------------------------------ teacher tests by personal number
 
-  bool get testSentToday => _count('test') > 0;
+  /// Tests by personal numbers a teacher may send each day: one for the free account, unless the
+  /// developer gave him more.
+  int get testLimit => grants['testLimit'] is num ? (grants['testLimit'] as num).toInt() : (profile['plus'] == true ? 1000 : 1);
+  bool get testSentToday => _count('test') >= testLimit;
+
+  /// How many tests by numbers one reader may send each day (null: back to the usual).
+  Future<bool> setTestLimit(String userUid, int? n) => _mod(userUid, {'grants.testLimit': n == null ? FieldValue.delete() : n});
 
   /// Returns (error, how many students were found).
   Future<(String?, int)> sendTest({required List<String> ids, required String matn, required String title, required int from, required int to, required int mode}) async {
     if (!signedIn) return ('ادخل بحسابك أولاً.', 0);
-    if (testSentToday && !isDev && profile['plus'] != true) return ('المجاني اختبار واحد بالأرقام في اليوم. أرسل الباقي بالرابط، أو اطلب اختباراً آخر.', 0);
+    if (testSentToday && !isDev) return (grants['testLimit'] is num ? 'بلغت حدّك اليومي من الاختبارات بالأرقام (${Ar.num(testLimit)}). أرسل الباقي بالرابط، أو اطلب المزيد من المطوّر.' : 'المجاني اختبار واحد بالأرقام في اليوم. أرسل الباقي بالرابط، أو اطلب اختباراً آخر.', 0);
     try {
       final uids = <String>[];
       for (final id in ids.take(30)) {

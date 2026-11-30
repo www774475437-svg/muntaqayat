@@ -1884,12 +1884,12 @@ class _MessageDevScreenState extends State<MessageDevScreen> {
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 child: Text(
                   !k.signedIn
-                      ? 'رسالة واحدة في اليوم مجاناً، وعشرون للمشتركين. يصلك الرد هنا.'
+                      ? 'ثلاث رسائل في اليوم مجاناً، وعشرون للمشتركين. يصلك الرد هنا.'
                       : k.isDev
                           ? 'أنت المطوّر. رسائل القرّاء في «خانة المطوّر».'
                           : k.plus
                               ? 'أنت مشترك: بقي لك اليوم ${Ar.num(left)} من ٢٠ رسالة.'
-                              : 'المجاني رسالة واحدة في اليوم (بقي ${Ar.num(left)})، وللمشتركين عشرون. يصلك الرد هنا.',
+                              : 'المجاني ثلاث رسائل في اليوم (بقي ${Ar.num(left)})، وللمشتركين عشرون. يصلك الرد هنا.',
                   style: TextStyle(color: C.muted(context), height: 1.6),
                 ),
               ),
@@ -2148,7 +2148,8 @@ class _DevChatScreenState extends State<DevChatScreen> {
   }
 
   int? get _limit => ((user?['grants'] as Map?)?['msgLimit'] as num?)?.toInt();
-  int get _shownLimit => _limit ?? (user?['plus'] == true ? 20 : 1);
+  int get _shownLimit => _limit ?? (user?['plus'] == true ? 20 : 3);
+  int get _testLimit => ((user?['grants'] as Map?)?['testLimit'] as num?)?.toInt() ?? 1;
   int get _picLimit => ((user?['grants'] as Map?)?['picLimit'] as num?)?.toInt() ?? 1;
 
   /// Beside the send button: how many messages this reader may send each day.
@@ -2157,6 +2158,7 @@ class _DevChatScreenState extends State<DevChatScreen> {
         onTap: () async {
           var n = _shownLimit;
           var pics = _picLimit;
+          var tests = _testLimit;
           final r = await showDialog<int?>(
             context: context,
             builder: (d) => StatefulBuilder(
@@ -2178,6 +2180,14 @@ class _DevChatScreenState extends State<DevChatScreen> {
                     Padding(padding: const EdgeInsets.symmetric(horizontal: 18), child: Text(Ar.num(pics), style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w800))),
                     IconButton.outlined(onPressed: pics < 50 ? () => set(() => pics++) : null, icon: const Icon(Icons.add_rounded)),
                   ]),
+                  const Divider(height: 28),
+                  const Text('وكم اختباراً بالأرقام يرسل لطلابه في اليوم؟'),
+                  const SizedBox(height: 12),
+                  Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                    IconButton.outlined(onPressed: tests > 0 ? () => set(() => tests--) : null, icon: const Icon(Icons.remove_rounded)),
+                    Padding(padding: const EdgeInsets.symmetric(horizontal: 18), child: Text(Ar.num(tests), style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w800))),
+                    IconButton.outlined(onPressed: tests < 100 ? () => set(() => tests++) : null, icon: const Icon(Icons.add_rounded)),
+                  ]),
                 ]),
                 actions: [
                   TextButton(onPressed: () => Navigator.pop(d, -1), child: const Text('الافتراضي')),
@@ -2189,6 +2199,7 @@ class _DevChatScreenState extends State<DevChatScreen> {
           if (r == null || user == null) return;
           var ok = await Cloud.i.setMsgLimit('${user!['uid']}', r < 0 ? null : r);
           if (ok && (r < 0 || pics != _picLimit)) ok = await Cloud.i.setPicLimit('${user!['uid']}', r < 0 ? null : pics);
+          if (ok && (r < 0 || tests != _testLimit)) ok = await Cloud.i.setTestLimit('${user!['uid']}', r < 0 ? null : tests);
           if (!mounted) return;
           if (!ok) {
             toast(context, 'تعذّر الحفظ');
@@ -2199,13 +2210,15 @@ class _DevChatScreenState extends State<DevChatScreen> {
             if (r < 0) {
               g.remove('msgLimit');
               g.remove('picLimit');
+              g.remove('testLimit');
             } else {
               g['msgLimit'] = r;
               g['picLimit'] = pics;
+              g['testLimit'] = tests;
             }
             user!['grants'] = g;
           });
-          toast(context, r < 0 ? 'رجع الحدّ إلى الافتراضي' : 'يستطيع الآن ${Ar.num(r)} رسالة و${Ar.num(pics)} صورة كل يوم');
+          toast(context, r < 0 ? 'رجع الحدّ إلى الافتراضي' : 'يستطيع الآن ${Ar.num(r)} رسالة و${Ar.num(pics)} صورة و${Ar.num(tests)} اختباراً كل يوم');
         },
         child: Tooltip(
           message: 'عدد رسائله كل يوم',
@@ -2270,6 +2283,38 @@ class _DevChatScreenState extends State<DevChatScreen> {
       return (poet == 'لم يُذكر' ? '' : poet, at < 0 ? t : t.substring(at + 2).trim(), m);
     }
     return null;
+  }
+
+  /// The reader asked for more tests by numbers today, and no answer yet.
+  bool get _askedTests => msgs.isNotEmpty && msgs.first['kind'] == 'test' && (msgs.first['replies'] as List? ?? const []).isEmpty;
+
+  Widget _testBar(BuildContext context) {
+    final to = '${user?['uid'] ?? msgs.first['uid']}';
+    Future<void> give(int n) async {
+      final ok = await Cloud.i.setTestLimit(to, n);
+      if (!mounted) return;
+      if (!ok) {
+        toast(context, 'تعذّر المنح');
+        return;
+      }
+      if (user != null) {
+        setState(() => user!['grants'] = {...Map<String, dynamic>.from(user!['grants'] as Map? ?? {}), 'testLimit': n});
+      }
+      await _send('صار لك ${Ar.num(n)} اختبارات بالأرقام كل يوم. أغلق التطبيق وافتحه ليصلك ذلك.');
+    }
+
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.fromLTRB(12, 0, 12, 4),
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+      decoration: BoxDecoration(color: C.card(context), borderRadius: BorderRadius.circular(16), border: Border.all(color: C.line(context))),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('يطلب اختبارات أكثر لطلابه (له الآن ${Ar.num(_testLimit)} في اليوم)', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: C.accent(context))),
+        Wrap(spacing: 4, children: [
+          for (final n in const [3, 5, 10]) TextButton(onPressed: busy ? null : () => give(n), child: Text('أعطه ${Ar.num(n)} في اليوم')),
+        ]),
+      ]),
+    );
   }
 
   /// The reader's latest correction of a poem, when he has one.
@@ -2413,6 +2458,7 @@ class _DevChatScreenState extends State<DevChatScreen> {
           ),
           if (Cloud.i.isDev && _suggestion != null) _suggestBar(context),
           if (_fix != null) _fixBar(context),
+          if (Cloud.i.isDev && _askedTests) _testBar(context),
           _ChatInput(ctl: c, busy: busy, hint: 'اكتب رسالتك له', onSend: _send, quick: true, onPic: _sendPic, extra: user == null ? null : _limitButton(context)),
         ]),
       );

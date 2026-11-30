@@ -259,7 +259,7 @@ class _VoteScreenState extends State<VoteScreen> {
 
   /// The three verses offered on [day], the same on every phone.
   static List<Poem> offered(int day) {
-    final full = Library.all.where((p) => p.lines.isNotEmpty && p.lines.first.length == 2 && p.flags.isEmpty).toList();
+    final full = Library.all.where(Library.inDailyOrder).toList();
     if (full.length < 3) return full;
     final out = <Poem>[];
     for (var k = 0; out.length < 3 && k < 12; k++) {
