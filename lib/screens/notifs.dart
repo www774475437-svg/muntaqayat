@@ -7,6 +7,7 @@ import '../data.dart';
 import '../services/cloud.dart';
 import '../ui.dart';
 import 'cloud_ui.dart';
+import 'devplus.dart' show WeeklySummaryCard;
 import 'forum.dart';
 import 'lists.dart';
 import 'modchat.dart';
@@ -206,6 +207,7 @@ class _NotifsScreenState extends State<NotifsScreen> {
                   ]),
                   const SizedBox(height: 10),
                   _inboxRow(context),
+                  if (c.isDev) WeeklySummaryCard(waiting: Notifs.inboxWaiting),
                   if (c.isStaff)
                     Padding(
                       padding: const EdgeInsets.only(top: 10),

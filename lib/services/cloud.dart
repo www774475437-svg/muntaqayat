@@ -525,6 +525,7 @@ class Cloud extends ChangeNotifier {
         _p.setString('modNames', a['modNames'] is String ? a['modNames'] as String : '{}');
         if (a['mutedReporters'] is List) _p.setStringList('mutedReporters', List<String>.from(a['mutedReporters'] as List));
         if (a['acceptedSharh'] is List) _p.setStringList('acceptedSharh', List<String>.from(a['acceptedSharh'] as List));
+        if (a['ann'] is String) _p.setString('ann', a['ann'] as String);
       }
       if (marks.exists) Store.i.setModHidden(List<String>.from(m['modHidden'] as List? ?? []));
       Store.i.applyCloud(
@@ -574,6 +575,7 @@ class Cloud extends ChangeNotifier {
         'modNames': jsonEncode(modNames),
         'mutedReporters': mutedReporters,
         'acceptedSharh': acceptedSharh,
+        'ann': _p.getString('ann') ?? '{}',
         'at': _now,
       });
       // The supervisors as a map, for the server rules to read.
@@ -612,6 +614,9 @@ class Cloud extends ChangeNotifier {
   /// One message a day for free, twenty for subscribers.
   int get messagesLimit => grants['msgLimit'] is num ? (grants['msgLimit'] as num).toInt() : (plus ? 20 : 1);
   int get messagesLeft => isDev ? 99 : messagesLimit - _count('msg');
+
+  /// Pictures a reader may send the developer each day: one, unless the developer changed it for him.
+  int get picLimit => grants['picLimit'] is num ? (grants['picLimit'] as num).toInt() : 1;
   Set<String> get likedQuotes => (_p.getStringList('likedQ') ?? []).toSet();
 
   static List<Doc> _docs(QuerySnapshot<Map<String, dynamic>> q) => [
@@ -738,9 +743,21 @@ class Cloud extends ChangeNotifier {
     _p.setStringList('likedQ', liked.toList());
     q['likes'] = ((q['likes'] ?? 0) as num).toInt() + (on ? 1 : -1);
     notifyListeners();
+    // Who liked it is kept inside the quote's own record (the newest five hundred), so showing them costs no read.
+    final me = {'u': uid, 'n': name};
+    final old = [for (final x in q['likers'] as List? ?? const []) if (x is Map && x['u'] != uid) x];
+    final likers = on ? [...old, me] : old;
+    final kept = likers.length > 500 ? likers.sublist(likers.length - 500) : likers;
+    q['likers'] = kept;
+    final ref = _db.collection('quotes').doc(q['id'] as String);
     try {
-      await _db.collection('quotes').doc(q['id'] as String).update({'likes': FieldValue.increment(on ? 1 : -1)});
-    } catch (_) {}
+      await ref.update({'likes': FieldValue.increment(on ? 1 : -1), 'likers': kept});
+    } catch (_) {
+      // Until the new server rules are published, the count alone is sent as before.
+      try {
+        await ref.update({'likes': FieldValue.increment(on ? 1 : -1)});
+      } catch (_) {}
+    }
   }
 
   Future<bool> deleteQuote(String id) async {
@@ -970,7 +987,7 @@ class Cloud extends ChangeNotifier {
 
   // ------------------------------------------------------------ messages to the developer
 
-  Future<String?> sendMessage(String text, {String kind = 'message'}) async {
+  Future<String?> sendMessage(String text, {String kind = 'message', Map<String, dynamic>? extra}) async {
     if (!signedIn) return 'ادخل بحسابك أولاً.';
     if (text.trim().isEmpty) return 'اكتب رسالتك أولاً.';
     final counter = kind == 'message' ? 'msg' : 'msg$kind';
@@ -979,14 +996,15 @@ class Cloud extends ChangeNotifier {
     final now = DateTime.now(), dayStart = DateTime(now.year, now.month, now.day).millisecondsSinceEpoch;
     final sent = (await myMessages()).where((m) => (m['kind'] ?? 'message') == kind && ((m['at'] ?? 0) as num) >= dayStart).length;
     _p.setInt(_dayKey(counter), sent);
-    final limit = kind == 'message' ? messagesLimit : (kind == 'suggest' || kind == 'fix' ? 5 : 1);
+    final limit = kind == 'message' ? messagesLimit : (kind == 'pic' ? picLimit : (kind == 'suggest' || kind == 'fix' ? 5 : 1));
     if (!isDev && sent >= limit) {
+      if (kind == 'pic') return limit <= 0 ? 'إرسال الصور موقوف لك.' : 'بلغت حدّ الصور اليومي (${Ar.num(limit)}). عُد غداً.';
       if (kind == 'suggest' || kind == 'fix') return 'أرسلت خمسة اليوم. عُد غداً.';
       if (grants['msgLimit'] is num) return 'بلغت الحدّ اليومي لرسائلك ($messagesLimit). عُد غداً.';
       return plus ? 'أرسلت عشرين رسالة اليوم. عُد غداً.' : 'المجاني رسالة واحدة في اليوم. عُد غداً، أو اشترك لتراسل عشرين مرة في اليوم.';
     }
     try {
-      await _db.collection('messages').add({'uid': uid, 'name': name, 'publicId': publicId, 'text': text.trim(), 'kind': kind, 'reply': '', 'at': _now});
+      await _db.collection('messages').add({'uid': uid, 'name': name, 'publicId': publicId, 'text': text.trim(), 'kind': kind, 'reply': '', 'at': _now, ...?extra});
       _bump(counter);
       notifyListeners();
       return null;
@@ -998,7 +1016,7 @@ class Cloud extends ChangeNotifier {
   /// The messages of one reader (for the developer's conversation with him).
   Future<List<Doc>> messagesOf(String uid) async {
     // Same query the developer's list uses, filtered here by the reader's id.
-    final all = await allMessages();
+    final all = isDev || can('رسائل') ? await allMessages() : await fixMessages();
     return [for (final m in all) if ('${m['uid']}' == uid) m];
   }
 
@@ -1014,6 +1032,15 @@ class Cloud extends ChangeNotifier {
   Future<List<Doc>> allMessages() async {
     try {
       return _docs(await _db.collection('messages').orderBy('at', descending: true).limit(300).get());
+    } catch (_) {
+      return [];
+    }
+  }
+
+  /// The corrections readers suggested («اقترح تصحيحاً»), for the correctors' supervisor.
+  Future<List<Doc>> fixMessages() async {
+    try {
+      return _docs(await _db.collection('messages').where('kind', isEqualTo: 'fix').limit(150).get());
     } catch (_) {
       return [];
     }
@@ -1285,6 +1312,33 @@ class Cloud extends ChangeNotifier {
     }
   }
 
+  /// «ملخّص الأسبوع» for the developer: three cheap counts, taken once a week and kept on the phone.
+  /// [new readers, readers who opened the app, subscribers], with the day it was taken.
+  Future<Map<String, dynamic>?> weekly({bool refresh = false}) async {
+    if (!isDev) return null;
+    Map<String, dynamic>? old;
+    try {
+      old = Map<String, dynamic>.from(jsonDecode(_p.getString('weekly') ?? '') as Map);
+    } catch (_) {}
+    if (!refresh && old != null && Store.today - ((old['day'] ?? 0) as num) < 7) return old;
+    try {
+      final u = _db.collection('users');
+      Future<int> c(Query<Map<String, dynamic>> q) async => (await q.count().get()).count ?? 0;
+      final now = {
+        'day': Store.today,
+        'new': await c(u.where('joinedDay', isGreaterThanOrEqualTo: Store.today - 6)),
+        'active': await c(u.where('lastDay', isGreaterThanOrEqualTo: Store.today - 6)),
+        'plus': await c(u.where('plus', isEqualTo: true)),
+        if (old != null) 'prevNew': old['new'],
+        if (old != null) 'prevActive': old['active'],
+      };
+      _p.setString('weekly', jsonEncode(now));
+      return now;
+    } catch (_) {
+      return old;
+    }
+  }
+
   // ------------------------------------------------------------ warnings, suspension and bans
 
   Map<String, dynamic> get grants => Map<String, dynamic>.from(profile['grants'] as Map? ?? {});
@@ -1475,6 +1529,123 @@ class Cloud extends ChangeNotifier {
 
   /// How many messages one reader may send the developer each day (null: back to the usual 1 / 20).
   Future<bool> setMsgLimit(String userUid, int? n) => _mod(userUid, {'grants.msgLimit': n == null ? FieldValue.delete() : n});
+
+  /// How many pictures one reader may send the developer each day (null: back to one).
+  Future<bool> setPicLimit(String userUid, int? n) => _mod(userUid, {'grants.picLimit': n == null ? FieldValue.delete() : n});
+
+  /// The developer's private note about one reader: nobody else can read it.
+  Future<String?> devNote(String userUid) async {
+    try {
+      return '${(await _db.collection('devnotes').doc(userUid).get()).data()?['text'] ?? ''}';
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<bool> setDevNote(String userUid, String text) async {
+    try {
+      await _db.collection('devnotes').doc(userUid).set({'text': text.trim(), 'at': _now});
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Pictures of the conversations older than thirty days leave the server (each phone keeps its copy).
+  /// Run by the developer's phone, at most once a day.
+  Future<void> cleanDmPics() async {
+    if (!isDev || _now - (_p.getInt('dmPicsCleanAt') ?? 0) < 86400000) return;
+    _p.setInt('dmPicsCleanAt', _now);
+    try {
+      final old = await _db.collection('pics').where('dmAt', isLessThan: _now - 30 * 86400000).limit(40).get();
+      for (final d in old.docs) {
+        await d.reference.delete();
+      }
+    } catch (_) {}
+  }
+
+  /// «الأبيات المقترحة»: what readers suggested and the developer accepted. One record for all of
+  /// them, read at most once a day.
+  Future<List<Doc>> suggested({bool refresh = false}) async {
+    if (!refresh && _now - (_p.getInt('suggestedAt') ?? 0) < 86400000) {
+      try {
+        return [for (final x in jsonDecode(_p.getString('suggested') ?? '[]') as List) Map<String, dynamic>.from(x as Map)];
+      } catch (_) {}
+    }
+    try {
+      final d = await _db.collection('config').doc('suggested').get();
+      final l = [for (final x in d.data()?['list'] as List? ?? const []) Map<String, dynamic>.from(x as Map)];
+      _p.setString('suggested', jsonEncode(l));
+      _p.setInt('suggestedAt', _now);
+      return l;
+    } catch (_) {
+      try {
+        return [for (final x in jsonDecode(_p.getString('suggested') ?? '[]') as List) Map<String, dynamic>.from(x as Map)];
+      } catch (_) {
+        return [];
+      }
+    }
+  }
+
+  Future<bool> addSuggested({required String poet, required String text, required String by, required String byName}) async {
+    try {
+      await _db.collection('config').doc('suggested').set({
+        'list': FieldValue.arrayUnion([
+          {'poet': poet.trim(), 'text': text.trim(), 'by': by, 'byName': byName, 'at': _now}
+        ])
+      }, SetOptions(merge: true));
+      _p.remove('suggestedAt');
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> removeSuggested(Doc item) async {
+    try {
+      await _db.collection('config').doc('suggested').update({
+        'list': FieldValue.arrayRemove([item])
+      });
+      _p.remove('suggestedAt');
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// The developer's announcement: a thin red line on the home page, above «بيت الذهب».
+  /// It travels with the app's settings, which every phone reads anyway.
+  Map<String, dynamic> get ann {
+    try {
+      return Map<String, dynamic>.from(jsonDecode(_p.getString('ann') ?? '{}') as Map);
+    } catch (_) {
+      return {};
+    }
+  }
+
+  /// The announcement to show now, or '' (none, ended, or closed by this reader).
+  String get annText {
+    final a = ann;
+    final t = '${a['text'] ?? ''}'.trim();
+    if (t.isEmpty || a['on'] != true) return '';
+    final until = (a['until'] ?? 0) as num;
+    if (until > 0 && until < _now) return '';
+    if (_p.getString('annClosed') == '${a['id']}') return '';
+    return t;
+  }
+
+  void closeAnn() {
+    _p.setString('annClosed', '${ann['id']}');
+    notifyListeners();
+  }
+
+  /// [days] 0: stays until the developer switches it off.
+  void setAnn(String text, {required bool on, int days = 0}) {
+    if (!isDev) return;
+    _p.setString('ann', jsonEncode({'text': text.trim(), 'on': on, 'until': days <= 0 ? 0 : _now + days * 86400000, 'id': '$_now'}));
+    _schedulePush();
+    notifyListeners();
+  }
 
   /// The developer writes first: it lands in the reader's messages.
   Future<bool> inboxSend(String userUid, String text) => _mod(userUid, {

@@ -354,7 +354,49 @@ class Forum extends ChangeNotifier {
     if (w == 'mods') return 'الإرسال الآن للمشرفين فقط.';
     if (w == 'plus' && !c.plus) return 'الإرسال الآن للمشتركين فقط.';
     if (state['newbie'] == true && _now - _n(c.profile['joined']) < 86400000) return 'العضو الجديد يقرأ فقط في يومه الأول.';
+    final lim = limitOf(c.uid);
+    if (lim > 0 && sentToday >= lim) return 'بلغت حدّك اليومي في المنتدى (${Ar.num(lim)} رسالة). عُد غداً.';
     return null;
+  }
+
+  /// How many messages a member may send in a day: his own number when the developer set one,
+  /// otherwise the number for everyone. 0: no limit.
+  int get dayLimit => _n(state['dayLimit']);
+  int limitOf(String userUid) {
+    final l = state['limits'];
+    return l is Map && l[userUid] is num ? (l[userUid] as num).toInt() : dayLimit;
+  }
+
+  bool hasOwnLimit(String userUid) => state['limits'] is Map && (state['limits'] as Map)[userUid] is num;
+
+  /// Counted from the messages already on the phone, so it costs no read.
+  int get sentToday {
+    final now = DateTime.now(), start = DateTime(now.year, now.month, now.day).millisecondsSinceEpoch, me = Cloud.i.uid;
+    var n = 0;
+    for (final d in days.values) {
+      for (final m in d) {
+        if (m['uid'] == me && _n(m['at']) >= start) n++;
+      }
+    }
+    return n;
+  }
+
+  /// [n] null: back to the number for everyone.
+  Future<bool> setLimitOf(String userUid, int? n) async {
+    final l = Map<String, dynamic>.from(state['limits'] as Map? ?? {});
+    if (n == null) {
+      l.remove(userUid);
+    } else {
+      l[userUid] = n;
+    }
+    try {
+      await _col.doc('state').update({'limits': l});
+      state = {...state, 'limits': l};
+      notifyListeners();
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
   static String _clock(int ms) {
@@ -1195,6 +1237,31 @@ class _ForumScreenState extends State<ForumScreen> {
                   ),
                 ),
               ),
+              if (Cloud.i.isDev) ...[
+                const SizedBox(width: 6),
+                InkWell(
+                  borderRadius: BorderRadius.circular(18),
+                  onTap: () async {
+                    final f = Forum.i;
+                    final r = await askDayLimit(context, title: 'كم رسالة يرسل كل عضو في اليوم؟', start: f.dayLimit == 0 ? 10 : f.dayLimit, usual: 'بلا حدّ');
+                    if (r == null) return;
+                    final ok = await f.setState({'dayLimit': r < 0 ? 0 : r});
+                    if (context.mounted) toast(context, ok ? (r < 0 ? 'صار بلا حدّ يومي' : 'الحدّ اليومي ${Ar.num(r)} رسالة لكل عضو') : 'تعذّر الحفظ');
+                  },
+                  child: Tooltip(
+                    message: 'الحدّ اليومي لكل عضو',
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 11),
+                      decoration: BoxDecoration(border: Border.all(color: C.line(context)), borderRadius: BorderRadius.circular(18)),
+                      child: Row(mainAxisSize: MainAxisSize.min, children: [
+                        Icon(Icons.menu_rounded, size: 17, color: C.muted(context)),
+                        const SizedBox(width: 3),
+                        Text(Forum.i.dayLimit == 0 ? '∞' : Ar.num(Forum.i.dayLimit), style: TextStyle(fontWeight: FontWeight.w800, color: C.ink(context))),
+                      ]),
+                    ),
+                  ),
+                ),
+              ],
               const SizedBox(width: 8),
               FilledButton(
                 onPressed: busy ? null : _send,
@@ -1351,6 +1418,34 @@ class _ForumScreenState extends State<ForumScreen> {
   }
 }
 
+/// Asks for a daily number of messages. Returns the number, -1 for «the usual», or null when closed.
+Future<int?> askDayLimit(BuildContext context, {required String title, required int start, String usual = 'كالجميع'}) {
+  var n = start;
+  return showDialog<int>(
+    context: context,
+    builder: (d) => StatefulBuilder(
+      builder: (d, set) => AlertDialog(
+        title: Text(title),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+            IconButton.outlined(onPressed: n > 1 ? () => set(() => n--) : null, icon: const Icon(Icons.remove_rounded)),
+            Padding(padding: const EdgeInsets.symmetric(horizontal: 18), child: Text(Ar.num(n), style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w800))),
+            IconButton.outlined(onPressed: n < 500 ? () => set(() => n++) : null, icon: const Icon(Icons.add_rounded)),
+          ]),
+          const SizedBox(height: 8),
+          Wrap(spacing: 6, children: [
+            for (final x in const [3, 5, 10, 20, 50]) ActionChip(label: Text(Ar.num(x)), onPressed: () => set(() => n = x)),
+          ]),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(d, -1), child: Text(usual)),
+          FilledButton(onPressed: () => Navigator.pop(d, n), child: const Text('حفظ')),
+        ],
+      ),
+    ),
+  );
+}
+
 /// What a supervisor may do to the writer of a message (also used from the doubtful and waiting lists).
 List<Widget> staffTiles(BuildContext context, BuildContext sheet, Doc m) {
   final f = Forum.i;
@@ -1370,6 +1465,16 @@ List<Widget> staffTiles(BuildContext context, BuildContext sheet, Doc m) {
         Navigator.pop(sheet);
         final r = await _askText(context, 'نص التنبيه', hint: 'لا يراه غيره', lines: 2);
         if (r != null) await run(() => f.warn(m, r));
+      },
+    ),
+    ListTile(
+      leading: const Icon(Icons.speed_rounded),
+      title: Text('حدّه اليومي: ${f.limitOf('${m['uid']}') == 0 ? 'بلا حدّ' : '${Ar.num(f.limitOf('${m['uid']}'))} رسالة'}${f.hasOwnLimit('${m['uid']}') ? ' (خاص به)' : ''}'),
+      onTap: () async {
+        Navigator.pop(sheet);
+        final lim = f.limitOf('${m['uid']}');
+        final r = await askDayLimit(context, title: 'كم رسالة يرسل ${m['name']} في اليوم؟', start: lim == 0 ? 10 : lim);
+        if (r != null) await run(() => f.setLimitOf('${m['uid']}', r < 0 ? null : r));
       },
     ),
     ListTile(
@@ -1514,6 +1619,14 @@ class ForumStaffScreen extends StatelessWidget {
                   const SizedBox(height: 8),
                   Wrap(spacing: 8, runSpacing: 4, children: [
                     for (final e in _gaps.entries) ChoiceChip(label: Text(e.value), selected: f.gap == e.key, onSelected: (_) => run(f.setState({'gap': e.key}))),
+                  ]),
+                  const SizedBox(height: 14),
+                  Text('الحدّ اليومي لكل عضو', style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w700, color: C.ink(context))),
+                  Text('ولعضو بعينه: اضغط مطوّلاً على رسالته ثم «حدّه اليومي».', style: TextStyle(fontSize: 13, color: C.muted(context))),
+                  const SizedBox(height: 8),
+                  Wrap(spacing: 8, runSpacing: 4, children: [
+                    for (final x in const [0, 3, 5, 10, 20, 50])
+                      ChoiceChip(label: Text(x == 0 ? 'بلا حدّ' : '${Ar.num(x)} رسالة'), selected: f.dayLimit == x, onSelected: (_) => run(f.setState({'dayLimit': x}))),
                   ]),
                 ]),
               ),

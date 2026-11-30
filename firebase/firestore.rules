@@ -45,7 +45,9 @@ service cloud.firestore {
     match /quotes/{id} {
       allow read: if true;
       allow create: if signedIn() && request.resource.data.uid == request.auth.uid && notBanned();
-      allow update: if signedIn() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likes']); // الإعجابات
+      // الإعجابات، ومعها قائمة من أعجبهم (آخر خمسمئة).
+      allow update: if signedIn() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likes', 'likers'])
+        && request.resource.data.get('likers', []).size() <= 500;
       allow delete: if can('مراجعة') || (signedIn() && resource.data.uid == request.auth.uid);
     }
     // عدد الإعجابات المشترك لكل قصيدة: يقرأه الجميع، ويُزاد فقط دفعةً كل ثلاث ساعات.
@@ -67,7 +69,11 @@ service cloud.firestore {
       allow create: if signedIn() && request.resource.data.uid == request.auth.uid;
       allow read: if can('رسائل') || (signedIn() && resource.data.uid == request.auth.uid);
       allow update, delete: if can('رسائل');
+      // مشرف المصحّحين: يقرأ اقتراحات التصحيح وحدها ويرد عليها.
+      allow read, update: if can('تصحيح') && resource.data.kind == 'fix';
     }
+    // ملاحظات المطوّر الخاصة عن القرّاء: لا يقرؤها غيره.
+    match /devnotes/{uid} { allow read, write: if isDev(); }
     match /orders/{id} {
       allow create: if signedIn() && request.resource.data.uid == request.auth.uid;
       allow read: if isDev() || (signedIn() && resource.data.uid == request.auth.uid);
@@ -166,9 +172,16 @@ service cloud.firestore {
     }
     // صور المطوّر والمشرفين في المنتدى («forum»: يراها الجميع) وفي رسائل المشرفين («mod»: لهم وحدهم).
     match /pics/{id} {
-      allow get: if resource == null || resource.data.where == 'forum' || isStaff();
+      allow get: if resource == null || resource.data.where == 'forum' || isStaff()
+        // صور المحادثة بين القارئ والمطوّر («dm»): يفتحها صاحب المحادثة والمطوّر ومشرف الرسائل.
+        || (resource.data.where == 'dm' && signedIn() && (resource.data.get('to', '') == request.auth.uid || can('رسائل')));
       allow create: if isStaff() && request.resource.data.uid == request.auth.uid
         && request.resource.data.where in ['forum', 'mod'] && request.resource.data.size() < 8;
+      allow create: if signedIn() && request.resource.data.uid == request.auth.uid
+        && request.resource.data.where == 'dm' && request.resource.data.size() < 9
+        && (request.resource.data.to == request.auth.uid || can('رسائل'));
+      // المطوّر يحذف صور المحادثات التي مضى عليها ثلاثون يوماً.
+      allow list: if isDev();
       allow delete: if isDev() || (signedIn() && resource.data.uid == request.auth.uid) || can('منتدى');
     }
     // رسائل المشرفين: غرفة واحدة للمطوّر والمشرفين، والمطوّر وحده يغلقها ويفتحها.

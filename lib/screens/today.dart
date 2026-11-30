@@ -15,6 +15,7 @@ import '../services/device.dart';
 import '../services/words.dart';
 import 'extras.dart' show AnswerOfDay;
 import 'golden.dart';
+import 'devplus.dart' show AnnouncementBar;
 import 'khatma.dart' show TodayCards;
 import 'proverbs_quiz.dart';
 
@@ -84,6 +85,7 @@ class TodayScreen extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 26),
+        const AnnouncementBar(),
         Center(child: FittedBox(fit: BoxFit.scaleDown, child: Text(Hijri.full(), style: TextStyle(fontSize: 15, color: C.muted(context))))),
         const SizedBox(height: 10),
         Row(mainAxisAlignment: MainAxisAlignment.center, children: [

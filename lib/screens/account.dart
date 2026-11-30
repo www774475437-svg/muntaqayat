@@ -81,6 +81,8 @@ class AccountScreen extends StatelessWidget {
           // Moderators the developer added: their own way into the pages they were given.
           if (!Cloud.i.isDev && (Cloud.i.can('حظر') || Cloud.i.can('بلاغات')))
             _tile(context, Icons.flag_outlined, 'البلاغات', 'ما بلّغ عنه القرّاء', () => push(context, const DevReportsScreen())),
+          if (!Cloud.i.isDev && (Cloud.i.can('رسائل') || Cloud.i.can('تصحيح')))
+            _tile(context, Icons.rule_rounded, Cloud.i.can('رسائل') ? 'رسائل القرّاء' : 'التصحيح', Cloud.i.can('رسائل') ? 'رسائلهم واقتراحاتهم وتصحيحاتهم' : 'ما اقترحه القرّاء من تصحيح', () => push(context, const DevMessagesScreen())),
           if (!Cloud.i.isDev && Cloud.i.can('حظر'))
             _tile(context, Icons.gpp_bad_outlined, 'المخالفون', 'المحظورون والموقوفون والمنذَرون', () => push(context, const ModerationScreen())),
         ]),

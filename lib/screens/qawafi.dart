@@ -10,6 +10,7 @@ import '../main.dart' show shellTab;
 import '../services/cloud.dart';
 import '../ui.dart';
 import 'cloud_ui.dart';
+import 'devplus.dart';
 import 'golden.dart';
 import 'lists.dart';
 import 'vault.dart';
@@ -152,6 +153,7 @@ const titlePresets = {
   'صديق التطبيق': Icons.handshake_outlined,
   'النابغة': Icons.military_tech_rounded,
   'المحرّر': Icons.edit_note_rounded,
+  'المصحّح': Icons.rule_rounded,
   'المراقب': Icons.visibility_outlined,
   'الكاشف': Icons.search_rounded,
   'المشكِّل': Icons.spellcheck_rounded,
@@ -963,7 +965,7 @@ class _WallPageState extends State<WallPage> with TickerProviderStateMixin {
               bottom: 205 + bottom,
               child: Column(children: [
                 _act(liked ? Icons.thumb_up_alt_rounded : Icons.thumb_up_alt_outlined, p != null ? Ar.num(likes) : '', _like,
-                    color: liked ? const Color(0xFFB3261E) : null, pulse: _pulse),
+                    color: liked ? const Color(0xFFB3261E) : null, pulse: _pulse, onLabel: p == null ? null : () => likersSheet(context, p)),
                 _act(Icons.image_outlined, 'صورة', _share),
                 _act(Icons.copy_rounded, 'نسخ', () => copyVerses(context, lines)),
                 if (it.source != null) _act(Icons.menu_book_outlined, 'القصيدة', _read),
@@ -1001,7 +1003,7 @@ class _WallPageState extends State<WallPage> with TickerProviderStateMixin {
         child: child,
       );
 
-  Widget _act(IconData icon, String label, VoidCallback onTap, {Color? color, Animation<double>? pulse}) => Padding(
+  Widget _act(IconData icon, String label, VoidCallback onTap, {Color? color, Animation<double>? pulse, VoidCallback? onLabel}) => Padding(
         padding: const EdgeInsets.only(bottom: 14),
         child: InkWell(
           customBorder: const CircleBorder(),
@@ -1021,7 +1023,15 @@ class _WallPageState extends State<WallPage> with TickerProviderStateMixin {
                     },
                     child: Icon(icon, size: 29, color: color ?? C.ink(context).withValues(alpha: 0.78)),
                   ),
-            if (label.isNotEmpty) Text(label, style: TextStyle(fontSize: 11.5, color: C.muted(context))),
+            if (label.isNotEmpty)
+              GestureDetector(
+                onTap: onLabel,
+                behavior: HitTestBehavior.opaque,
+                child: Padding(
+                  padding: EdgeInsets.symmetric(horizontal: onLabel == null ? 0 : 10, vertical: onLabel == null ? 0 : 3),
+                  child: Text(label, style: TextStyle(fontSize: onLabel == null ? 11.5 : 13, color: C.muted(context), decoration: onLabel == null ? null : TextDecoration.underline)),
+                ),
+              ),
           ]),
         ),
       );
@@ -1166,7 +1176,14 @@ class OwnPoemScreen extends StatelessWidget {
                 },
                 icon: Icon(liked ? Icons.thumb_up_alt_rounded : Icons.thumb_up_alt_outlined, color: liked ? const Color(0xFFB3261E) : null),
               ),
-              Text(Ar.num(_n(post['likes'])), style: TextStyle(color: C.muted(context))),
+              InkWell(
+                onTap: () => likersSheet(context, post),
+                borderRadius: BorderRadius.circular(8),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                  child: Text(Ar.num(_n(post['likes'])), style: TextStyle(color: C.muted(context), decoration: TextDecoration.underline)),
+                ),
+              ),
               const SizedBox(width: 12),
               IconButton(tooltip: 'نسخ القصيدة', onPressed: () => copyVerses(context, lines), icon: const Icon(Icons.copy_rounded)),
               IconButton(

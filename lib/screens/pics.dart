@@ -44,6 +44,34 @@ class Pics {
     }
   }
 
+  /// The mark a conversation message carries in place of a picture: «[[pic:number]]».
+  static String mark(String id) => '[[pic:$id]]';
+  static String? idIn(String text) => RegExp(r'^\[\[pic:([a-z0-9]+)\]\]').firstMatch(text.trim())?.group(1);
+
+  /// A picture in the conversation between a reader and the developer. [to] is the reader's
+  /// account: only he, the developer and the messages' supervisors can open it. It stays on the
+  /// server thirty days, and on the phones that opened it for good.
+  static Future<String?> pickAndUploadDm(BuildContext context, String to) async {
+    final x = await ImagePicker().pickImage(source: ImageSource.gallery, maxWidth: 1280, imageQuality: 88);
+    if (x == null) return null;
+    final bytes = await prepareJpeg(await x.readAsBytes(), maxBytes: maxBytes);
+    if (bytes == null || bytes.length > 700 * 1000) {
+      if (context.mounted) toast(context, 'تعذّر تجهيز الصورة. اختر صورة أخرى.');
+      return null;
+    }
+    final r = Random.secure();
+    final id = List.generate(16, (_) => 'abcdefghijklmnopqrstuvwxyz0123456789'[r.nextInt(36)]).join();
+    final now = DateTime.now().millisecondsSinceEpoch;
+    try {
+      await _col.doc(id).set({'uid': Cloud.i.uid, 'name': Cloud.i.name, 'where': 'dm', 'to': to, 'at': now, 'dmAt': now, 'data': base64Encode(bytes)});
+      _mem[id] = bytes;
+      return id;
+    } catch (_) {
+      if (context.mounted) toast(context, 'تعذّر رفع الصورة. تحقّق من الإنترنت.');
+      return null;
+    }
+  }
+
   /// The picture's bytes: from memory, then from what the phone kept, then from the server.
   static Future<Uint8List?> load(String id) async {
     if (_mem.containsKey(id)) return _mem[id];

@@ -11,6 +11,7 @@ import '../main.dart';
 import '../services/cloud.dart';
 import '../services/explain.dart';
 import '../services/likes.dart';
+import 'devplus.dart' show SuggestedScreen;
 import '../ui.dart';
 import 'cloud_ui.dart';
 import 'extras.dart';
@@ -464,7 +465,7 @@ class _PoemScreenState extends State<PoemScreen> {
                           else
                             row(Icons.thumb_up_alt_outlined, 'أعجبني', () => Store.i.toggleLike(p.id)),
                           line(),
-                          row(Icons.feedback_outlined, 'أبلغ عن مشكلة', () => suggest(context, 'مشكلة في المقطع رقم ${p.id} (${p.poet}):\n')),
+                          row(Icons.rule_rounded, 'اقترح تصحيحاً', () => suggest(context, 'تصحيح في المقطع رقم ${p.id} (${p.poet}):\n', poem: p.id)),
                         ]),
                       ),
                     ),
@@ -633,7 +634,7 @@ void _soon(BuildContext context, String text) {
 }
 
 /// Send a suggestion or a correction to the developer from inside the app: it reaches his messages.
-void suggest(BuildContext context, String start) {
+void suggest(BuildContext context, String start, {int? poem}) {
   final isVerse = start.startsWith('اقتراح');
   final text = TextEditingController();
   final poet = TextEditingController();
@@ -651,9 +652,9 @@ void suggest(BuildContext context, String start) {
         return Padding(
           padding: EdgeInsets.fromLTRB(20, 0, 20, MediaQuery.of(sheet).viewInsets.bottom + 24),
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Text(isVerse ? 'اقترح بيتاً أو قصيدة' : 'أبلغ عن مشكلة', style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w700)),
+            Text(isVerse ? 'اقترح بيتاً أو قصيدة' : 'اقترح تصحيحاً', style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w700)),
             const SizedBox(height: 6),
-            Text(isVerse ? 'اكتب الأبيات مشكولة ما أمكن، واسم شاعرها. تصل إلى المطوّر داخل التطبيق.' : 'اكتب ما رأيته من خطأ. تصل رسالتك إلى المطوّر داخل التطبيق.',
+            Text(isVerse ? 'اكتب الأبيات مشكولة ما أمكن، واسم شاعرها. تصل إلى المطوّر داخل التطبيق.' : 'اكتب البيت كما تراه صحيحاً، أو ما رأيته من خطأ في النص أو التشكيل أو اسم الشاعر. يصل إلى المطوّر داخل التطبيق.',
                 style: TextStyle(fontSize: 14.5, height: 1.6, color: C.muted(context))),
             const SizedBox(height: 12),
             if (isVerse) ...[
@@ -682,7 +683,7 @@ void suggest(BuildContext context, String start) {
               minLines: 3,
               maxLines: 8,
               maxLength: 1500,
-              decoration: InputDecoration(labelText: isVerse ? 'الأبيات' : 'المشكلة', alignLabelWithHint: true, border: const OutlineInputBorder()),
+              decoration: InputDecoration(labelText: isVerse ? 'الأبيات' : 'التصحيح', alignLabelWithHint: true, border: const OutlineInputBorder()),
             ),
             const SizedBox(height: 6),
             FilledButton(
@@ -690,12 +691,12 @@ void suggest(BuildContext context, String start) {
                   ? null
                   : () async {
                       if (text.text.trim().isEmpty) {
-                        toast(context, isVerse ? 'اكتب الأبيات أولاً.' : 'اكتب المشكلة أولاً.');
+                        toast(context, isVerse ? 'اكتب الأبيات أولاً.' : 'اكتب التصحيح أولاً.');
                         return;
                       }
                       setSheet(() => sending = true);
                       final body = isVerse ? 'اقتراح بيت أو قصيدة\nالشاعر: ${poet.text.trim().isEmpty ? 'لم يُذكر' : poet.text.trim()}\n\n${text.text.trim()}' : '$start${text.text.trim()}';
-                      final err = await Cloud.i.sendMessage(body, kind: isVerse ? 'suggest' : 'fix');
+                      final err = await Cloud.i.sendMessage(body, kind: isVerse ? 'suggest' : 'fix', extra: poem == null ? null : {'poem': poem});
                       if (!sheet.mounted) return;
                       if (err == null) {
                         Navigator.pop(sheet);
@@ -707,6 +708,14 @@ void suggest(BuildContext context, String start) {
                     },
               child: Text(sending ? 'يُرسل…' : 'إرسال'),
             ),
+            if (isVerse)
+              TextButton(
+                onPressed: () {
+                  Navigator.pop(sheet);
+                  push(context, const SuggestedScreen());
+                },
+                child: const Text('الأبيات المقترحة: ما قُبل من اقتراحات القرّاء'),
+              ),
           ]),
         );
       },

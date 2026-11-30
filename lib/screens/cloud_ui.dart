@@ -22,6 +22,8 @@ import 'mutun.dart';
 import 'poem.dart';
 import 'qawafi.dart' show titlePresets, earlyTitle, bronze, MemberScreen, DraftsScreen;
 import 'sharh.dart';
+import 'pics.dart';
+import 'devplus.dart';
 import 'forum.dart' show ForumScreen;
 
 // Screens that talk to the server: accounts, quotes, tests by number,
@@ -1364,7 +1366,14 @@ class _QuotesListState extends State<QuotesList> {
               },
               icon: Icon(liked ? Icons.thumb_up_alt_rounded : Icons.thumb_up_alt_outlined, color: liked ? const Color(0xFFB3261E) : null),
             ),
-            Text(Ar.num(_n(q['likes'])), style: TextStyle(color: C.muted(context))),
+            InkWell(
+              onTap: () => likersSheet(context, q),
+              borderRadius: BorderRadius.circular(8),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                child: Text(Ar.num(_n(q['likes'])), style: TextStyle(color: C.muted(context), decoration: TextDecoration.underline)),
+              ),
+            ),
             IconButton(
               tooltip: 'نسخ',
               onPressed: () {
@@ -1634,7 +1643,10 @@ class _Bubbles extends StatelessWidget {
                 ),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
                   if (fromDev && !dev) Text('المطوّر', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: C.accent(context))),
-                  SelectableText(text, style: TextStyle(fontSize: 16.5, height: 1.6, color: fromDev == dev ? Colors.white : C.ink(context))),
+                  if (Pics.idIn(text) != null)
+                    SizedBox(width: 240, child: PicView(Pics.idIn(text)!))
+                  else
+                    SelectableText(text, style: TextStyle(fontSize: 16.5, height: 1.6, color: fromDev == dev ? Colors.white : C.ink(context))),
                   Text(ago(at), style: TextStyle(fontSize: 11, color: fromDev == dev ? Colors.white70 : C.muted(context))),
                 ]),
               ),
@@ -1653,7 +1665,10 @@ class _ChatInput extends StatelessWidget {
   final Widget? extra;
   /// Shows the small arrow of the saved replies above the writing line.
   final bool quick;
-  const _ChatInput({required this.ctl, required this.busy, required this.hint, required this.onSend, this.extra, this.quick = false});
+
+  /// Sends a picture, when pictures are offered here.
+  final VoidCallback? onPic;
+  const _ChatInput({required this.ctl, required this.busy, required this.hint, required this.onSend, this.extra, this.quick = false, this.onPic});
   @override
   Widget build(BuildContext context) => SafeArea(
         top: false,
@@ -1667,6 +1682,8 @@ class _ChatInput extends StatelessWidget {
       );
 
   Widget _row(BuildContext context) => Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+            if (onPic != null)
+              IconButton(tooltip: 'أرسل صورة', onPressed: busy ? null : onPic, icon: Icon(Icons.add_photo_alternate_outlined, color: C.accent(context))),
             Expanded(
               child: TextField(
                 controller: ctl,
@@ -1829,6 +1846,29 @@ class _MessageDevScreenState extends State<MessageDevScreen> {
     if (err != null) toast(context, err);
   }
 
+  /// One picture a day unless the developer raised it. It is sent as a message of its own.
+  Future<void> _sendPic() async {
+    final k = Cloud.i;
+    if (k.picLimit <= 0) {
+      toast(context, 'إرسال الصور موقوف لك.');
+      return;
+    }
+    setState(() => busy = true);
+    final id = await Pics.pickAndUploadDm(context, k.uid);
+    String? err;
+    if (id != null) {
+      err = await k.sendMessage(Pics.mark(id), kind: 'pic');
+      if (err == null) {
+        await _load();
+      } else {
+        await Pics.delete(id);
+      }
+    }
+    if (!mounted) return;
+    setState(() => busy = false);
+    if (err != null) toast(context, err);
+  }
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
         listenable: Cloud.i,
@@ -1862,7 +1902,7 @@ class _MessageDevScreenState extends State<MessageDevScreen> {
                             ? const EmptyNote(Icons.forum_outlined, 'لا رسائل بعد. اكتب رسالتك في الأسفل.')
                             : _Bubbles(_thread(msgs!, k.grants['inbox'] as List? ?? [])),
               ),
-              _ChatInput(ctl: c, busy: busy, hint: 'اكتب رسالتك', onSend: _send),
+              _ChatInput(ctl: c, busy: busy, hint: 'اكتب رسالتك', onSend: _send, onPic: k.signedIn && !k.isDev ? _sendPic : null),
             ]),
           );
         },
@@ -1971,8 +2011,14 @@ class _DevMessagesScreenState extends State<DevMessagesScreen> {
     _load();
   }
 
+  /// The correctors' supervisor sees the corrections only.
+  bool get _full => Cloud.i.isDev || Cloud.i.can('رسائل');
+  late String _tab = _full ? 'الكل' : 'التصحيح';
+  static const _kinds = {'الاقتراحات': 'suggest', 'التصحيح': 'fix', 'الاختبارات': 'test', 'الصور': 'pic'};
+
   Future<void> _load() async {
-    final m = await Cloud.i.allMessages();
+    final m = _full ? await Cloud.i.allMessages() : await Cloud.i.fixMessages();
+    if (_full) Cloud.i.cleanDmPics();
     if (mounted) setState(() => all = m);
   }
 
@@ -1986,9 +2032,17 @@ class _DevMessagesScreenState extends State<DevMessagesScreen> {
     final chats = by.values.toList()..sort((a, b) => _n(b.first['at']).compareTo(_n(a.first['at'])));
     bool waiting(List<Doc> c) => _thread(c).last.$1 == false;
     final nWait = chats.where(waiting).length;
+    bool inTab(List<Doc> c, String tab) => tab == 'الكل' || (tab == 'ينتظر ردّي' ? waiting(c) : c.any((m) => m['kind'] == _kinds[tab]));
+    final shown = [for (final c in chats) if (inTab(c, _tab)) c];
+    final tabs = _full ? ['الكل', 'ينتظر ردّي', ..._kinds.keys] : ['التصحيح', 'ينتظر ردّي'];
+    String last(List<Doc> c) {
+      final t = _thread(c).last.$2;
+      return Pics.idIn(t) != null ? 'صورة' : t;
+    }
+
     return Scaffold(
-      appBar: AppBar(title: const Text('الرسائل'), actions: [IconButton(onPressed: _load, icon: const Icon(Icons.refresh_rounded))]),
-      body: !Cloud.i.isDev
+      appBar: AppBar(title: Text(_full ? 'الرسائل' : 'التصحيح'), actions: [IconButton(onPressed: _load, icon: const Icon(Icons.refresh_rounded))]),
+      body: !(_full || Cloud.i.can('تصحيح'))
           ? const EmptyNote(Icons.lock_outline_rounded, 'ادخل بحساب المطوّر من «صفحتك الشخصية» لتظهر الرسائل.')
           : all == null
               ? const Center(child: CircularProgressIndicator())
@@ -1997,7 +2051,26 @@ class _DevMessagesScreenState extends State<DevMessagesScreen> {
                   : ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 40), children: [
                       Text('${Ar.num(chats.length)} محادثة · ${Ar.num(nWait)} تنتظر ردّك', style: TextStyle(color: C.muted(context))),
                       const SizedBox(height: 8),
-                      for (final c in chats)
+                      SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(children: [
+                          for (final t in tabs)
+                            Padding(
+                              padding: const EdgeInsetsDirectional.only(end: 8),
+                              child: ChoiceChip(
+                                label: Text(() {
+                                  final n = chats.where((c) => inTab(c, t)).length;
+                                  return t == 'الكل' || n == 0 ? t : '$t ${Ar.num(n)}';
+                                }()),
+                                selected: _tab == t,
+                                onSelected: (_) => setState(() => _tab = t),
+                              ),
+                            ),
+                        ]),
+                      ),
+                      const SizedBox(height: 10),
+                      if (shown.isEmpty) Padding(padding: const EdgeInsets.only(top: 50), child: Text('لا شيء هنا.', textAlign: TextAlign.center, style: TextStyle(color: C.muted(context)))),
+                      for (final c in shown)
                         Padding(
                           padding: const EdgeInsets.only(bottom: 8),
                           child: SoftCard(
@@ -2020,7 +2093,7 @@ class _DevMessagesScreenState extends State<DevMessagesScreen> {
                                     Expanded(child: Text('${c.first['name']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w700, color: C.ink(context)))),
                                     Text(ago(c.first['at']), style: TextStyle(fontSize: 12, color: C.muted(context))),
                                   ]),
-                                  Text(_thread(c).last.$2, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: C.muted(context))),
+                                  Text(last(c), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: C.muted(context))),
                                   Text('رقمه: ${c.first['publicId']} · ${Ar.num(c.length)} رسالة', style: TextStyle(fontSize: 12, color: C.muted(context))),
                                 ]),
                               ),
@@ -2076,12 +2149,14 @@ class _DevChatScreenState extends State<DevChatScreen> {
 
   int? get _limit => ((user?['grants'] as Map?)?['msgLimit'] as num?)?.toInt();
   int get _shownLimit => _limit ?? (user?['plus'] == true ? 20 : 1);
+  int get _picLimit => ((user?['grants'] as Map?)?['picLimit'] as num?)?.toInt() ?? 1;
 
   /// Beside the send button: how many messages this reader may send each day.
   Widget _limitButton(BuildContext context) => InkWell(
         borderRadius: BorderRadius.circular(18),
         onTap: () async {
           var n = _shownLimit;
+          var pics = _picLimit;
           final r = await showDialog<int?>(
             context: context,
             builder: (d) => StatefulBuilder(
@@ -2095,6 +2170,14 @@ class _DevChatScreenState extends State<DevChatScreen> {
                     Padding(padding: const EdgeInsets.symmetric(horizontal: 18), child: Text(Ar.num(n), style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w800))),
                     IconButton.outlined(onPressed: n < 200 ? () => set(() => n++) : null, icon: const Icon(Icons.add_rounded)),
                   ]),
+                  const Divider(height: 28),
+                  const Text('وكم صورة في اليوم؟'),
+                  const SizedBox(height: 12),
+                  Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                    IconButton.outlined(onPressed: pics > 0 ? () => set(() => pics--) : null, icon: const Icon(Icons.remove_rounded)),
+                    Padding(padding: const EdgeInsets.symmetric(horizontal: 18), child: Text(Ar.num(pics), style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w800))),
+                    IconButton.outlined(onPressed: pics < 50 ? () => set(() => pics++) : null, icon: const Icon(Icons.add_rounded)),
+                  ]),
                 ]),
                 actions: [
                   TextButton(onPressed: () => Navigator.pop(d, -1), child: const Text('الافتراضي')),
@@ -2104,7 +2187,8 @@ class _DevChatScreenState extends State<DevChatScreen> {
             ),
           );
           if (r == null || user == null) return;
-          final ok = await Cloud.i.setMsgLimit('${user!['uid']}', r < 0 ? null : r);
+          var ok = await Cloud.i.setMsgLimit('${user!['uid']}', r < 0 ? null : r);
+          if (ok && (r < 0 || pics != _picLimit)) ok = await Cloud.i.setPicLimit('${user!['uid']}', r < 0 ? null : pics);
           if (!mounted) return;
           if (!ok) {
             toast(context, 'تعذّر الحفظ');
@@ -2114,12 +2198,14 @@ class _DevChatScreenState extends State<DevChatScreen> {
             final g = Map<String, dynamic>.from(user!['grants'] as Map? ?? {});
             if (r < 0) {
               g.remove('msgLimit');
+              g.remove('picLimit');
             } else {
               g['msgLimit'] = r;
+              g['picLimit'] = pics;
             }
             user!['grants'] = g;
           });
-          toast(context, r < 0 ? 'رجع الحدّ إلى الافتراضي' : 'يستطيع الآن ${Ar.num(r)} رسالة كل يوم');
+          toast(context, r < 0 ? 'رجع الحدّ إلى الافتراضي' : 'يستطيع الآن ${Ar.num(r)} رسالة و${Ar.num(pics)} صورة كل يوم');
         },
         child: Tooltip(
           message: 'عدد رسائله كل يوم',
@@ -2135,8 +2221,18 @@ class _DevChatScreenState extends State<DevChatScreen> {
         ),
       );
 
-  Future<void> _send() async {
-    final text = c.text.trim();
+  Future<void> _sendPic() async {
+    final to = '${user?['uid'] ?? (msgs.isEmpty ? '' : msgs.first['uid'])}';
+    if (to.isEmpty) return;
+    setState(() => busy = true);
+    final id = await Pics.pickAndUploadDm(context, to);
+    if (!mounted) return;
+    setState(() => busy = false);
+    if (id != null) await _send(Pics.mark(id));
+  }
+
+  Future<void> _send([String? ready]) async {
+    final text = ready ?? c.text.trim();
     if (text.isEmpty) return;
     setState(() => busy = true);
     final now = DateTime.now().millisecondsSinceEpoch;
@@ -2158,9 +2254,102 @@ class _DevChatScreenState extends State<DevChatScreen> {
     if (!mounted) return;
     setState(() {
       busy = false;
-      if (ok) c.clear();
+      if (ok && ready == null) c.clear();
     });
     if (!ok) toast(context, 'تعذّر الإرسال');
+  }
+
+  /// The reader's latest suggestion of a verse, when he has one: (poet, verses, message).
+  final _existsMemo = <String, bool>{};
+  (String, String, Doc)? get _suggestion {
+    for (final m in msgs.take(1)) {
+      if (m['kind'] != 'suggest' || (m['replies'] as List? ?? const []).isNotEmpty) continue;
+      final t = '${m['text']}';
+      final at = t.indexOf('\n\n');
+      final poet = RegExp(r'الشاعر: (.*)').firstMatch(t)?.group(1)?.trim() ?? '';
+      return (poet == 'لم يُذكر' ? '' : poet, at < 0 ? t : t.substring(at + 2).trim(), m);
+    }
+    return null;
+  }
+
+  /// The reader's latest correction of a poem, when he has one.
+  Doc? get _fix {
+    for (final m in msgs.take(1)) {
+      if (m['kind'] == 'fix' && (m['replies'] as List? ?? const []).isEmpty) return m;
+    }
+    return null;
+  }
+
+  Widget _fixBar(BuildContext context) {
+    final m = _fix!;
+    final poem = Library.byId[_n(m['poem'])];
+    final uidOf = '${m['uid']}';
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.fromLTRB(12, 0, 12, 4),
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+      decoration: BoxDecoration(color: C.card(context), borderRadius: BorderRadius.circular(16), border: Border.all(color: C.line(context))),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('اقتراح تصحيح', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: C.accent(context))),
+        Wrap(spacing: 4, children: [
+          if (poem != null) TextButton(onPressed: () => push(context, PoemScreen(poem: poem)), child: const Text('افتح القصيدة: عدّل ووثّق')),
+          TextButton(onPressed: busy ? null : () => _send('صُحّح. جزاك الله خيراً على تنبيهك.'), child: const Text('صُحّح، اشكره')),
+          if (Cloud.i.isDev)
+            TextButton(
+              onPressed: busy
+                  ? null
+                  : () async {
+                      final u = user ?? await Cloud.i.userByUid(uidOf);
+                      if (u == null || !mounted) return;
+                      final titles = [...((u['grants'] as Map?)?['titles'] as List? ?? const []).map((e) => '$e')];
+                      if (titles.contains('المصحّح')) {
+                        toast(context, 'يحمل شارة «المصحّح» من قبل');
+                        return;
+                      }
+                      final ok = await Cloud.i.setTitles(uidOf, [...titles, 'المصحّح']);
+                      if (!mounted) return;
+                      toast(context, ok ? 'مُنح شارة «المصحّح»' : 'تعذّر المنح');
+                      if (ok) await _send('مُنحتَ شارة «المصحّح» شكراً لتصحيحاتك.');
+                    },
+              child: const Text('امنحه شارة «المصحّح»'),
+            ),
+        ]),
+      ]),
+    );
+  }
+
+  Widget _suggestBar(BuildContext context) {
+    final sg = _suggestion!;
+    final first = Ar.plain(sg.$2.split('\n').first.trim());
+    final exists = _existsMemo.putIfAbsent(first, () => first.length >= 8 && Library.poems.any((p) => p.lines.any((l) => Ar.plain(l.join(' ')).contains(first))));
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.fromLTRB(12, 0, 12, 4),
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+      decoration: BoxDecoration(color: C.card(context), borderRadius: BorderRadius.circular(16), border: Border.all(color: C.line(context))),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(exists ? 'اقتراح بيت · يبدو أنه موجود في التطبيق' : 'اقتراح بيت', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: exists ? const Color(0xFFB3261E) : C.accent(context))),
+        Wrap(spacing: 4, children: [
+          TextButton(
+            onPressed: busy
+                ? null
+                : () async {
+                    final r = await acceptSuggestionDialog(context, poet: sg.$1, text: sg.$2);
+                    if (r == null || !mounted) return;
+                    final ok = await Cloud.i.addSuggested(poet: r.$1, text: r.$2, by: '${sg.$3['uid']}', byName: '${sg.$3['name']}');
+                    if (!mounted) return;
+                    if (!ok) {
+                      toast(context, 'تعذّر الحفظ');
+                      return;
+                    }
+                    await _send('قُبل اقتراحك وأُضيف إلى «الأبيات المقترحة». جزاك الله خيراً.');
+                  },
+            child: const Text('اقبل وانقله'),
+          ),
+          TextButton(onPressed: busy ? null : () => _send('نرجو أن تشكّل الأبيات، ثم تعيد إرسالها. جزاك الله خيراً.'), child: const Text('أعده للتشكيل')),
+        ]),
+      ]),
+    );
   }
 
   @override
@@ -2171,6 +2360,12 @@ class _DevChatScreenState extends State<DevChatScreen> {
             Text('رقمه: $publicId', style: TextStyle(fontSize: 12.5, color: C.muted(context))),
           ]),
           actions: [
+            if (Cloud.i.isDev && (user != null || msgs.isNotEmpty))
+              IconButton(
+                tooltip: 'ملاحظتي الخاصة عنه',
+                onPressed: () => devNoteDialog(context, '${user?['uid'] ?? msgs.first['uid']}', name),
+                icon: const Icon(Icons.sticky_note_2_outlined),
+              ),
             if (user != null && Cloud.i.canManage)
               IconButton(
                 tooltip: 'إدارته: الحظر والصلاحيات والشارات',
@@ -2216,7 +2411,9 @@ class _DevChatScreenState extends State<DevChatScreen> {
                 ? const EmptyNote(Icons.forum_outlined, 'اكتب له أول رسالة. تصله في «راسل المطوّر».')
                 : _Bubbles(_thread(msgs, inbox), dev: true),
           ),
-          _ChatInput(ctl: c, busy: busy, hint: 'اكتب رسالتك له', onSend: _send, quick: true, extra: user == null ? null : _limitButton(context)),
+          if (Cloud.i.isDev && _suggestion != null) _suggestBar(context),
+          if (_fix != null) _fixBar(context),
+          _ChatInput(ctl: c, busy: busy, hint: 'اكتب رسالتك له', onSend: _send, quick: true, onPic: _sendPic, extra: user == null ? null : _limitButton(context)),
         ]),
       );
 }
@@ -2288,7 +2485,7 @@ class _ModerationScreenState extends State<ModerationScreen> {
 /// The developer adds supervisors by email and chooses what each may do.
 class ModsScreen extends StatelessWidget {
   const ModsScreen({super.key});
-  static const perms = ['حظر', 'إيقاف', 'بلاغات', 'رسائل', 'مراجعة', 'صور', 'منع من الخلفيات', 'حذف خلفية', 'توقيت', 'توقيت موثّق', 'إلقاء', 'توثيق', 'تحرير', 'إخفاء'];
+  static const perms = ['حظر', 'إيقاف', 'بلاغات', 'رسائل', 'تصحيح', 'مراجعة', 'صور', 'منع من الخلفيات', 'حذف خلفية', 'توقيت', 'توقيت موثّق', 'إلقاء', 'توثيق', 'تحرير', 'إخفاء'];
 
   /// Every power a supervisor can be given.
   static List<String> get allPerms => [...perms, 'شواهد', for (final s in Library.shawahidScholars) 'شواهد: $s', 'كتب الشعر', 'منتدى'];
@@ -2304,6 +2501,7 @@ class ModsScreen extends StatelessWidget {
     'إيقاف': 'ينذر ويوقف مؤقتاً',
     'بلاغات': 'يقرأ البلاغات',
     'رسائل': 'يقرأ الرسائل ويرد',
+    'تصحيح': 'مشرف المصحّحين: يقرأ ما اقترحه القرّاء من تصحيح ويرد عليهم',
     'مراجعة': 'يحذف الاقتباسات المخالفة',
     'صور': 'مشرف الصور: يقبل خلفيات القرّاء أو يرفضها',
     'منع من الخلفيات': 'يمنع قارئاً من إضافة الخلفيات، ويرفع المنع',
@@ -2994,10 +3192,30 @@ class _StatsScreenState extends State<StatsScreen> {
 
   static const _fields = ['joined', 'lastDay', 'points'];
 
+  /// Readers the developer already welcomed (remembered on this phone).
+  Set<String> _welcomed = {};
+
   @override
   void initState() {
     super.initState();
     _load();
+    SharedPreferences.getInstance().then((p) {
+      if (mounted) setState(() => _welcomed = (p.getStringList('welcomed') ?? []).toSet());
+    });
+  }
+
+  /// «رحّب بالعضو الجديد»: a welcome that lands in his messages from the developer.
+  Future<void> _welcome(Doc u) async {
+    final id = '${u['uid'] ?? u['id']}';
+    final ok = await Cloud.i.inboxSend(id, 'أهلاً بك يا ${u['name'] ?? ''} في «منتقيات الشعر». يسعدنا انضمامك، وإن احتجت شيئاً فاكتب لنا هنا.');
+    if (!mounted) return;
+    if (!ok) {
+      toast(context, 'تعذّر الإرسال');
+      return;
+    }
+    setState(() => _welcomed = {..._welcomed, id});
+    (await SharedPreferences.getInstance()).setStringList('welcomed', _welcomed.toList());
+    if (mounted) toast(context, 'وصله ترحيبك في «راسل المطوّر»');
   }
 
   Future<void> _load() async {
@@ -3127,7 +3345,17 @@ class _StatsScreenState extends State<StatsScreen> {
           else if (list.isEmpty)
             const EmptyNote(Icons.people_outline_rounded, 'لا أحد في هذه القائمة بعد.')
           else ...[
-            for (var i = 0; i < list.length; i++)
+            for (var i = 0; i < list.length; i++) ...[
+              if (tab == 0 && !_welcomed.contains('${list[i]['uid'] ?? list[i]['id']}') && Store.today - _n(list[i]['joinedDay']) <= 7)
+                Align(
+                  alignment: AlignmentDirectional.centerEnd,
+                  child: TextButton.icon(
+                    style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+                    onPressed: () => _welcome(list[i]),
+                    icon: const Icon(Icons.waving_hand_outlined, size: 18),
+                    label: Text('رحّب بـ${list[i]['name'] ?? 'العضو الجديد'}'),
+                  ),
+                ),
               _row(
                 context,
                 tab == 2 && i < 10 && _n(list[i]['points']) > 0 ? Icons.military_tech_rounded : (list[i]['plus'] == true ? Icons.workspace_premium_outlined : Icons.person_outline_rounded),
@@ -3139,6 +3367,7 @@ class _StatsScreenState extends State<StatsScreen> {
                   await Navigator.of(context).push(MaterialPageRoute(builder: (_) => UserScreen(user: list[i])));
                 },
               ),
+            ],
             if (list.length >= limit)
               Center(
                 child: TextButton.icon(
