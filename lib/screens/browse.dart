@@ -6,6 +6,7 @@ import '../data.dart';
 import '../main.dart';
 import '../ui.dart';
 import 'arud.dart';
+import 'shiirmap.dart';
 import 'extras.dart';
 import 'lists.dart';
 import 'recitals.dart';
@@ -96,6 +97,7 @@ class BrowseScreen extends StatelessWidget {
         ),
         const ErasWheel(),
         const ArudBanner(),
+        const MapBanner(),
         const SectionTitle('مختارات'),
         if (Store.i.developer)
           Padding(
