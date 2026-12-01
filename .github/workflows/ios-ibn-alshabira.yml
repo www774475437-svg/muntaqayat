@@ -31,13 +31,8 @@ jobs:
 
       - name: Put them in the app
         run: |
-          for f in site/assets/assets/data/*.json; do
-            n=$(basename "$f")
-            case "$n" in
-              channel.json|books.json|videos.json|scholars.json|latest.json) cp "$f" "app/assets/data/$n" ;;
-              *) [ -f "app/assets/data/$n" ] || cp "$f" "app/assets/data/$n" ;;
-            esac
-          done
+          cp site/assets/assets/data/*.json app/assets/data/
+          test $(wc -c < app/assets/data/fatwas.json) -gt 100000
           ls -la app/assets/data
 
       - uses: subosito/flutter-action@v2
