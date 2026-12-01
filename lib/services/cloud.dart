@@ -526,6 +526,7 @@ class Cloud extends ChangeNotifier {
         if (a['mutedReporters'] is List) _p.setStringList('mutedReporters', List<String>.from(a['mutedReporters'] as List));
         if (a['acceptedSharh'] is List) _p.setStringList('acceptedSharh', List<String>.from(a['acceptedSharh'] as List));
         if (a['ann'] is String) _p.setString('ann', a['ann'] as String);
+        if (a['force'] is String) _p.setString('force', a['force'] as String);
       }
       if (marks.exists) Store.i.setModHidden(List<String>.from(m['modHidden'] as List? ?? []));
       Store.i.applyCloud(
@@ -576,6 +577,7 @@ class Cloud extends ChangeNotifier {
         'mutedReporters': mutedReporters,
         'acceptedSharh': acceptedSharh,
         'ann': _p.getString('ann') ?? '{}',
+        'force': _p.getString('force') ?? '{}',
         'at': _now,
       });
       // The supervisors as a map, for the server rules to read.
@@ -1649,6 +1651,23 @@ class Cloud extends ChangeNotifier {
   void setAnn(String text, {required bool on, int days = 0}) {
     if (!isDev) return;
     _p.setString('ann', jsonEncode({'text': text.trim(), 'on': on, 'until': days <= 0 ? 0 : _now + days * 86400000, 'id': '$_now'}));
+    _schedulePush();
+    notifyListeners();
+  }
+
+  /// The forced update: {on, min}. Off until the developer switches it on; builds below
+  /// [min] are then asked to update. It travels with the app's settings.
+  Map<String, dynamic> get force {
+    try {
+      return Map<String, dynamic>.from(jsonDecode(_p.getString('force') ?? '{}') as Map);
+    } catch (_) {
+      return {};
+    }
+  }
+
+  void setForce(bool on, int min) {
+    if (!isDev) return;
+    _p.setString('force', jsonEncode({'on': on, 'min': min, 'at': _now}));
     _schedulePush();
     notifyListeners();
   }

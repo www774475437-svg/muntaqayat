@@ -47,7 +47,7 @@ def page(path, title, desc, body, app_link='/'):
 <link rel="canonical" href="{SITE}/{path}">
 <meta property="og:title" content="{E(title)}"><meta property="og:description" content="{E(desc[:300])}">
 <meta property="og:image" content="{SITE}/icons/Icon-512.png"><meta property="og:type" content="article">
-<link rel="icon" href="/favicon.png"><link rel="stylesheet" href="/s/s.css"></head>
+<link rel="icon" href="/favicon.png"><link rel="stylesheet" href="/s/s.css"><meta name="apple-itunes-app" content="app-id=6840247268"><script src="/install.js" defer></script></head>
 <body><header><a class="brand" href="/">{APP}</a> · <a href="/s/poets.html">الشعراء</a> · <a href="/s/chapters.html">الأبواب</a></header>
 <main>{body}
 <p><a class="open" href="{app_link}">افتح في التطبيق: اقتباس، حفظ، استماع، ومنتدى</a></p></main>

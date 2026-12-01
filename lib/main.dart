@@ -9,6 +9,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'data.dart';
 import 'services/likes.dart';
 import 'services/review.dart';
+import 'screens/about.dart' show AppGate;
 import 'screens/account.dart';
 import 'screens/browse.dart';
 import 'screens/cloud_ui.dart' show BlockedScreen;
@@ -145,6 +146,9 @@ class _ShellState extends State<Shell> with TickerProviderStateMixin {
     tab = shellTab.value;
     shellTab.addListener(_fromSide);
     wideMode.addListener(_rebuild);
+    Future.delayed(const Duration(seconds: 8), () {
+      if (mounted) AppGate.run(context);
+    });
   }
 
   void _rebuild() => setState(() {});

@@ -41,6 +41,8 @@ if 'id="loading"' not in h:
   </script>''', 1)
 if 'href="/s/poets.html"' not in h:
     h = h.replace("</body>", '  <noscript><a href="/s/poets.html">الشعراء</a> · <a href="/s/chapters.html">أبواب الشعر</a></noscript>\n</body>', 1)
+if 'apple-itunes-app' not in h:
+    h = h.replace("</head>", '  <meta name="apple-itunes-app" content="app-id=6840247268">\n  <script src="/install.js" defer></script>\n</head>', 1)
 index.write_text(h, encoding="utf-8")
 
 mf = Path("web/manifest.json")

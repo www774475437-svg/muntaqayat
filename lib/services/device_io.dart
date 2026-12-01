@@ -142,6 +142,16 @@ class Device {
     if (n != null && n > build) update.value = n;
   }
 
+  /// The version name Apple's store shows now for the app with this number («1.7.1»).
+  static Future<String?> storeVersion(String id) async {
+    final j = await _get('https://itunes.apple.com/lookup?id=$id');
+    if (j is! Map) return null;
+    final r = j['results'];
+    if (r is! List || r.isEmpty || r.first is! Map) return null;
+    final v = (r.first as Map)['version'];
+    return v is String ? v : null;
+  }
+
   /// (all APK downloads, downloads of the newest build, newest build number).
   static Future<(int, int, int)?> downloads() async {
     final j = await _get('$_api?per_page=100');

@@ -7,6 +7,7 @@ import 'package:share_plus/share_plus.dart';
 export 'cloud_ui.dart';
 
 import '../data.dart';
+import 'about.dart' show ForceUpdateScreen;
 import '../services/cloud.dart';
 import '../services/review.dart';
 import '../ui.dart';
@@ -535,6 +536,7 @@ class DeveloperHub extends StatelessWidget {
             _row(context, Icons.auto_stories_outlined, 'طلبات تصميم الكتب', 'من دفع ٢٠ دولاراً للتصميم', () => push(context, const DevOrdersScreen())),
             _row(context, Icons.mark_email_unread_outlined, 'الرسائل', 'رسائل المستخدمين وطلبات الاختبارات', () => push(context, const DevMessagesScreen())),
             _row(context, Icons.campaign_outlined, 'إعلان للجميع', Cloud.i.ann['on'] == true ? 'ظاهر الآن: ${Cloud.i.ann['text']}' : 'سطر أحمر فوق «بيت الذهب»، تفتحه وتغلقه', () => push(context, const AnnounceScreen())),
+            _row(context, Icons.system_update_rounded, 'التحديث الإجباري', Cloud.i.force['on'] == true ? 'يعمل الآن — اضغط لإيقافه' : 'مطفأ، ولا يعمل حتى تفعّله أنت', () => push(context, const ForceUpdateScreen())),
             _row(context, Icons.lightbulb_outline_rounded, 'الأبيات المقترحة', 'ما قبلتَه من اقتراحات القرّاء', () => push(context, const SuggestedScreen())),
             _row(context, Icons.flag_outlined, 'البلاغات', 'الأسماء والمنشورات المبلّغ عنها، والحظر', () => push(context, const DevReportsScreen())),
             _row(context, Icons.gpp_bad_outlined, 'المخالفون', 'المحظورون والموقوفون مؤقتاً والمنذَرون', () => push(context, const ModerationScreen())),

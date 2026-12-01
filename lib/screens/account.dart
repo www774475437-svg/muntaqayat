@@ -5,6 +5,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../data.dart';
 import '../main.dart';
 import '../ui.dart';
+import 'about.dart';
 import 'lists.dart';
 import 'plus.dart';
 import 'poem.dart';
@@ -403,6 +404,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 subtitle: const Text('أبو عبد الرحمن أحمد الأثري'),
                 onTap: () => launchUrl(Uri.parse('https://t.me/alhsaar4'), mode: LaunchMode.externalApplication),
               ),
+              if (rateUrl != null)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.thumb_up_alt_outlined),
+                  title: const Text('قيّمنا'),
+                  subtitle: const Text('تقييمك يرفع التطبيق في المتجر'),
+                  onTap: () => launchUrl(Uri.parse(rateUrl!), mode: LaunchMode.externalApplication),
+                ),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.info_outline_rounded),
+                title: const Text('من نحن'),
+                subtitle: const Text('عن التطبيق وغايته'),
+                onTap: () => push(context, const AboutScreen()),
+              ),
               if (s.plusVisible) ListTile(
                 contentPadding: EdgeInsets.zero,
                 leading: const Icon(Icons.lightbulb_rounded),
@@ -416,6 +432,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 title: Text('عن الكتاب: «${Library.book}»'),
                 subtitle: Text('جمع وترتيب ${Library.author} — ${Ar.num(Library.poems.length)} مقطعاً في ${Ar.num(Library.chapters.length)} باباً'),
               ),
+              const Divider(height: 34),
+              const OtherApps(),
               GestureDetector(
                 onTap: () {
                   if (s.developer) return;
@@ -426,7 +444,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 },
                 child: Padding(
                   padding: const EdgeInsets.symmetric(vertical: 18),
-                  child: Center(child: Text('منتقيات الشعر — الإصدار ١٫٧', style: TextStyle(color: C.muted(context)))),
+                  child: Center(child: Text('منتقيات الشعر — الإصدار ١٫٧٫١', style: TextStyle(color: C.muted(context)))),
                 ),
               ),
             ]),
