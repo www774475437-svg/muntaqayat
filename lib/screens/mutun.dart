@@ -3,6 +3,7 @@ import 'package:share_plus/share_plus.dart';
 
 import '../data.dart';
 import '../services/cloud.dart';
+import 'matn_edit.dart';
 import '../ui.dart';
 import 'lists.dart';
 import 'matn_tools.dart';
@@ -97,7 +98,18 @@ class MatnScreen extends StatelessWidget {
           final total = matn.lines.length;
           final due = Store.i.dueOf(matn.id).length;
           final dev = Store.i.developer;
+          // a long edit of this poem, if the phone has not read it yet (once)
+          Cloud.i.ensureMatn(matn);
           final head = <Widget>[
+            if (Cloud.i.canMatn)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: OutlinedButton.icon(
+                  onPressed: () => push(context, MatnEditScreen(matn: matn)),
+                  icon: const Icon(Icons.edit_rounded, size: 18),
+                  label: Text(Store.i.edits.containsKey('m:${matn.id}') ? 'تحرير المنظومة (معدَّلة)' : 'تحرير المنظومة: الأبيات والتشكيل والإضافة والترتيب'),
+                ),
+              ),
             Text('${matn.author}${matn.death.isEmpty ? '' : ' · ت ${matn.death}'}',
                 style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700, color: C.accent(context))),
             if (!matn.complete || !matn.vocalized || dev)

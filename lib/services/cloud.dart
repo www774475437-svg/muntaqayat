@@ -507,7 +507,9 @@ class Cloud extends ChangeNotifier {
               if (v is! Map) continue;
               edits['${x.key}'] = {
                 if (v['poet'] is String) 'poet': v['poet'],
-                if (v['l'] is String) 'lines': jsonDecode(v['l'] as String),
+                if (v['l'] is String && (v['l'] as String).isNotEmpty) 'lines': jsonDecode(v['l'] as String),
+                if (v['ref'] != null) 'ref': v['ref'],
+                if (v['n'] != null) 'n': v['n'],
               };
             }
           }
@@ -628,7 +630,10 @@ class Cloud extends ChangeNotifier {
   Future<List<Doc>> quotes({String? of, bool refresh = false}) async {
     if (!ready) return [];
     try {
-      if (of != null) return _docs(await _db.collection('quotes').where('uid', isEqualTo: of).limit(60).get()).where(_notSharh).toList();
+      if (of != null) {
+        final l = _docs(await _db.collection('quotes').where('uid', isEqualTo: of).limit(60).get()).where(_notSharh).toList();
+        return of == uid ? [...stashedQuotes, ...l] : l;
+      }
       if (_feed != null && !refresh) return _feed!;
       return _feed = _docs(await _db.collection('quotes').orderBy('at', descending: true).limit(30).get()).where(_notSharh).toList();
     } catch (_) {
@@ -637,7 +642,7 @@ class Cloud extends ChangeNotifier {
   }
 
   // Readers' explanations live beside the quotes, marked «sharh», and stay out of the quote lists.
-  bool _notSharh(Doc d) => d['kind'] != 'sharh' && !isBlocked(d['uid']);
+  bool _notSharh(Doc d) => d['kind'] != 'sharh' && !isBlocked(d['uid']) && (d['hidden'] != true || d['uid'] == uid);
 
   /// Whether this account carries a badge (the developer carries them all).
   bool hasTitle(String t) => isDev || ((grants['titles'] as List?)?.contains(t) ?? false);
@@ -705,7 +710,7 @@ class Cloud extends ChangeNotifier {
     _schedulePush();
   }
 
-  Future<String?> publishQuote(Poem p, int verse) async {
+  Future<String?> publishQuote(Poem p, int verse, {int count = 1}) async {
     if (!signedIn) return 'ادخل بحسابك أولاً.';
     if (!canPost) return banned ? 'حسابك محظور عن النشر.${blockReason.isEmpty ? '' : '\nالسبب: $blockReason'}' : 'حسابك موقوف مؤقتاً عن النشر.${blockReason.isEmpty ? '' : '\nالسبب: $blockReason'}';
     if (quotesLeft <= 0) return 'نشرت عشرة اقتباسات اليوم. عُد غداً.';
@@ -719,6 +724,11 @@ class Cloud extends ChangeNotifier {
         'v': verse,
         'a': l[0],
         'b': l.length > 1 ? l[1] : '',
+        // the verses after the first, when he quoted several in a row
+        if (count > 1)
+          'more': [
+            for (var i = verse + 1; i < verse + count && i < p.lines.length; i++) {'a': p.lines[i][0], 'b': p.lines[i].length > 1 ? p.lines[i][1] : ''}
+          ],
         'poet': p.poet,
         'hue': profile['hue'] ?? 0,
         'mark': mark,
@@ -762,7 +772,68 @@ class Cloud extends ChangeNotifier {
     }
   }
 
+  /// Quotes their owner hid while the server did not yet take the «hidden» mark: kept on his phone,
+  /// off the server, and published again when he shows them.
+  List<Doc> get stashedQuotes {
+    final out = <Doc>[];
+    for (final x in _p.getStringList('stashQ:$uid') ?? const <String>[]) {
+      try {
+        out.add(Map<String, dynamic>.from(jsonDecode(x) as Map));
+      } catch (_) {}
+    }
+    return out;
+  }
+
+  void _stash(List<Doc> l) => _p.setStringList('stashQ:$uid', [for (final x in l) jsonEncode(x)]);
+
+  /// The owner hides one of his quotes from everyone, or shows it again. It stays in his own list.
+  Future<bool> setQuoteHidden(Doc q, bool on) async {
+    if (!signedIn || q['uid'] != uid) return false;
+    final id = '${q['id']}';
+    try {
+      if (q['stash'] == true) {
+        if (on) return true;
+        // back to the server as it was
+        final data = {...q}..remove('id')..remove('stash')..remove('hidden');
+        final ref = await _db.collection('quotes').add(data).timeout(const Duration(seconds: 15));
+        _stash(stashedQuotes.where((x) => x['id'] != id).toList());
+        q
+          ..remove('stash')
+          ..remove('hidden')
+          ..['id'] = ref.id;
+        _wall?.insert(0, {...q});
+        notifyListeners();
+        return true;
+      }
+      try {
+        await _db.collection('quotes').doc(id).update({'hidden': on}).timeout(const Duration(seconds: 15));
+        q['hidden'] = on;
+      } catch (_) {
+        if (!on) return false;
+        // the server does not take the mark yet: off the server, and kept here
+        await _db.collection('quotes').doc(id).delete().timeout(const Duration(seconds: 15));
+        q['hidden'] = true;
+        q['stash'] = true;
+        final keep = {...q}..remove('likers');
+        _stash([keep, ...stashedQuotes]);
+      }
+      if (on) {
+        _feed?.removeWhere((x) => x['id'] == id);
+        _wall?.removeWhere((x) => x['id'] == id);
+      }
+      notifyListeners();
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   Future<bool> deleteQuote(String id) async {
+    if (stashedQuotes.any((x) => x['id'] == id)) {
+      _stash(stashedQuotes.where((x) => x['id'] != id).toList());
+      notifyListeners();
+      return true;
+    }
     try {
       await _db.collection('quotes').doc(id).delete();
       _feed?.removeWhere((x) => x['id'] == id);
@@ -791,7 +862,7 @@ class Cloud extends ChangeNotifier {
       final snap = await q.get();
       final docs = [
         for (final d in snap.docs)
-          if (d.data()['kind'] != 'sharh') {...d.data(), 'id': d.id}
+          if (d.data()['kind'] != 'sharh' && d.data()['hidden'] != true) {...d.data(), 'id': d.id}
       ];
       if (snap.docs.isNotEmpty) _wallLast = snap.docs.last;
       wallEnd = snap.docs.length < 40;
@@ -1463,6 +1534,79 @@ class Cloud extends ChangeNotifier {
       before == null ? Store.i.setEdit(key) : Store.i.setEdit(key, poet: before['poet'] as String?, lines: Store.linesOf(before['lines']));
       return false;
     }
+  }
+
+  /// Who may edit the poems for memorizing: the developer, and a supervisor given «تحرير» or «متون».
+  bool get canMatn => Store.i.developer || (!isDev && (can('تحرير') || can('متون')));
+
+  /// Saves «تحرير المنظومة» for every reader (null takes the poem back to the shipped text).
+  /// A short edit rides in the corrections' record, which every phone reads anyway; a long one
+  /// stands in records of its own, read once by whoever opens that poem.
+  Future<bool> setMatn(Matn m, List<Object>? delta) async {
+    final key = 'm:${m.id}';
+    final before = Store.i.edits[key];
+    final doc = _db.collection('config').doc('edits');
+    const t = Duration(seconds: 25);
+    try {
+      if (delta == null) {
+        await doc.update({FieldPath(['m', key]): FieldValue.delete(), 'at': _now}).timeout(t);
+        Store.i.setMatnEdit(m.id, null);
+        logMod('إرجاع الأصل', key, m.title);
+        return true;
+      }
+      final text = jsonEncode(delta);
+      if (text.length <= 9000) {
+        await doc.set({
+          'm': {
+            key: {'poet': '', 'l': text, 'ref': FieldValue.delete(), 'n': FieldValue.delete()}
+          },
+          'at': _now,
+        }, SetOptions(merge: true)).timeout(t);
+        Store.i.setMatnEdit(m.id, {'poet': '', 'lines': delta});
+      } else {
+        const part = 240000;
+        final n = (text.length / part).ceil();
+        final ref = _now;
+        for (var i = 0; i < n; i++) {
+          final end = (i + 1) * part;
+          await _db.collection('config').doc('matn_${m.id}_$i').set({'l': text.substring(i * part, end > text.length ? text.length : end), 'ref': ref}).timeout(t);
+        }
+        await doc.set({
+          'm': {
+            key: {'poet': '', 'l': '', 'ref': ref, 'n': n}
+          },
+          'at': _now,
+        }, SetOptions(merge: true)).timeout(t);
+        Store.i.keepMatnBig(m.id, ref, delta);
+        Store.i.setMatnEdit(m.id, {'poet': '', 'ref': ref, 'n': n});
+      }
+      logMod('تحرير منظومة', key, m.title);
+      return true;
+    } catch (_) {
+      Store.i.setMatnEdit(m.id, before);
+      return false;
+    }
+  }
+
+  final _matnBusy = <String>{};
+
+  /// A long edit of this poem that the phone has not read yet: read it once and keep it.
+  Future<void> ensureMatn(Matn m) async {
+    final x = Store.i.edits['m:${m.id}'];
+    final ref = x?['ref'];
+    // tried once in a sitting, whatever came of it: a page that draws again never reads again
+    if (ref == null || !ready || Store.i.hasMatnBig(m.id, ref) || !_matnBusy.add('${m.id}:$ref')) return;
+    try {
+      final n = (x?['n'] as num?)?.toInt() ?? 1;
+      final b = StringBuffer();
+      for (var i = 0; i < n; i++) {
+        final d = await _db.collection('config').doc('matn_${m.id}_$i').get();
+        if (d.data()?['ref'] != ref) return;
+        b.write(d.data()?['l'] ?? '');
+      }
+      final delta = jsonDecode(b.toString());
+      if (delta is List) Store.i.keepMatnBig(m.id, ref, delta);
+    } catch (_) {}
   }
 
   /// A verse was hidden or shown again: the supervisor's own list on the server follows.

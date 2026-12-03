@@ -2531,7 +2531,7 @@ class _ModerationScreenState extends State<ModerationScreen> {
 /// The developer adds supervisors by email and chooses what each may do.
 class ModsScreen extends StatelessWidget {
   const ModsScreen({super.key});
-  static const perms = ['حظر', 'إيقاف', 'بلاغات', 'رسائل', 'تصحيح', 'مراجعة', 'صور', 'منع من الخلفيات', 'حذف خلفية', 'توقيت', 'توقيت موثّق', 'إلقاء', 'توثيق', 'تحرير', 'إخفاء'];
+  static const perms = ['حظر', 'إيقاف', 'بلاغات', 'رسائل', 'تصحيح', 'مراجعة', 'صور', 'منع من الخلفيات', 'حذف خلفية', 'توقيت', 'توقيت موثّق', 'إلقاء', 'توثيق', 'تحرير', 'متون', 'إخفاء'];
 
   /// Every power a supervisor can be given.
   static List<String> get allPerms => [...perms, 'شواهد', for (final s in Library.shawahidScholars) 'شواهد: $s', 'كتب الشعر', 'منتدى'];
@@ -2556,6 +2556,7 @@ class ModsScreen extends StatelessWidget {
     'توقيت موثّق': 'يوقّت الأشطر ويظهر توقيته فوراً، ويعتمد توقيت غيره',
     'إلقاء': 'يراجع إلقاءات القرّاء المرسلة: يقبلها أو يردّها',
     'منتدى': 'يدير المنتدى',
+    'متون': 'يحرّر المنظومات والمتون: يعدّل أبياتها ويشكّلها ويضيف ويرتّب',
   };
   @override
   Widget build(BuildContext context) => ListenableBuilder(

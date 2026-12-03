@@ -35,7 +35,7 @@ Widget _actionButtons(BuildContext context, Shahid x) => Row(mainAxisSize: MainA
       IconButton(
         tooltip: 'نسخ البيت',
         visualDensity: VisualDensity.compact,
-        onPressed: () => copyVerses(context, x.lines),
+        onPressed: () => copyVerses(context, x.lines, poet: x.poet, death: x.died),
         icon: Icon(Icons.copy_rounded, size: 18, color: C.muted(context)),
       ),
       IconButton(

@@ -48,6 +48,8 @@ service cloud.firestore {
       // الإعجابات، ومعها قائمة من أعجبهم (آخر خمسمئة).
       allow update: if signedIn() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likes', 'likers'])
         && request.resource.data.get('likers', []).size() <= 500;
+      // صاحب الاقتباس يخفيه عن الناس أو يظهره.
+      allow update: if signedIn() && resource.data.uid == request.auth.uid && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['hidden']);
       allow delete: if can('مراجعة') || (signedIn() && resource.data.uid == request.auth.uid);
     }
     // عدد الإعجابات المشترك لكل قصيدة: يقرأه الجميع، ويُزاد فقط دفعةً كل ثلاث ساعات.
@@ -90,6 +92,9 @@ service cloud.firestore {
       allow update: if id == 'marks' && can('إخفاء') && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['modHidden']);
       // مشرف «تحرير»: تصحيحات النص واسم الشاعر في سجلّها الخاص.
       allow create, update: if id == 'edits' && can('تحرير');
+      // مشرف «متون»: تحرير المنظومات (أبياتها وتشكيلها وترتيبها)، في سجلّ التصحيحات وفي سجلّات المنظومة الطويلة.
+      allow create, update: if id == 'edits' && can('متون');
+      allow create, update: if id.matches('matn_.*') && (can('تحرير') || can('متون'));
       // مشرف «توقيت»: يرسل توقيته لينتظر الاعتماد. ومشرف «توقيت موثّق»: يعتمد ويظهر توقيته فوراً. ولا يحذفان تسجيلاً.
       allow create, update: if id == 'recitals' && can('توقيت') && (resource == null || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['pending']));
       allow create, update: if id == 'recitals' && can('توقيت موثّق') && (resource == null || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['times', 'pending']));

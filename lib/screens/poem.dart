@@ -50,14 +50,155 @@ String formatWhatsApp(List<List<String>> lines) {
 
 /// One copy for everyone, in the channel layout. The closing mark «،.🪶» is kept
 /// unless the subscriber removed it in Settings (stored on the account).
-void copyVerses(BuildContext context, List<List<String>> lines) {
-  Clipboard.setData(ClipboardData(text: formatVerses(lines, mark: !Cloud.i.noMark)));
+/// The line under a copied verse: the poet and the year he died, as «ابن نباتة السعدي 'تـ٤٠٥ھ'».
+/// Empty for a verse with no known poet, or when the reader switched it off in Settings.
+String poetLine(String poet, String death) {
+  final name = poet.trim();
+  if (!Store.i.copyPoet || name.isEmpty || name == 'بلا نسبة') return '';
+  final d = death.trim().replaceAll('هـ', 'ھ');
+  return d.isEmpty ? name : "$name 'تـ$d'";
+}
+
+void copyVerses(BuildContext context, List<List<String>> lines, {Poem? of, String poet = '', String death = ''}) {
+  final by = of != null ? poetLine(of.poet, of.death) : poetLine(poet, death.isNotEmpty ? death : (Library.poetByName[poet.trim()]?.death ?? ''));
+  final text = formatVerses(lines, mark: !Cloud.i.noMark);
+  Clipboard.setData(ClipboardData(text: by.isEmpty ? text : '$text\n\n\u200F$by'));
   final what = lines.length > 1 ? Ar.verses(lines.length) : 'البيت';
   toast(context, 'تمّ نسخ $what');
 }
 
 /// Copy directly: one action, no platform names.
-void copySheet(BuildContext context, List<List<String>> lines) => copyVerses(context, lines);
+void copySheet(BuildContext context, List<List<String>> lines, {Poem? of, String poet = ''}) => copyVerses(context, lines, of: of, poet: poet);
+
+/// «اقتبسه في صفحتي»: the reader first marks what he quotes, here in the same page — one verse,
+/// or a few verses that follow one another — and only then is it published.
+Future<void> quoteSheet(BuildContext context, Poem p, int verse) async {
+  if (verse < 0 || verse >= p.lines.length) return;
+  if (!await needAccount(context, 'تنشر البيت في صفحتك وقسم «الاقتباسات» (عشرة في اليوم).') || !context.mounted) return;
+  const most = 4;
+  var lo = verse, hi = verse;
+  var note = '';
+  var placed = false;
+  final shown = [
+    for (var i = 0; i < p.lines.length; i++)
+      if (!p.gone(i + 1)) i
+  ];
+  final keys = {for (final i in shown) i: GlobalKey()};
+  final r = await showModalBottomSheet<(int, int)>(
+    context: context,
+    isScrollControlled: true,
+    showDragHandle: true,
+    builder: (c) => StatefulBuilder(
+      builder: (c, set) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          final k = keys[verse]?.currentContext;
+          if (k != null && !placed) {
+            placed = true;
+            Scrollable.ensureVisible(k, alignment: 0.3);
+          }
+        });
+        void tap(int i) => set(() {
+              note = '';
+              if (i == lo - 1 || i == hi + 1) {
+                if (hi - lo + 1 >= most) {
+                  note = 'أكثر ما يُقتبس ${Ar.verses(most)} متتالية.';
+                } else {
+                  if (i < lo) {
+                    lo = i;
+                  } else {
+                    hi = i;
+                  }
+                }
+              } else if (i == lo && hi > lo) {
+                lo++;
+              } else if (i == hi && hi > lo) {
+                hi--;
+              } else if (i < lo || i > hi) {
+                // not next to what is marked: the choice starts again from this verse
+                note = 'الأبيات المقتبسة متتالية: بدأ الاختيار من هذا البيت.';
+                lo = hi = i;
+              }
+            });
+        final n = hi - lo + 1;
+        return SafeArea(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(c).height * 0.82),
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  const Text('اختر ما تقتبسه', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
+                  const SizedBox(height: 6),
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(color: C.soft(c), borderRadius: BorderRadius.circular(14)),
+                    child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Icon(Icons.touch_app_outlined, size: 20, color: C.accent(c)),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'البيت الذي ضغطته محدَّد. اقتبسه وحده، أو اضغط البيت الذي قبله أو بعده لتضمّه إليه (حتى ${Ar.verses(most)} متتالية). واضغط طرف المحدَّد لتُخرجه.',
+                          style: TextStyle(fontSize: 14, height: 1.55, color: C.ink(c)),
+                        ),
+                      ),
+                    ]),
+                  ),
+                  if (note.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Text(note, style: const TextStyle(fontSize: 13.5, color: Color(0xFFB3261E))),
+                    ),
+                ]),
+              ),
+              Flexible(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
+                  child: Column(children: [
+                    for (final i in shown)
+                      Padding(
+                        key: keys[i],
+                        padding: const EdgeInsets.only(bottom: 6),
+                        child: Material(
+                          color: i >= lo && i <= hi ? C.accent(c).withValues(alpha: 0.13) : Colors.transparent,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(16),
+                            side: BorderSide(color: i >= lo && i <= hi ? C.accent(c) : C.line(c), width: i >= lo && i <= hi ? 1.6 : 1),
+                          ),
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(16),
+                            onTap: () => tap(i),
+                            child: Padding(
+                              padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+                              child: Row(children: [
+                                Expanded(child: VerseLines(p.lines[i], size: 19)),
+                                Icon(i >= lo && i <= hi ? Icons.check_circle_rounded : Icons.radio_button_unchecked, color: i >= lo && i <= hi ? C.accent(c) : C.muted(c)),
+                              ]),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ]),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
+                child: FilledButton.icon(
+                  style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 14)),
+                  onPressed: () => Navigator.pop(c, (lo, n)),
+                  icon: const Icon(Icons.format_quote_rounded),
+                  label: Text(n == 1 ? 'اقتبس هذا البيت' : 'اقتبس ${Ar.verses(n)}', style: const TextStyle(fontSize: 17)),
+                ),
+              ),
+            ]),
+          ),
+        );
+      },
+    ),
+  );
+  if (r == null || !context.mounted) return;
+  final err = await Cloud.i.publishQuote(p, r.$1, count: r.$2);
+  if (context.mounted) toast(context, err ?? 'نُشر اقتباسك في صفحتك');
+}
 
 class PoemScreen extends StatefulWidget {
   final Poem poem;
@@ -122,7 +263,7 @@ class _PoemScreenState extends State<PoemScreen> {
                     ),
                   IconButton(
                     tooltip: 'نسخ المقطع كاملاً',
-                    onPressed: () => copySheet(context, p.shown),
+                    onPressed: () => copySheet(context, p.shown, of: p),
                     icon: Icon(Icons.copy_all_rounded, color: C.ink(context)),
                   ),
                   IconButton(onPressed: () => shareSheet(context, p, p.firstVerse), icon: Icon(Icons.ios_share_rounded, color: C.ink(context))),
@@ -224,7 +365,7 @@ class _PoemScreenState extends State<PoemScreen> {
                           IconButton(
                             tooltip: 'نسخ البيت',
                             visualDensity: VisualDensity.compact,
-                            onPressed: () => copySheet(context, [p.lines[i]]),
+                            onPressed: () => copySheet(context, [p.lines[i]], of: p),
                             icon: Icon(Icons.copy_rounded, size: 18, color: C.muted(context)),
                           ),
                         ]),
@@ -238,7 +379,7 @@ class _PoemScreenState extends State<PoemScreen> {
               padding: const EdgeInsets.fromLTRB(18, 4, 18, 0),
               child: OutlinedButton.icon(
                 style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 13)),
-                onPressed: () => copySheet(context, p.shown),
+                onPressed: () => copySheet(context, p.shown, of: p),
                 icon: const Icon(Icons.copy_all_rounded),
                 label: Text('نسخ الأبيات كلها (${Ar.verses(p.shown.length)})', style: const TextStyle(fontSize: 16)),
               ),
@@ -337,7 +478,7 @@ class _PoemScreenState extends State<PoemScreen> {
               title: Text('نسخ المقطع كاملاً (${Ar.verses(p.lines.length)})'),
               onTap: () {
                 Navigator.pop(c);
-                copySheet(context, p.shown);
+                copySheet(context, p.shown, of: p);
               },
             ),
           ListTile(
@@ -345,7 +486,7 @@ class _PoemScreenState extends State<PoemScreen> {
             title: const Text('نسخ هذا البيت وحده'),
             onTap: () {
               Navigator.pop(c);
-              copySheet(context, [line]);
+              copySheet(context, [line], of: p);
             },
           ),
           ListTile(
@@ -353,12 +494,7 @@ class _PoemScreenState extends State<PoemScreen> {
             title: const Text('اقتبسه في صفحتي'),
             onTap: () {
               Navigator.pop(c);
-              () async {
-                final i = p.lines.indexWhere((l) => l[0] == line[0]);
-                if (i < 0 || !await needAccount(context, 'تنشر البيت في صفحتك وقسم «الاقتباسات» (عشرة في اليوم).')) return;
-                final err = await Cloud.i.publishQuote(p, i);
-                if (context.mounted) toast(context, err ?? 'نُشر في «الاقتباسات»');
-              }();
+              quoteSheet(context, p, p.lines.indexWhere((l) => l[0] == line[0]));
             },
           ),
           if (Forum.i.visible)
@@ -443,7 +579,7 @@ class _PoemScreenState extends State<PoemScreen> {
                       child: SingleChildScrollView(
                         padding: const EdgeInsets.symmetric(vertical: 10),
                         child: Column(mainAxisSize: MainAxisSize.min, children: [
-                          row(Icons.copy_all_rounded, 'نسخ المقطع كاملاً', () => copySheet(context, p.shown)),
+                          row(Icons.copy_all_rounded, 'نسخ المقطع كاملاً', () => copySheet(context, p.shown, of: p)),
                           row(Icons.check_circle_outline_rounded, 'تحديد الأبيات', () => toast(context, 'اضغط مطوّلاً على كل بيت تريده، ثم زر المشاركة أسفل الشاشة')),
                           row(Icons.image_outlined, 'مشاركة صورة', () => shareSheet(context, p, p.firstVerse)),
                           row(Icons.link_rounded, 'مشاركة الرابط', () => Share.share('${formatVerses(p.shown, mark: !Cloud.i.noMark)}\n\n${poemLink(p)}')),
@@ -1117,7 +1253,20 @@ class RemoveMarkScreen extends StatelessWidget {
                 padding: const EdgeInsets.all(14),
                 child: SelectableText(formatVerses(lines, mark: true), style: const TextStyle(fontSize: 20, height: 1.8)),
               ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 10),
+            ListenableBuilder(
+              listenable: Store.i,
+              builder: (context, _) => SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('نسخ اسم الشاعر وسنة وفاته'),
+                subtitle: Text(sample == null || poetLine(sample.poet, sample.death).isEmpty
+                    ? 'يُكتب تحت البيت المنسوخ اسم شاعره وسنة وفاته'
+                    : 'يُكتب تحت البيت المنسوخ: ${poetLine(sample.poet, sample.death)}'),
+                value: Store.i.copyPoet,
+                onChanged: Store.i.setCopyPoet,
+              ),
+            ),
+            const SizedBox(height: 6),
             if (plus)
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,

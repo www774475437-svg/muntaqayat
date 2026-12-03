@@ -14,7 +14,7 @@ import '../ui.dart';
 import 'today.dart' show apkUrl;
 
 /// The version name of this build; kept the same as the one in pubspec.yaml.
-const appVersion = '1.7.1';
+const appVersion = '1.7.2';
 
 /// The app's number in Apple's store.
 const appStoreId = '6840247268';
@@ -176,8 +176,13 @@ const _apps = [
 /// «تطبيقاتنا الأخرى»: an icon and a name for each, at the bottom of the settings.
 class OtherApps extends StatelessWidget {
   const OtherApps({super.key});
+
+  /// Hidden for now at the developer's wish; set to true to show the section again.
+  static bool on = false;
   @override
-  Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+  Widget build(BuildContext context) => !on
+      ? const SizedBox.shrink()
+      : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text('تطبيقاتنا الأخرى', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: C.ink(context))),
         const SizedBox(height: 12),
         Wrap(spacing: 14, runSpacing: 14, children: [

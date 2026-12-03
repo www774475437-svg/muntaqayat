@@ -115,7 +115,7 @@ class _AmthalScreenState extends State<AmthalScreen> {
                         if (x.length > 3 && '${x[3]}'.isNotEmpty) Text('${x[3]}', style: TextStyle(fontSize: 12.5, height: 1.5, color: C.muted(context))),
                       ]),
                     ),
-                    IconButton(onPressed: () => copySheet(context, [line]), icon: Icon(Icons.copy_rounded, size: 19, color: C.muted(context))),
+                    IconButton(onPressed: () => copySheet(context, [line], poet: x[0] as String), icon: Icon(Icons.copy_rounded, size: 19, color: C.muted(context))),
                     IconButton(
                       onPressed: () => Share.share('${line[0]}\n${line[1]}\n\n${(x[0] as String).isNotEmpty ? x[0] : 'لم يُنسب في المصدر'} — منتقيات الشعر'),
                       icon: Icon(Icons.ios_share_rounded, size: 19, color: C.muted(context)),
@@ -168,7 +168,7 @@ class _HikamScreenState extends State<HikamScreen> {
                   VerseLines(p.shown.first, size: 21),
                   Row(children: [
                     Expanded(child: Text('${p.poet} · ${p.chapterName}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: C.accent(context)))),
-                    IconButton(tooltip: 'نسخ', onPressed: () => copySheet(context, p.shown), icon: Icon(Icons.copy_rounded, size: 19, color: C.muted(context))),
+                    IconButton(tooltip: 'نسخ', onPressed: () => copySheet(context, p.shown, of: p), icon: Icon(Icons.copy_rounded, size: 19, color: C.muted(context))),
                     IconButton(tooltip: 'صورة', onPressed: () => shareSheet(context, p, p.shown.first), icon: Icon(Icons.image_outlined, size: 20, color: C.muted(context))),
                   ]),
                 ]),

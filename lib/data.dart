@@ -139,11 +139,15 @@ class Poet {
 /// A scholarly poem for memorizing («متون طالب العلم وقصائده»).
 class Matn {
   final String id, title, author, death, branch, intro, source;
-  final List<List<String>> lines;
+  List<List<String>> lines;
+
+  /// The verses and section titles as the app shipped them: what «تحرير المنظومة» starts from.
+  late final List<List<String>> orig;
+  late final Map<int, String> origHeads;
   final Set<int> review; // verse numbers (1-based) still to be checked
   final Map<int, (String, String, bool)> notes; // verse → (scholar, text, important)
   final bool complete; // false → «غير كاملة»
-  final Map<int, String> heads; // verse index (0-based) → section title
+  Map<int, String> heads; // verse index (0-based) → section title
   final List<Map<String, String>> links; // explanations shipped with the app: {title,url}
   Matn.fromJson(Map<String, dynamic> j)
       : id = j['id'] as String,
@@ -169,15 +173,100 @@ class Matn {
         links = [for (final x in (j['shuruh'] as List? ?? [])) Map<String, String>.from(x as Map)],
         heads = {
           for (final h in (j['heads'] as List? ?? [])) ((h as List)[0] as num).toInt(): h[1] as String
-        };
+        } {
+    orig = lines;
+    origHeads = heads;
+  }
   bool get ready => lines.isNotEmpty;
 
   /// Whether the text carries tashkeel (checked on its first verses).
-  late final bool vocalized = () {
+  bool get vocalized {
     final t = lines.take(6).map((l) => l.join()).join();
     if (t.isEmpty) return true;
     return RegExp('[\u064B-\u0652]').allMatches(t).length / t.length > 0.12;
-  }();
+  }
+
+  /// Reads «تحرير المنظومة» as it is stored: the verses in their final order, where a number is a
+  /// verse of the shipped text left as it was, a pair of numbers [from, count] a run of such verses,
+  /// {o, l} a shipped verse corrected by hand, and a list of texts a verse written anew. Returns (verses, where each came from).
+  static (List<List<String>>, List<int>) expand(List<List<String>> orig, Object? delta) {
+    final out = <List<String>>[];
+    final from = <int>[];
+    void take(int i) {
+      if (i >= 0 && i < orig.length) {
+        out.add(orig[i]);
+        from.add(i);
+      }
+    }
+
+    if (delta is List) {
+      for (final x in delta) {
+        if (x is num) {
+          take(x.toInt());
+        } else if (x is List && x.length == 2 && x[0] is num && x[1] is num) {
+          for (var i = 0; i < (x[1] as num).toInt(); i++) {
+            take((x[0] as num).toInt() + i);
+          }
+        } else if (x is Map && x['l'] is List && (x['l'] as List).isNotEmpty) {
+          // a shipped verse corrected by hand: it keeps its place of origin (its section title follows it)
+          out.add([for (final h in x['l'] as List) '$h']);
+          from.add((x['o'] as num?)?.toInt() ?? -1);
+        } else if (x is List && x.isNotEmpty) {
+          out.add([for (final h in x) '$h']);
+          from.add(-1);
+        }
+      }
+    }
+    return (out, from);
+  }
+
+  /// Packs the edited verses for storing: see [expand]. [from] says which shipped verse each one was (-1: new).
+  static List<Object> pack(List<List<String>> orig, List<List<String>> now, List<int> from) {
+    final out = <Object>[];
+    bool same(List<String> a, List<String> b) => a.length == b.length && [for (var i = 0; i < a.length; i++) a[i] == b[i]].every((x) => x);
+    for (var i = 0; i < now.length; i++) {
+      final f = i < from.length ? from[i] : -1;
+      if (f >= 0 && f < orig.length && same(orig[f], now[i])) {
+        final last = out.isEmpty ? null : out.last;
+        if (last is int && last + 1 == f) {
+          out[out.length - 1] = [last, 2];
+        } else if (last is List && last.length == 2 && last[0] is int && last[1] is int && (last[0] as int) + (last[1] as int) == f) {
+          out[out.length - 1] = [last[0], (last[1] as int) + 1];
+        } else {
+          out.add(f);
+        }
+      } else if (f >= 0 && f < orig.length) {
+        out.add({'o': f, 'l': now[i]});
+      } else {
+        out.add(now[i]);
+      }
+    }
+    return out;
+  }
+
+  /// Puts the stored edit (or none) on this poem, in place. Section titles follow their verses.
+  void apply(Object? delta) {
+    if (delta is! List || delta.isEmpty) {
+      lines = orig;
+      heads = origHeads;
+      return;
+    }
+    final (l, from) = expand(orig, delta);
+    if (l.isEmpty) {
+      lines = orig;
+      heads = origHeads;
+      return;
+    }
+    final h = <int, String>{};
+    for (final e in origHeads.entries) {
+      // the title stands over its verse wherever it went; if that verse was removed, over the next one kept
+      var at = from.indexOf(e.key);
+      if (at < 0) at = from.indexWhere((f) => f > e.key);
+      if (at >= 0) h.putIfAbsent(at, () => e.value);
+    }
+    lines = l;
+    heads = h;
+  }
 }
 
 /// A verse a scholar quoted in one of his books («مما استشهد به العلماء»).
@@ -362,6 +451,11 @@ class Library {
   /// so every page that holds one shows it corrected.
   static void _applyEdits() {
     final e = Store.i.edits;
+    for (final m in mutun) {
+      final x = e['m:${m.id}'];
+      // a long edit stands in a record of its own, kept on the phone once read
+      m.apply(x == null ? null : (x['ref'] != null ? Store.i.matnBig(m.id, x['ref']) : x['lines']));
+    }
     if (e.isEmpty && _orig.isEmpty) return;
     final known = {for (final p in poets) p.name: p};
     List<List<String>> read(Object? v, List<List<String>> or) {
@@ -765,6 +859,45 @@ class Store extends ChangeNotifier {
     }
     _p.setString('edits', jsonEncode(edits));
     Library.refresh();
+    notifyListeners();
+  }
+
+  /// «تحرير المنظومة»: the edit of a whole poem for memorizing, as [Matn.pack] wrote it.
+  void setMatnEdit(String id, Map<String, dynamic>? edit) {
+    if (edit == null) {
+      edits.remove('m:$id');
+    } else {
+      edits['m:$id'] = edit;
+    }
+    _p.setString('edits', jsonEncode(edits));
+    Library.refresh();
+    notifyListeners();
+  }
+
+  /// A long edit read from its own record: kept with the stamp it was read at.
+  Object? matnBig(String id, Object? ref) {
+    final s = _p.getString('matnBig:$id');
+    if (s == null) return null;
+    try {
+      final j = jsonDecode(s) as Map<String, dynamic>;
+      return j['ref'] == ref ? j['l'] : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  bool hasMatnBig(String id, Object? ref) => matnBig(id, ref) != null;
+
+  void keepMatnBig(String id, Object? ref, Object delta) {
+    _p.setString('matnBig:$id', jsonEncode({'ref': ref, 'l': delta}));
+    Library.refresh();
+    notifyListeners();
+  }
+
+  /// Copying a verse adds its poet and the year he died under it, unless the reader switched that off.
+  bool get copyPoet => _p.getBool('copyPoet') ?? true;
+  void setCopyPoet(bool v) {
+    _p.setBool('copyPoet', v);
     notifyListeners();
   }
 

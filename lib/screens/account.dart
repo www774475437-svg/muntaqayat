@@ -423,7 +423,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 contentPadding: EdgeInsets.zero,
                 leading: const Icon(Icons.lightbulb_rounded),
                 title: const Text('إزالة الإضافات'),
-                subtitle: const Text('الفاصلة والنقطة والريشة عند النسخ'),
+                subtitle: const Text('اسم الشاعر وسنة وفاته، والفاصلة والنقطة والريشة عند النسخ'),
                 onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const RemoveMarkScreen())),
               ),
               ListTile(
@@ -444,7 +444,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 },
                 child: Padding(
                   padding: const EdgeInsets.symmetric(vertical: 18),
-                  child: Center(child: Text('منتقيات الشعر — الإصدار ١٫٧٫١', style: TextStyle(color: C.muted(context)))),
+                  child: Center(child: Text('منتقيات الشعر — الإصدار ١٫٧٫٢', style: TextStyle(color: C.muted(context)))),
                 ),
               ),
             ]),

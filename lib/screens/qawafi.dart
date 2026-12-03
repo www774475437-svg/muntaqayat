@@ -258,7 +258,14 @@ class WallItem {
           if (l is Map) [for (final h in ['${l['a'] ?? ''}', '${l['b'] ?? ''}']) if (h.trim().isNotEmpty) h]
       ];
     }
-    if (post != null) return [<String>['${post!['a']}', if ('${post!['b'] ?? ''}'.isNotEmpty) '${post!['b']}']];
+    if (post != null) {
+      return [
+        <String>['${post!['a']}', if ('${post!['b'] ?? ''}'.isNotEmpty) '${post!['b']}'],
+        // the verses after the first, when several were quoted in a row
+        for (final l in post!['more'] as List? ?? const [])
+          if (l is Map && '${l['a'] ?? ''}'.trim().isNotEmpty) <String>['${l['a']}', if ('${l['b'] ?? ''}'.isNotEmpty) '${l['b']}'],
+      ];
+    }
     final p = poem!;
     final out = <List<String>>[p.lines[verse]];
     if (verse + 1 < p.lines.length && !p.gone(verse + 2) && p.lines[verse].length > 1) out.add(p.lines[verse + 1]);
@@ -339,6 +346,43 @@ class _QawafiScreenState extends State<QawafiScreen> {
   }
 
   bool _started = false, _fetched = false;
+
+  // Where the reader stands in the feed, and the pull that renews it from its first page.
+  int _at = 0;
+  double _pull = 0;
+  int _lastFetch = 0;
+
+  /// Renews the feed: new posts are read from the server at most once a minute (to spare the
+  /// reads); within that minute the feed is only dealt again from what the phone holds.
+  Future<void> _renew() async {
+    if (loading) return;
+    HapticFeedback.mediumImpact();
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final fresh = now - _lastFetch > 60000;
+    if (fresh) _lastFetch = now;
+    _pull = 0;
+    _at = 0;
+    // a new controller, so the renewed feed opens on its first page
+    final old = _page;
+    _page = PageController();
+    await _load(refresh: fresh);
+    old.dispose();
+  }
+
+  /// A pull down on the first page renews the feed.
+  bool _onScroll(ScrollNotification n) {
+    if (n.metrics.axis != Axis.vertical || n.depth != 0) return false;
+    if (_at != 0) return false;
+    if (n is OverscrollNotification && n.overscroll < 0 && n.dragDetails != null) {
+      _pull -= n.overscroll;
+    } else if (n is ScrollUpdateNotification && n.dragDetails != null && n.metrics.pixels < n.metrics.minScrollExtent) {
+      _pull = n.metrics.minScrollExtent - n.metrics.pixels;
+    } else if (n is ScrollEndNotification) {
+      _pull = 0;
+    }
+    if (_pull > 70) _renew();
+    return false;
+  }
 
   @override
   void initState() {
@@ -451,6 +495,7 @@ class _QawafiScreenState extends State<QawafiScreen> {
     }
     if (mix) _more(out, 24);
     items = out;
+    _at = 0;
     if (_page.hasClients) _page.jumpToPage(0);
   }
 
@@ -462,6 +507,11 @@ class _QawafiScreenState extends State<QawafiScreen> {
   }
 
   Future<void> _onPage(int i) async {
+    if ((i >= 3) != (_at >= 3)) {
+      setState(() => _at = i);
+    } else {
+      _at = i;
+    }
     // the page he left is one he has seen
     _pass(i - 1);
     if (i < items.length - 6) return;
@@ -589,18 +639,48 @@ class _QawafiScreenState extends State<QawafiScreen> {
                     ? Center(
                         child: EmptyNote(
                             Icons.history_edu_rounded, filter == 3 ? 'لا شيء ممن تتابعهم بعد. تابع القرّاء من صفحاتهم.' : 'لا شعر هنا بعد. كن أول من ينشر.'))
-                    : PageView.builder(
-                        controller: _page,
-                        scrollDirection: Axis.vertical,
-                        itemCount: items.length,
-                        onPageChanged: _onPage,
-                        itemBuilder: (context, i) => WallPage(
-                          key: ValueKey(items[i].key),
-                          item: items[i],
-                          onGone: () => setState(() => items.removeAt(i)),
+                    : NotificationListener<ScrollNotification>(
+                        onNotification: _onScroll,
+                        child: PageView.builder(
+                          controller: _page,
+                          scrollDirection: Axis.vertical,
+                          itemCount: items.length,
+                          onPageChanged: _onPage,
+                          itemBuilder: (context, i) => WallPage(
+                            key: ValueKey(items[i].key),
+                            item: items[i],
+                            onGone: () => setState(() => items.removeAt(i)),
+                          ),
                         ),
                       ),
           ),
+          // far down the feed: one tap goes back to the top and renews it
+          if (!loading && items.isNotEmpty && _at >= 3)
+            Positioned(
+              top: top + 62,
+              left: 0,
+              right: 0,
+              child: Center(
+                child: Material(
+                  color: C.accent(context),
+                  elevation: 5,
+                  shadowColor: Colors.black38,
+                  shape: const StadiumBorder(),
+                  child: InkWell(
+                    customBorder: const StadiumBorder(),
+                    onTap: _renew,
+                    child: const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 18, vertical: 9),
+                      child: Row(mainAxisSize: MainAxisSize.min, children: [
+                        Icon(Icons.arrow_upward_rounded, size: 18, color: Colors.white),
+                        SizedBox(width: 6),
+                        Text('منشورات جديدة', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: Colors.white)),
+                      ]),
+                    ),
+                  ),
+                ),
+              ),
+            ),
           // the filters along the top
           Positioned(
             top: top + 8,
@@ -617,7 +697,7 @@ class _QawafiScreenState extends State<QawafiScreen> {
                 ],
                 _pill(context, purpose.isEmpty ? 'الغرض' : purpose, selected: purpose.isNotEmpty, icon: Icons.tune_rounded, onTap: _pickPurpose),
                 const SizedBox(width: 8),
-                _pill(context, '', icon: Icons.refresh_rounded, onTap: () => _load(refresh: true)),
+                _pill(context, '', icon: Icons.refresh_rounded, onTap: _renew),
                 const SizedBox(width: 8),
                 ListenableBuilder(
                   listenable: Cloud.i,
@@ -805,17 +885,12 @@ class _WallPageState extends State<WallPage> with TickerProviderStateMixin {
             ],
             row(s, Icons.image_outlined, 'مشاركة صورة', _share),
             row(s, Icons.link_rounded, 'مشاركة النص', () => Share.share('${formatVerses(it.lines, mark: !c.noMark)}\n— ${it.poet}${src == null ? '' : '\n\n${poemLink(src)}'}')),
-            row(s, Icons.copy_rounded, 'نسخ', () => copyVerses(context, it.lines)),
+            row(s, Icons.copy_rounded, 'نسخ', () => copyVerses(context, it.lines, of: src, poet: it.own ? '' : it.poet)),
             if (src != null || it.own) row(s, Icons.menu_book_outlined, 'افتح القصيدة', _read),
             if (src != null && !src.unattributed) row(s, Icons.history_edu_rounded, 'صفحة الشاعر ${src.poet}', () => push(context, PoetScreen(name: src.poet))),
             if (src != null) row(s, Icons.bookmark_add_outlined, 'حفظ في مجموعة', () => collectionSheet(context, src)),
             if (src != null)
-              row(s, Icons.format_quote_rounded, 'اقتبسه في صفحتي', () async {
-                if (!await needAccount(context) || !mounted) return;
-                final v = it.poem != null ? it.verse : _n(p?['v']);
-                final err = await c.publishQuote(src, v);
-                if (mounted) toast(context, err ?? 'نُشر اقتباسك في صفحتك');
-              }),
+              row(s, Icons.format_quote_rounded, 'اقتبسه في صفحتي', () => quoteSheet(context, src, it.poem != null ? it.verse : _n(p?['v']))),
             if (p != null && !mine) ...[
               const Divider(height: 8),
               row(s, Icons.visibility_off_outlined, 'لا تُظهر لي منشورات ${p['name']}', () {
@@ -967,7 +1042,7 @@ class _WallPageState extends State<WallPage> with TickerProviderStateMixin {
                 _act(liked ? Icons.thumb_up_alt_rounded : Icons.thumb_up_alt_outlined, p != null ? Ar.num(likes) : '', _like,
                     color: liked ? const Color(0xFFB3261E) : null, pulse: _pulse, onLabel: p == null ? null : () => likersSheet(context, p)),
                 _act(Icons.image_outlined, 'صورة', _share),
-                _act(Icons.copy_rounded, 'نسخ', () => copyVerses(context, lines)),
+                _act(Icons.copy_rounded, 'نسخ', () => copyVerses(context, lines, of: it.source, poet: it.own ? '' : it.poet)),
                 if (it.source != null) _act(Icons.menu_book_outlined, 'القصيدة', _read),
                 _act(Icons.more_horiz_rounded, '', _more),
               ]),
@@ -1886,8 +1961,22 @@ class _MemberScreenState extends State<MemberScreen> {
         if (lines.isNotEmpty) Text(Store.i.show(lines.first.first), style: TextStyle(fontFamily: verseFont, fontSize: own ? 18 : 21, height: 1.8, color: own ? C.muted(context) : C.ink(context))),
         if (!own && lines.isNotEmpty && lines.first.length > 1)
           Text(Store.i.show(lines.first[1]), style: TextStyle(fontFamily: verseFont, fontSize: 21, height: 1.8, color: C.ink(context))),
+        if (!own)
+          for (final l in lines.skip(1))
+            for (final h in l) Text(Store.i.show(h), style: TextStyle(fontFamily: verseFont, fontSize: 21, height: 1.8, color: C.ink(context))),
         const SizedBox(height: 4),
         Row(children: [
+          if (p['hidden'] == true)
+            Container(
+              margin: const EdgeInsetsDirectional.only(end: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              decoration: BoxDecoration(color: C.soft(context), borderRadius: BorderRadius.circular(20), border: Border.all(color: C.line(context))),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Icon(Icons.visibility_off_outlined, size: 14, color: C.muted(context)),
+                const SizedBox(width: 4),
+                Text('مخفي', style: TextStyle(fontSize: 12.5, color: C.muted(context))),
+              ]),
+            ),
           Expanded(
             child: Text(
               [
@@ -1901,8 +1990,70 @@ class _MemberScreenState extends State<MemberScreen> {
           const Icon(Icons.thumb_up_alt_rounded, size: 16, color: Color(0xFFB3261E)),
           const SizedBox(width: 3),
           Text(Ar.num(_n(p['likes'])), style: const TextStyle(color: Color(0xFFB3261E))),
+          if (mine)
+            InkWell(
+              borderRadius: BorderRadius.circular(20),
+              onTap: () => _mineMenu(context, p),
+              child: Padding(
+                padding: const EdgeInsetsDirectional.only(start: 10, top: 4, bottom: 4),
+                child: Icon(Icons.more_horiz_rounded, color: C.muted(context)),
+              ),
+            ),
         ]),
       ]),
+    );
+  }
+
+  /// What the owner does with one of his own posts: hide it from everyone, show it again, or delete it.
+  void _mineMenu(BuildContext context, Doc p) {
+    final own = p['kind'] == 'own';
+    final hidden = p['hidden'] == true;
+    showModalBottomSheet(
+      context: context,
+      showDragHandle: true,
+      builder: (s) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          if (!own)
+            ListTile(
+              leading: Icon(hidden ? Icons.visibility_outlined : Icons.visibility_off_outlined),
+              title: Text(hidden ? 'أظهِره للناس' : 'أخفِه عن الناس'),
+              subtitle: Text(hidden ? 'يعود إلى صفحتك وإلى «قوافي»' : 'يبقى عندك هنا وحدك، ولا يراه غيرك'),
+              onTap: () async {
+                Navigator.pop(s);
+                final ok = await Cloud.i.setQuoteHidden(p, !hidden);
+                if (!mounted) return;
+                if (ok && p['id'] != null) {
+                  setState(() {});
+                }
+                toast(this.context, ok ? (hidden ? 'ظهر اقتباسك للناس' : 'أُخفي اقتباسك عن الناس') : 'تعذّر ذلك. تحقّق من الإنترنت.');
+              },
+            ),
+          ListTile(
+            leading: const Icon(Icons.delete_outline_rounded, color: Color(0xFFB3261E)),
+            title: Text(own ? 'احذف منشوري' : 'احذف اقتباسي', style: const TextStyle(color: Color(0xFFB3261E))),
+            subtitle: const Text('يُحذف نهائياً ولا يرجع'),
+            onTap: () async {
+              Navigator.pop(s);
+              final yes = await showDialog<bool>(
+                context: this.context,
+                builder: (d) => AlertDialog(
+                  title: const Text('حذف نهائي'),
+                  content: const Text('يُحذف من صفحتك ومن «قوافي» ولا يمكن إرجاعه. أتحذفه؟'),
+                  actions: [
+                    TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('لا')),
+                    FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('احذف')),
+                  ],
+                ),
+              );
+              if (yes != true) return;
+              final ok = await Cloud.i.deleteQuote('${p['id']}');
+              if (!mounted) return;
+              if (ok) setState(() => posts.removeWhere((x) => x['id'] == p['id']));
+              toast(this.context, ok ? 'حُذف' : 'تعذّر الحذف. تحقّق من الإنترنت.');
+            },
+          ),
+        ]),
+      ),
     );
   }
 
