@@ -14,7 +14,7 @@ import '../ui.dart';
 import 'cloud_ui.dart';
 import 'lists.dart';
 import 'pics.dart';
-import 'qawafi.dart' show MiniTitles;
+import 'qawafi.dart' show MiniTitles, Monogram;
 
 // «المنتدى»: one page where the developer talks with the members and they with one another.
 //
@@ -1126,6 +1126,10 @@ class _ForumScreenState extends State<ForumScreen> {
                   InkWell(
                     onTap: () => _openUser(m),
                     child: Row(mainAxisSize: MainAxisSize.min, children: [
+                      Padding(
+                        padding: const EdgeInsetsDirectional.only(end: 6),
+                        child: Monogram(name: '${m['name'] ?? 'ق'}', size: 26, hue: (m['hue'] as num?)?.toInt() ?? 0, uid: '${m['uid'] ?? ''}'),
+                      ),
                       Flexible(child: Text('${m['name'] ?? 'قارئ'}', overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: m['role'] == 'dev' ? forumGold : C.accent(context)))),
                       RoleMark('${m['role'] ?? ''}'),
                       MiniTitles(m['titles'], size: 14),

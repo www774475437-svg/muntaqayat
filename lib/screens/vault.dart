@@ -45,6 +45,13 @@ class Vault {
 
   static final _cache = <String, Map<String, dynamic>?>{};
 
+  /// The owner's own accepted picture while its copy is still in Firebase (his circle shows it at once).
+  static Uint8List? ownBytes;
+  static String ownUid = '';
+
+  /// The list as the phone holds it now, if it was read already.
+  static Map<String, dynamic>? get indexNow => _index;
+
   // ---- the list of accepted backgrounds, read from the storage repository (no database read)
   static Map<String, dynamic>? _index;
   static int _indexAt = 0;
@@ -386,6 +393,8 @@ class _VaultBannerState extends State<VaultBanner> {
         b = base64Decode(x['data'] as String);
       } catch (_) {}
     }
+    Vault.ownBytes = b;
+    Vault.ownUid = widget.uid;
     setState(() {
       d = x;
       bytes = b;
@@ -547,14 +556,14 @@ class _MyBackgroundScreenState extends State<MyBackgroundScreen> {
       } catch (_) {}
     }
     return Scaffold(
-      appBar: AppBar(title: const Text('خلفية صفحتي')),
+      appBar: AppBar(title: const Text('صورتي')),
       body: !c.signedIn
-          ? const EmptyNote(Icons.lock_outline_rounded, 'ادخل بحسابك لتضيف خلفية لصفحتك.')
+          ? const EmptyNote(Icons.lock_outline_rounded, 'ادخل بحسابك لتضيف صورتك.')
           : ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 140), children: [
               SoftCard(
                 padding: const EdgeInsets.all(16),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text('شروط الخلفية', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: C.ink(context))),
+                  Text('شروط الصورة (تظهر في دائرتك وأعلى صفحتك)', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: C.ink(context))),
                   const SizedBox(height: 8),
                   Text(
                     '١. بلا ذوات الأرواح (إنسان أو حيوان أو طير، حقيقية أو مرسومة). تصلح المناظر والسماء والبحر والزخارف والخطوط.\n'

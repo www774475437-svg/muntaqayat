@@ -199,7 +199,10 @@ class Monogram extends StatelessWidget {
   final int hue;
   final int points;
   final double size;
-  const Monogram({super.key, required this.name, this.hue = 0, this.points = 0, this.size = 44});
+
+  /// The member's account: when he has an accepted picture, it fills the circle in place of the letter.
+  final String uid;
+  const Monogram({super.key, required this.name, this.hue = 0, this.points = 0, this.size = 44, this.uid = ''});
 
   static String letter(String name) {
     var n = name.trim();
@@ -223,12 +226,40 @@ class Monogram extends StatelessWidget {
           gradient: RadialGradient(colors: [Color.lerp(ink, Colors.white, 0.18)!, ink], center: const Alignment(-0.3, -0.4), radius: 1.1),
           boxShadow: [BoxShadow(color: ink.withValues(alpha: 0.35), blurRadius: size * 0.18, offset: Offset(0, size * 0.06))],
         ),
-        child: Padding(
-          padding: EdgeInsets.only(bottom: size * 0.08),
-          child: Text(letter(name),
-              style: TextStyle(fontFamily: 'ArefRuqaa', fontSize: size * 0.5, height: 1, fontWeight: FontWeight.w700, color: const Color(0xFFFBF3DF))),
-        ),
+        child: _face(),
       ),
+    );
+  }
+
+  Widget _letter() => Padding(
+        padding: EdgeInsets.only(bottom: size * 0.08),
+        child: Text(letter(name), style: TextStyle(fontFamily: 'ArefRuqaa', fontSize: size * 0.5, height: 1, fontWeight: FontWeight.w700, color: const Color(0xFFFBF3DF))),
+      );
+
+  /// The accepted picture if there is one (from the storage repository's list: no database read), else the letter.
+  Widget _face() {
+    if (uid.isEmpty || uid == 'null' || !Vault.backgrounds) return _letter();
+    if (uid == Vault.ownUid && Vault.ownBytes != null) {
+      return ClipOval(child: Image.memory(Vault.ownBytes!, width: size, height: size, fit: BoxFit.cover, gaplessPlayback: true));
+    }
+    return FutureBuilder<Map<String, dynamic>>(
+      future: Vault.index(),
+      initialData: Vault.indexNow,
+      builder: (context, snap) {
+        final v = snap.data?[uid];
+        if (v == null) return _letter();
+        return ClipOval(
+          child: Image.network(
+            Vault.fileUrl(uid, v),
+            width: size,
+            height: size,
+            fit: BoxFit.cover,
+            gaplessPlayback: true,
+            errorBuilder: (_, __, ___) => _letter(),
+            loadingBuilder: (c, child, p) => p == null ? child : _letter(),
+          ),
+        );
+      },
     );
   }
 }
@@ -707,7 +738,7 @@ class _QawafiScreenState extends State<QawafiScreen> {
                       final c = Cloud.i;
                       openMember(context, uid: c.uid, name: c.name, publicId: c.publicId);
                     },
-                    child: Monogram(name: Cloud.i.signedIn ? Cloud.i.name : 'ق', hue: _n(Cloud.i.profile['hue']), points: _n(Cloud.i.profile['points']), size: 42),
+                    child: Monogram(name: Cloud.i.signedIn ? Cloud.i.name : 'ق', hue: _n(Cloud.i.profile['hue']), points: _n(Cloud.i.profile['points']), size: 42, uid: Cloud.i.signedIn ? '${Cloud.i.uid}' : ''),
                   ),
                 ),
               ]),
@@ -1163,7 +1194,7 @@ class _WallPageState extends State<WallPage> with TickerProviderStateMixin {
         if (p != null) ...[
           GestureDetector(
             onTap: () => openMember(context, uid: '${p['uid']}', name: '${p['name']}', publicId: '${p['publicId'] ?? ''}'),
-            child: Monogram(name: '${p['name']}', size: 34, hue: _n(p['hue'])),
+            child: Monogram(name: '${p['name']}', size: 34, hue: _n(p['hue']), uid: '${p['uid'] ?? ''}'),
           ),
           const SizedBox(width: 10),
         ],
@@ -1259,7 +1290,7 @@ class OwnPoemScreen extends StatelessWidget {
               borderRadius: BorderRadius.circular(16),
               onTap: () => openMember(context, uid: '${post['uid']}', name: '${post['name']}', publicId: '${post['publicId'] ?? ''}'),
               child: Row(children: [
-                Monogram(name: '${post['name']}', hue: _n(post['hue']), size: 46),
+                Monogram(name: '${post['name']}', hue: _n(post['hue']), size: 46, uid: '${post['uid'] ?? ''}'),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -1703,7 +1734,7 @@ class _MemberScreenState extends State<MemberScreen> {
     final joined = u['joined'];
     return Column(children: [
       const SizedBox(height: 8),
-      Monogram(name: name, hue: _n(u['hue']), points: _n(u['points']), size: 118),
+      Monogram(name: name, hue: _n(u['hue']), points: _n(u['points']), size: 118, uid: widget.uid),
       const SizedBox(height: 12),
       MarkedName(name, markOf(u), style: TextStyle(fontFamily: verseFont, fontSize: 32, fontWeight: FontWeight.w700, color: C.ink(context), height: 1.3)),
       if (titlesOf(u).isNotEmpty) ...[
@@ -2295,16 +2326,38 @@ class _EditMemberScreenState extends State<EditMemberScreen> {
     return Scaffold(
       appBar: AppBar(title: const Text('حرّر صفحتك')),
       body: ListView(padding: const EdgeInsets.fromLTRB(18, 4, 18, 60), children: [
-        Center(child: Monogram(name: name.text.isEmpty ? c.name : name.text, hue: hue, points: _n(c.profile['points']), size: 104)),
+        Center(
+          child: GestureDetector(
+            onTap: !Vault.backgrounds
+                ? null
+                : () async {
+                    await push2(context, const MyBackgroundScreen());
+                    if (mounted) setState(() {});
+                  },
+            child: Stack(clipBehavior: Clip.none, children: [
+              Monogram(name: name.text.isEmpty ? c.name : name.text, hue: hue, points: _n(c.profile['points']), size: 104, uid: '${c.uid}'),
+              if (Vault.backgrounds)
+                PositionedDirectional(
+                  bottom: 0,
+                  end: 0,
+                  child: Container(
+                    padding: const EdgeInsets.all(6),
+                    decoration: BoxDecoration(color: C.accent(context), shape: BoxShape.circle, border: Border.all(color: C.bg(context), width: 2)),
+                    child: const Icon(Icons.add_a_photo_outlined, size: 16, color: Colors.white),
+                  ),
+                ),
+            ]),
+          ),
+        ),
         const SizedBox(height: 8),
-        Text('حرف اسمك الأول يُكتب بخط الرقعة، فاختر لونه.', textAlign: TextAlign.center, style: TextStyle(color: C.muted(context))),
+        Text(Vault.backgrounds ? 'اضغط الدائرة لتضيف صورتك. وإلى أن تُقبل يظهر حرف اسمك الأول، فاختر لونه.' : 'حرف اسمك الأول يُكتب بخط الرقعة، فاختر لونه.', textAlign: TextAlign.center, style: TextStyle(color: C.muted(context))),
         if (Vault.backgrounds)
           Padding(
             padding: const EdgeInsets.only(top: 10),
             child: OutlinedButton.icon(
               onPressed: () => push(context, const MyBackgroundScreen()),
               icon: const Icon(Icons.wallpaper_rounded, size: 18),
-              label: Text(Cloud.i.isStaff ? 'خلفية صفحتك: أضف صورة أو غيّرها (تظهر فوراً)' : 'خلفية صفحتك: أضف صورة أو غيّرها (تظهر بعد مراجعة المشرف)'),
+              label: Text(Cloud.i.isStaff ? 'صورتك: أضفها أو غيّرها (تظهر فوراً في الدائرة وأعلى صفحتك)' : 'صورتك: أضفها أو غيّرها (تظهر في الدائرة وأعلى صفحتك بعد مراجعة المشرف)'),
             ),
           ),
         const SizedBox(height: 10),

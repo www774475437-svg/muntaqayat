@@ -278,7 +278,7 @@ class MyAccount extends StatelessWidget {
       if (Store.i.feature('pubOwn')) _row(context, Icons.inventory_2_outlined, 'مسودّاتي', 'شعرك المحفوظ عندك قبل نشره', () => push(context, const DraftsScreen())),
       if (c.blocked.isNotEmpty) _row(context, Icons.block_rounded, 'المحجوبون', 'من حجبتهم: لا ترى ما يكتبون', () => push(context, const BlockedUsersScreen())),
       _row(context, Icons.graphic_eq_rounded, 'القرّاء', 'قصائد بإلقاء أسامة النهاري وأسامة الواعظ', () => push(context, const RecitersScreen())),
-      if (Vault.backgrounds) _row(context, Icons.wallpaper_rounded, 'خلفية صفحتي', 'صورة من جهازك تظهر أعلى صفحتك', () => push(context, const MyBackgroundScreen())),
+      if (Vault.backgrounds) _row(context, Icons.wallpaper_rounded, 'صورتي', 'صورة من جهازك تظهر في دائرتك وأعلى صفحتك', () => push(context, const MyBackgroundScreen())),
       if (Cloud.i.isDev) _row(context, Icons.event_note_outlined, 'أبيات الأيام القادمة', 'راجع بيت اليوم لمئتَي يوم، وأبعد ما لا يناسب', () => push(context, const UpcomingDaysScreen())),
       if (Voices.available && Voices.reviewer) _row(context, Icons.mic_none_rounded, 'مراجعة الإلقاءات', 'ما أرسله القرّاء من إلقائهم وينتظر القبول', () => push(context, const VoiceReviewScreen())),
       if (Vault.backgrounds && Vault.reviewer) _row(context, Icons.image_search_outlined, 'مراجعة الصور', 'خلفيات القرّاء التي تنتظر القبول', () => push(context, const PendingBackgroundsScreen())),
