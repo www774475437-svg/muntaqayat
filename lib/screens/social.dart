@@ -586,6 +586,7 @@ class DeveloperHub extends StatelessWidget {
               SwitchListTile(contentPadding: EdgeInsets.zero, dense: true, value: Store.i.feature(k), onChanged: (v) => Store.i.setFeature(k, v), title: Text(t, style: const TextStyle(fontSize: 16)), subtitle: Text(sub)),
             const Divider(height: 28),
             Text('الصفحة الرئيسية: أظهر وأخفِ', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: C.accent(context))),
+            SwitchListTile(contentPadding: EdgeInsets.zero, dense: true, value: Store.i.feature('map'), onChanged: (v) => Store.i.setFeature('map', v), title: const Text('«خريطة الشعر» في «تصفّح»', style: TextStyle(fontSize: 16)), subtitle: const Text('إذا أطفأتها اختفت الخريطة عن القرّاء جميعاً')),
             SwitchListTile(contentPadding: EdgeInsets.zero, dense: true, value: Store.i.feature('dayRecital'), onChanged: (v) => Store.i.setFeature('dayRecital', v), title: const Text('سطر «إلقاء اليوم»', style: TextStyle(fontSize: 16)), subtitle: const Text('السطر الرفيع تحت بيت اليوم. إذا أطفأته اختفى عن الجميع.')),
             const Divider(height: 28),
             Text('مجلس الشعر: شغّل وأوقف', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: C.accent(context))),

@@ -133,6 +133,33 @@ class _ShellState extends State<Shell> with TickerProviderStateMixin {
   Timer? _rest;
   late final AnimationController _slide = AnimationController(vsync: this, duration: const Duration(milliseconds: 520), value: 1);
 
+  // While a finger slides along the bar: where the pill stands under it, counted in tabs.
+  double? _drag;
+  int get _hot => _drag == null ? tab : _drag!.round().clamp(0, _icons.length - 1);
+
+  void _dragTo(BuildContext context, double dx, double full) {
+    const pad = 6.0;
+    final item = (full - pad * 2) / _icons.length;
+    final rtl = Directionality.of(context) == TextDirection.rtl;
+    final x = rtl ? full - dx : dx;
+    final v = ((x - pad) / item - 0.5).clamp(0.0, _icons.length - 1.0);
+    final before = _hot;
+    setState(() => _drag = v);
+    if (_hot != before) HapticFeedback.selectionClick();
+  }
+
+  void _dragEnd() {
+    final to = _hot;
+    final at = _drag;
+    if (at == null) return;
+    if (to == tab) {
+      setState(() => _drag = null);
+      return;
+    }
+    _drag = null;
+    _go(to);
+  }
+
   static const _icons = [
     (Icons.wb_sunny_outlined, Icons.wb_sunny, 'اليوم'),
     (Icons.grid_view_outlined, Icons.grid_view_rounded, 'تصفّح'),
@@ -393,10 +420,18 @@ class _ShellState extends State<Shell> with TickerProviderStateMixin {
       animation: _slide,
       builder: (context, _) {
         final t = _slide.value;
-        final pos = from + (tab - from) * Curves.easeOutBack.transform(t);
-        final stretch = math.sin(math.pi * t) * item * 0.38 * (tab - from).abs().clamp(0, 1);
-        final squash = 1 - math.sin(math.pi * t) * 0.14;
-        return Stack(children: [
+        final held = _drag != null;
+        final pos = held ? _drag! : from + (tab - from) * Curves.easeOutBack.transform(t);
+        // under the finger the pill swells a little, like a lens gliding over the tabs
+        final stretch = held ? item * 0.16 : math.sin(math.pi * t) * item * 0.38 * (tab - from).abs().clamp(0, 1);
+        final squash = held ? 1.06 : 1 - math.sin(math.pi * t) * 0.14;
+        return GestureDetector(
+          behavior: HitTestBehavior.translucent,
+          onHorizontalDragStart: (d) => _dragTo(context, d.localPosition.dx, full),
+          onHorizontalDragUpdate: (d) => _dragTo(context, d.localPosition.dx, full),
+          onHorizontalDragEnd: (_) => _dragEnd(),
+          onHorizontalDragCancel: () => setState(() => _drag = null),
+          child: Stack(children: [
           PositionedDirectional(
             start: pad + pos * item - stretch / 2,
             top: pad + (62 * (1 - squash)) / 2,
@@ -404,9 +439,10 @@ class _ShellState extends State<Shell> with TickerProviderStateMixin {
             height: 62 * squash,
             child: DecoratedBox(
               decoration: BoxDecoration(
-                color: C.soft(context),
+                color: held ? Color.lerp(C.soft(context), Colors.white, 0.35) : C.soft(context),
                 borderRadius: BorderRadius.circular(34),
-                boxShadow: [BoxShadow(color: C.accent(context).withValues(alpha: 0.18 * math.sin(math.pi * t)), blurRadius: 16)],
+                border: held ? Border.all(color: Colors.white.withValues(alpha: 0.7), width: 1.2) : null,
+                boxShadow: [BoxShadow(color: C.accent(context).withValues(alpha: held ? 0.28 : 0.18 * math.sin(math.pi * t)), blurRadius: held ? 20 : 16)],
               ),
             ),
           ),
@@ -414,13 +450,14 @@ class _ShellState extends State<Shell> with TickerProviderStateMixin {
             padding: const EdgeInsets.all(pad),
             child: Row(children: [for (var i = 0; i < _icons.length; i++) _item(context, i)]),
           ),
-        ]);
+        ]),
+        );
       },
     );
   }
 
   Widget _item(BuildContext context, int i) {
-    final on = tab == i;
+    final on = _hot == i;
     final (icon, active, label) = _icons[i];
     final color = on ? C.accent(context) : C.ink(context);
     return Expanded(
