@@ -899,6 +899,44 @@ class _WallPageState extends State<WallPage> with TickerProviderStateMixin {
                 widget.onGone();
               }),
             ],
+            if (p != null && !it.own && !mine && c.can('تعديل الاقتباسات'))
+              row(s, Icons.edit_note_rounded, 'صحّح نصّه (إشراف)', () async {
+                final t = TextEditingController(text: [for (final l in it.lines) l.join('\n')].join('\n\n'));
+                final r = await showDialog<String>(
+                  context: context,
+                  builder: (d) => AlertDialog(
+                    title: const Text('تصحيح الاقتباس'),
+                    content: SingleChildScrollView(
+                      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text('كل بيت في سطرين (الصدر ثم العجز)، وبين كل بيتين سطر فارغ.', style: TextStyle(fontSize: 13.5, color: C.muted(d))),
+                        const SizedBox(height: 8),
+                        TextField(controller: t, maxLines: null, minLines: 3, style: const TextStyle(fontFamily: verseFont, fontSize: 19, height: 1.7)),
+                      ]),
+                    ),
+                    actions: [
+                      TextButton(onPressed: () => Navigator.pop(d), child: const Text('إلغاء')),
+                      FilledButton(onPressed: () => Navigator.pop(d, t.text), child: const Text('احفظ')),
+                    ],
+                  ),
+                );
+                if (r == null || !mounted) return;
+                final lines = <List<String>>[
+                  for (final b in r.trim().split(RegExp(r'\n\s*\n')))
+                    if (b.trim().isNotEmpty) [for (final h in b.split('\n')) if (h.trim().isNotEmpty) h.trim()].take(2).toList()
+                ];
+                final ok = await c.editQuote(p, lines);
+                if (!mounted) return;
+                if (ok) setState(() {});
+                toast(context, ok ? 'صُحّح الاقتباس' : 'تعذّر الحفظ');
+              }),
+            if (p != null && !mine && c.can('إخفاء الاقتباسات'))
+              row(s, p['modHidden'] == true ? Icons.visibility_outlined : Icons.visibility_off_outlined, p['modHidden'] == true ? 'أظهِره في «قوافي» (إشراف)' : 'أخفِه من «قوافي» بلا حذف (إشراف)', () async {
+                final on = p['modHidden'] != true;
+                final ok = await c.modHideQuote(p, on);
+                if (!mounted) return;
+                toast(context, ok ? (on ? 'أُخفي من «قوافي»' : 'عاد إلى «قوافي»') : 'تعذّر ذلك');
+                if (ok && on) widget.onGone();
+              }),
             if (p != null && (mine || c.can('مراجعة')))
               row(s, Icons.delete_outline_rounded, mine ? 'احذف منشوري' : 'احذفه (إشراف)', () async {
                 final ok = await c.deleteQuote('${p['id']}');
@@ -1966,7 +2004,7 @@ class _MemberScreenState extends State<MemberScreen> {
             for (final h in l) Text(Store.i.show(h), style: TextStyle(fontFamily: verseFont, fontSize: 21, height: 1.8, color: C.ink(context))),
         const SizedBox(height: 4),
         Row(children: [
-          if (p['hidden'] == true)
+          if (p['hidden'] == true || p['modHidden'] == true)
             Container(
               margin: const EdgeInsetsDirectional.only(end: 8),
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
@@ -1974,7 +2012,7 @@ class _MemberScreenState extends State<MemberScreen> {
               child: Row(mainAxisSize: MainAxisSize.min, children: [
                 Icon(Icons.visibility_off_outlined, size: 14, color: C.muted(context)),
                 const SizedBox(width: 4),
-                Text('مخفي', style: TextStyle(fontSize: 12.5, color: C.muted(context))),
+                Text(p['modHidden'] == true ? 'أخفاه الإشراف' : 'مخفي', style: TextStyle(fontSize: 12.5, color: C.muted(context))),
               ]),
             ),
           Expanded(
@@ -2163,7 +2201,7 @@ class _MemberScreenState extends State<MemberScreen> {
                 if (context.mounted) toast(context, ok ? 'وصل بلاغك إلى المشرفين' : 'تعذّر الإرسال');
               },
             ),
-          if (c.isDev && (mine || user != null))
+          if ((c.isDev || c.can('شارات')) && (mine || user != null))
             ListTile(
               leading: const Icon(Icons.workspace_premium_outlined, color: Color(0xFFB08A3E)),
               title: const Text('امنحه شارات'),
@@ -2259,7 +2297,16 @@ class _EditMemberScreenState extends State<EditMemberScreen> {
       body: ListView(padding: const EdgeInsets.fromLTRB(18, 4, 18, 60), children: [
         Center(child: Monogram(name: name.text.isEmpty ? c.name : name.text, hue: hue, points: _n(c.profile['points']), size: 104)),
         const SizedBox(height: 8),
-        Text('لا صور في التطبيق: حرف اسمك الأول يُكتب بخط الرقعة، فاختر لونه.', textAlign: TextAlign.center, style: TextStyle(color: C.muted(context))),
+        Text('حرف اسمك الأول يُكتب بخط الرقعة، فاختر لونه.', textAlign: TextAlign.center, style: TextStyle(color: C.muted(context))),
+        if (Vault.backgrounds)
+          Padding(
+            padding: const EdgeInsets.only(top: 10),
+            child: OutlinedButton.icon(
+              onPressed: () => push(context, const MyBackgroundScreen()),
+              icon: const Icon(Icons.wallpaper_rounded, size: 18),
+              label: Text(Cloud.i.isStaff ? 'خلفية صفحتك: أضف صورة أو غيّرها (تظهر فوراً)' : 'خلفية صفحتك: أضف صورة أو غيّرها (تظهر بعد مراجعة المشرف)'),
+            ),
+          ),
         const SizedBox(height: 10),
         Wrap(alignment: WrapAlignment.center, spacing: 8, runSpacing: 8, children: [
           for (var i = 0; i < inks.length; i++)

@@ -401,7 +401,7 @@ class _PoemScreenState extends State<PoemScreen> {
             ]),
           ),
           if (Store.i.developer) _review(context),
-          if (!Store.i.developer && Cloud.i.modCan('تحرير'))
+          if (!Store.i.developer && Cloud.i.canEditPoems)
             Padding(
               padding: const EdgeInsets.fromLTRB(18, 18, 18, 0),
               child: OutlinedButton.icon(

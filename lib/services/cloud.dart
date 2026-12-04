@@ -642,7 +642,8 @@ class Cloud extends ChangeNotifier {
   }
 
   // Readers' explanations live beside the quotes, marked «sharh», and stay out of the quote lists.
-  bool _notSharh(Doc d) => d['kind'] != 'sharh' && !isBlocked(d['uid']) && (d['hidden'] != true || d['uid'] == uid);
+  bool _notSharh(Doc d) =>
+      d['kind'] != 'sharh' && !isBlocked(d['uid']) && (d['hidden'] != true || d['uid'] == uid) && (d['modHidden'] != true || d['uid'] == uid || can('إخفاء الاقتباسات'));
 
   /// Whether this account carries a badge (the developer carries them all).
   bool hasTitle(String t) => isDev || ((grants['titles'] as List?)?.contains(t) ?? false);
@@ -862,7 +863,7 @@ class Cloud extends ChangeNotifier {
       final snap = await q.get();
       final docs = [
         for (final d in snap.docs)
-          if (d.data()['kind'] != 'sharh' && d.data()['hidden'] != true) {...d.data(), 'id': d.id}
+          if (d.data()['kind'] != 'sharh' && d.data()['hidden'] != true && (d.data()['modHidden'] != true || can('إخفاء الاقتباسات'))) {...d.data(), 'id': d.id}
       ];
       if (snap.docs.isNotEmpty) _wallLast = snap.docs.last;
       wallEnd = snap.docs.length < 40;
@@ -1536,6 +1537,47 @@ class Cloud extends ChangeNotifier {
     }
   }
 
+  /// Who may correct the book's own selections, and who the scholars' pieces and the diwans:
+  /// «تحرير» covers both, and each has a narrower power of its own.
+  bool get canEditPoems => modCan('تحرير') || modCan('تحرير المختارات');
+  bool get canEditPieces => modCan('تحرير') || modCan('تحرير الشواهد');
+
+  /// A supervisor with «تعديل الاقتباسات» corrects the text of a reader's quote in «قوافي».
+  Future<bool> editQuote(Doc q, List<List<String>> lines) async {
+    if (lines.isEmpty || !can('تعديل الاقتباسات')) return false;
+    final data = <String, dynamic>{
+      'a': lines.first[0],
+      'b': lines.first.length > 1 ? lines.first[1] : '',
+      'more': [
+        for (final l in lines.skip(1)) {'a': l[0], 'b': l.length > 1 ? l[1] : ''}
+      ],
+      'fixed': true,
+    };
+    try {
+      await _db.collection('quotes').doc('${q['id']}').update(data).timeout(const Duration(seconds: 15));
+      q.addAll(data);
+      logMod('تعديل اقتباس', 'q:${q['id']}:${q['uid']}', lines.first.join(' … '));
+      notifyListeners();
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// A supervisor with «إخفاء الاقتباسات» takes a quote out of «قوافي» without deleting it, or returns it.
+  Future<bool> modHideQuote(Doc q, bool on) async {
+    if (!can('إخفاء الاقتباسات')) return false;
+    try {
+      await _db.collection('quotes').doc('${q['id']}').update({'modHidden': on}).timeout(const Duration(seconds: 15));
+      q['modHidden'] = on;
+      logMod(on ? 'إخفاء اقتباس' : 'إظهار اقتباس', 'q:${q['id']}:${q['uid']}', '${q['a'] ?? ''} … ${q['b'] ?? ''}');
+      notifyListeners();
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// Who may edit the poems for memorizing: the developer, and a supervisor given «تحرير» or «متون».
   bool get canMatn => Store.i.developer || (!isDev && (can('تحرير') || can('متون')));
 
@@ -1630,6 +1672,9 @@ class Cloud extends ChangeNotifier {
     _db.collection('modlog').add({'uid': uid, 'email': user?.email ?? '', 'name': name, 'what': what, 'key': key, 'text': text.length > 160 ? text.substring(0, 160) : text, 'at': _now}).then((_) {}, onError: (_) {});
   }
 
+  /// The log is the developer's, and a supervisor's who was given «سجلّ المشرفين».
+  bool get canSeeLog => isDev || can('سجلّ المشرفين');
+
   Future<List<Doc>> modLog() async {
     try {
       return _docs(await _db.collection('modlog').orderBy('at', descending: true).limit(400).get());
@@ -1658,7 +1703,11 @@ class Cloud extends ChangeNotifier {
 
   /// Badges the developer gives a reader («الشارح», «المقتبس»…). Kept in
   /// «grants», which only the developer and the supervisors may change.
-  Future<bool> setTitles(String userUid, List<String> titles) => _mod(userUid, {'grants.titles': titles});
+  Future<bool> setTitles(String userUid, List<String> titles) async {
+    final ok = await _mod(userUid, {'grants.titles': titles});
+    if (ok) logMod('شارات', 'u:$userUid', titles.join('، '));
+    return ok;
+  }
 
   /// «gold» for the developer, «blue» for a subscriber, '' otherwise.
   String get mark => isDev ? 'gold' : (plus ? 'blue' : '');

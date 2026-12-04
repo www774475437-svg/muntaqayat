@@ -29,6 +29,9 @@ service cloud.firestore {
         // «منع من الخلفيات»: يمنع قارئاً من إضافة الخلفيات ويرفع المنع، ولا يمسّ غير ذلك.
         || (can('منع من الخلفيات') && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['grants'])
             && request.resource.data.grants.diff(resource.data.get('grants', {})).affectedKeys().hasOnly(['noBg']))
+        // «شارات»: يمنح الشارات وينزعها، ولا يمسّ غير ذلك.
+        || (can('شارات') && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['grants'])
+            && request.resource.data.grants.diff(resource.data.get('grants', {})).affectedKeys().hasOnly(['titles']))
         || (me(uid)
         && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['plus', 'plusHistory', 'banned', 'grants', 'publicId']));
       // «احذف حسابي»: يحذف القارئ سجلّه بنفسه.
@@ -50,6 +53,9 @@ service cloud.firestore {
         && request.resource.data.get('likers', []).size() <= 500;
       // صاحب الاقتباس يخفيه عن الناس أو يظهره.
       allow update: if signedIn() && resource.data.uid == request.auth.uid && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['hidden']);
+      // الإشراف: «تعديل الاقتباسات» يصحّح النص، و«إخفاء الاقتباسات» يخفي بلا حذف.
+      allow update: if can('تعديل الاقتباسات') && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['a', 'b', 'more', 'fixed']);
+      allow update: if can('إخفاء الاقتباسات') && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['modHidden']);
       allow delete: if can('مراجعة') || (signedIn() && resource.data.uid == request.auth.uid);
     }
     // عدد الإعجابات المشترك لكل قصيدة: يقرأه الجميع، ويُزاد فقط دفعةً كل ثلاث ساعات.
@@ -93,7 +99,7 @@ service cloud.firestore {
       // مشرف «تحرير»: تصحيحات النص واسم الشاعر في سجلّها الخاص.
       allow create, update: if id == 'edits' && can('تحرير');
       // مشرف «متون»: تحرير المنظومات (أبياتها وتشكيلها وترتيبها)، في سجلّ التصحيحات وفي سجلّات المنظومة الطويلة.
-      allow create, update: if id == 'edits' && can('متون');
+      allow create, update: if id == 'edits' && (can('متون') || can('تحرير المختارات') || can('تحرير الشواهد'));
       allow create, update: if id.matches('matn_.*') && (can('تحرير') || can('متون'));
       // مشرف «توقيت»: يرسل توقيته لينتظر الاعتماد. ومشرف «توقيت موثّق»: يعتمد ويظهر توقيته فوراً. ولا يحذفان تسجيلاً.
       allow create, update: if id == 'recitals' && can('توقيت') && (resource == null || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['pending']));
@@ -102,7 +108,8 @@ service cloud.firestore {
     // سجلّ المشرفين: يكتب كل واحد سطره، ويقرؤه المطوّر وحده.
     match /modlog/{id} {
       allow create: if signedIn() && request.resource.data.uid == request.auth.uid;
-      allow read, delete: if isDev();
+      allow read: if can('سجلّ المشرفين');
+      allow delete: if isDev();
     }
     // المنتدى: رسائل كل يوم في سجلّ واحد. يكتب فيه من يُسمح له الآن، والمشرفون («منتدى») يديرونه.
     function fState() { return get(/databases/$(database)/documents/forum/state).data; }

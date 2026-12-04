@@ -22,6 +22,7 @@ import 'mutun.dart';
 import 'poem.dart';
 import 'qawafi.dart' show titlePresets, earlyTitle, bronze, MemberScreen, DraftsScreen;
 import 'sharh.dart';
+import 'shawahid.dart' show ShahidPieceScreen;
 import 'pics.dart';
 import 'devplus.dart';
 import 'forum.dart' show ForumScreen;
@@ -2531,7 +2532,7 @@ class _ModerationScreenState extends State<ModerationScreen> {
 /// The developer adds supervisors by email and chooses what each may do.
 class ModsScreen extends StatelessWidget {
   const ModsScreen({super.key});
-  static const perms = ['حظر', 'إيقاف', 'بلاغات', 'رسائل', 'تصحيح', 'مراجعة', 'صور', 'منع من الخلفيات', 'حذف خلفية', 'توقيت', 'توقيت موثّق', 'إلقاء', 'توثيق', 'تحرير', 'متون', 'إخفاء'];
+  static const perms = ['حظر', 'إيقاف', 'بلاغات', 'رسائل', 'تصحيح', 'مراجعة', 'صور', 'منع من الخلفيات', 'حذف خلفية', 'توقيت', 'توقيت موثّق', 'إلقاء', 'توثيق', 'تحرير', 'تحرير المختارات', 'تحرير الشواهد', 'متون', 'إخفاء', 'تعديل الاقتباسات', 'إخفاء الاقتباسات', 'شارات', 'سجلّ المشرفين'];
 
   /// Every power a supervisor can be given.
   static List<String> get allPerms => [...perms, 'شواهد', for (final s in Library.shawahidScholars) 'شواهد: $s', 'كتب الشعر', 'منتدى'];
@@ -2557,6 +2558,12 @@ class ModsScreen extends StatelessWidget {
     'إلقاء': 'يراجع إلقاءات القرّاء المرسلة: يقبلها أو يردّها',
     'منتدى': 'يدير المنتدى',
     'متون': 'يحرّر المنظومات والمتون: يعدّل أبياتها ويشكّلها ويضيف ويرتّب',
+    'تحرير المختارات': 'يعدّل أبيات مختارات الكتاب وحدها (نصّها وتشكيلها واسم شاعرها)',
+    'تحرير الشواهد': 'يعدّل أبيات شواهد العلماء والدواوين وحدها',
+    'تعديل الاقتباسات': 'يصحّح نص اقتباس قارئ في «قوافي»',
+    'إخفاء الاقتباسات': 'يخفي اقتباساً من «قوافي» بلا حذف، ويعيده',
+    'شارات': 'يمنح القرّاء الشارات وينزعها',
+    'سجلّ المشرفين': 'يرى ما صنعه المشرفون كلهم',
   };
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -2703,13 +2710,39 @@ class _ModLogScreenState extends State<ModLogScreen> {
   late Future<List<Doc>> job = Cloud.i.modLog();
   String who = '';
 
+  /// The page of what a line of the log is about: the poem, the scholar's piece, the poem for
+  /// memorizing, or the reader — so a tap on the line opens what the supervisor changed.
+  static Widget? _target(String key) {
+    final k = key.split(':');
+    if (k.length < 2) return null;
+    switch (k[0]) {
+      case 'p':
+        final p = Library.byId[int.tryParse(k[1]) ?? -1];
+        return p == null ? null : PoemScreen(poem: p);
+      case 's':
+        final x = Library.shahidOf(key.substring(2));
+        return x == null ? null : ShahidPieceScreen(piece: x);
+      case 'm':
+        final id = key.substring(2);
+        for (final m in Library.mutun) {
+          if (m.id == id) return MatnScreen(matn: m);
+        }
+        return null;
+      case 'q':
+        return k.length > 2 && k[2].isNotEmpty ? MemberScreen(uid: k[2], name: '') : null;
+      case 'u':
+        return MemberScreen(uid: k[1], name: '');
+    }
+    return null;
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(
           title: const Text('سجلّ المشرفين'),
           actions: [IconButton(onPressed: () => setState(() => job = Cloud.i.modLog()), icon: const Icon(Icons.refresh_rounded))],
         ),
-        body: !Cloud.i.isDev
+        body: !Cloud.i.canSeeLog
             ? const EmptyNote(Icons.lock_outline_rounded, 'هذه الصفحة للمطوّر.')
             : FutureBuilder<List<Doc>>(
                 future: job,
@@ -2737,10 +2770,12 @@ class _ModLogScreenState extends State<ModLogScreen> {
                         padding: const EdgeInsets.only(bottom: 8),
                         child: SoftCard(
                           padding: const EdgeInsets.all(12),
+                          onTap: _target('${x['key'] ?? ''}') == null ? null : () => push(context, _target('${x['key']}')!),
                           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                             Row(children: [
                               Expanded(child: Text('${names['${x['uid']}']} — ${x['what']}', style: TextStyle(fontWeight: FontWeight.w700, color: C.ink(context)))),
                               Text(ago(x['at']), style: TextStyle(fontSize: 12.5, color: C.muted(context))),
+                              if (_target('${x['key'] ?? ''}') != null) Icon(Icons.chevron_left_rounded, size: 20, color: C.muted(context)),
                             ]),
                             if ('${x['text'] ?? ''}'.isNotEmpty)
                               Padding(padding: const EdgeInsets.only(top: 4), child: Text('${x['text']}', style: TextStyle(fontFamily: verseFont, fontSize: 17, color: C.ink(context)))),
