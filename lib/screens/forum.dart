@@ -866,6 +866,44 @@ class _ForumScreenState extends State<ForumScreen> {
   Doc? reply;
   Poem? poem;
   bool busy = false, loadingOlder = false;
+
+  // A tap on a quoted message takes the reader to it, and it glows for a moment.
+  final _keys = <String, GlobalKey>{};
+  List<Doc> _shown = const [];
+  String? _glow;
+
+  GlobalKey _keyOf(Doc m) => _keys.putIfAbsent('${m['id']}', () => GlobalKey());
+
+  Future<void> _jumpTo(Object? id) async {
+    final want = '$id';
+    final at = _shown.indexWhere((x) => '${x['id']}' == want);
+    if (id == null || at < 0) {
+      toast(context, f.hasOlder ? 'الرسالة أقدم مما حُمّل. اضغط «اعرض الأقدم» في الأعلى ثم أعد المحاولة.' : 'هذه الرسالة لم تعد موجودة.');
+      return;
+    }
+    // The list is built only near the screen: walk toward the message until it is built, then bring it in.
+    for (var n = 0; n < 60 && mounted; n++) {
+      final c = _keys[want]?.currentContext;
+      if (c != null) {
+        await Scrollable.ensureVisible(c, alignment: 0.4, duration: const Duration(milliseconds: 350), curve: Curves.easeOut);
+        if (!mounted) return;
+        HapticFeedback.selectionClick();
+        setState(() => _glow = want);
+        await Future.delayed(const Duration(milliseconds: 1400));
+        if (mounted && _glow == want) setState(() => _glow = null);
+        return;
+      }
+      if (!scroll.hasClients) return;
+      final pos = scroll.position;
+      // reversed list: older messages lie at larger offsets; guess the side from the indices on screen
+      final built = [for (var i = 0; i < _shown.length; i++) if (_keys['${_shown[i]['id']}']?.currentContext != null) i];
+      final older = built.isEmpty || at > built.last;
+      final to = (pos.pixels + (older ? 1 : -1) * pos.viewportDimension * 0.9).clamp(pos.minScrollExtent, pos.maxScrollExtent);
+      if (to == pos.pixels) break;
+      scroll.jumpTo(to);
+      await Future.delayed(const Duration(milliseconds: 16));
+    }
+  }
   bool searching = false;
   String sq = '';
   late Future<void> job;
@@ -1040,6 +1078,7 @@ class _ForumScreenState extends State<ForumScreen> {
                 for (final m in f.messages.reversed)
                   if (key.isEmpty || Ar.norm('${m['name'] ?? ''} ${m['text'] ?? ''} ${m['a'] ?? ''} ${m['b'] ?? ''}').contains(key)) m
               ];
+              _shown = list;
               return Column(children: [
                 if (searching)
                   Padding(
@@ -1108,8 +1147,12 @@ class _ForumScreenState extends State<ForumScreen> {
     final re = m['re'] as Map?;
     final hasVerse = m['a'] != null && '${m['a']}'.isNotEmpty;
     final marked = f.isStaff && f.flagged.containsKey(m['uid']);
-    return Padding(
+    final glow = _glow != null && _glow == '${m['id']}';
+    return AnimatedContainer(
+      key: _keyOf(m),
+      duration: const Duration(milliseconds: 300),
       padding: const EdgeInsets.only(bottom: 8),
+      decoration: BoxDecoration(color: glow ? C.accent(context).withValues(alpha: 0.16) : Colors.transparent, borderRadius: BorderRadius.circular(20)),
       child: Align(
         alignment: mine ? AlignmentDirectional.centerStart : AlignmentDirectional.centerEnd,
         child: ConstrainedBox(
@@ -1140,11 +1183,14 @@ class _ForumScreenState extends State<ForumScreen> {
                     ]),
                   ),
                   if (re != null)
-                    Container(
-                      margin: const EdgeInsets.only(top: 5),
-                      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-                      decoration: BoxDecoration(border: BorderDirectional(start: BorderSide(color: C.accent(context), width: 3)), color: C.bg(context).withValues(alpha: 0.5)),
-                      child: Text('${re['name']}: ${re['text']}', maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: C.muted(context))),
+                    GestureDetector(
+                      onTap: () => _jumpTo(re['id']),
+                      child: Container(
+                        margin: const EdgeInsets.only(top: 5),
+                        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+                        decoration: BoxDecoration(border: BorderDirectional(start: BorderSide(color: C.accent(context), width: 3)), color: C.bg(context).withValues(alpha: 0.5)),
+                        child: Text('${re['name']}: ${re['text']}', maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: C.muted(context))),
+                      ),
                     ),
                   if (m['pic'] != null) PicView('${m['pic']}'),
                   if (hasVerse)
