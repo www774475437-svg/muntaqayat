@@ -33,6 +33,51 @@ class _EditPieceState extends State<EditPieceScreen> {
     for (final l in widget.lines) [for (final h in l) TextEditingController(text: h)]
   ];
 
+  /// Which original verse each row was (-1 for a verse added here): an emptied half keeps the original.
+  late final _from = [for (var i = 0; i < widget.lines.length; i++) i];
+  bool _changed = false;
+
+  void _add(int at) => setState(() {
+        _lines.insert(at, [TextEditingController(), TextEditingController()]);
+        _from.insert(at, -1);
+        _changed = true;
+      });
+
+  void _move(int i, int to) {
+    if (to < 0 || to >= _lines.length) return;
+    setState(() {
+      _lines.insert(to, _lines.removeAt(i));
+      _from.insert(to, _from.removeAt(i));
+      _changed = true;
+    });
+  }
+
+  Future<void> _remove(int i) async {
+    if (_lines.length <= 1) {
+      toast(context, 'لا يُحذف البيت الوحيد. لإخفاء القطعة كلها استعمل «إخفاء».');
+      return;
+    }
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: const Text('حذف البيت'),
+        content: Text('يُحذف البيت ${Ar.num(i + 1)} من هذه القطعة عند كل القرّاء (و«أرجِع الأصل» يعيده). أتحذفه؟'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('لا')),
+          FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('احذف')),
+        ],
+      ),
+    );
+    if (yes != true || !mounted) return;
+    setState(() {
+      for (final c in _lines.removeAt(i)) {
+        c.dispose();
+      }
+      _from.removeAt(i);
+      _changed = true;
+    });
+  }
+
   @override
   void dispose() {
     _poet.dispose();
@@ -62,12 +107,25 @@ class _EditPieceState extends State<EditPieceScreen> {
 
   void _save() {
     // An emptied hemistich keeps what it had: a verse never loses a half by mistake.
-    final lines = [
-      for (var i = 0; i < _lines.length; i++)
-        [
-          for (var j = 0; j < _lines[i].length; j++) _lines[i][j].text.trim().isEmpty ? widget.lines[i][j] : _lines[i][j].text.trim()
-        ]
-    ];
+    final lines = <List<String>>[];
+    for (var i = 0; i < _lines.length; i++) {
+      final o = _from[i];
+      final row = <String>[];
+      for (var j = 0; j < _lines[i].length; j++) {
+        final t = _lines[i][j].text.trim();
+        if (t.isNotEmpty) {
+          row.add(t);
+        } else if (o >= 0 && j < widget.lines[o].length) {
+          row.add(widget.lines[o][j]);
+        }
+      }
+      // a new verse left empty is dropped
+      if (row.isNotEmpty) lines.add(row);
+    }
+    if (lines.isEmpty) {
+      toast(context, 'لا أبيات تُحفظ.');
+      return;
+    }
     final poet = _poet.text.trim();
     _send(poet: poet.isEmpty ? widget.poet : poet, lines: lines);
   }
@@ -88,7 +146,7 @@ class _EditPieceState extends State<EditPieceScreen> {
     return Scaffold(
       appBar: AppBar(title: const Text('تحرير')),
       body: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 40), children: [
-        Text('عدّل اسم الشاعر أو نصّ الأبيات وتشكيلها ثم احفظ.', style: TextStyle(fontSize: 14.5, color: C.muted(context))),
+        Text('عدّل اسم الشاعر (لنقل القطعة إلى شاعر آخر اكتب اسمه أو اختره)، أو نصّ الأبيات وتشكيلها، وأضف بيتاً أو احذفه أو غيّر ترتيبه بالأزرار بجانب كل بيت، ثم احفظ.', style: TextStyle(fontSize: 14.5, color: C.muted(context))),
         const SizedBox(height: 14),
         TextField(controller: _poet, onChanged: (_) => setState(() {}), style: const TextStyle(fontSize: 18), decoration: _box(context, 'اسم الشاعر')),
         // Names the app already has: a tap writes the name exactly, so the piece joins that poet's page.
@@ -124,8 +182,17 @@ class _EditPieceState extends State<EditPieceScreen> {
         }),
         for (var i = 0; i < _lines.length; i++) ...[
           Padding(
-            padding: const EdgeInsets.fromLTRB(6, 18, 6, 8),
-            child: Text('البيت ${Ar.num(i + 1)}', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: C.accent(context))),
+            padding: const EdgeInsets.fromLTRB(6, 14, 0, 4),
+            child: Row(children: [
+              Expanded(
+                child: Text(_from[i] < 0 ? 'البيت ${Ar.num(i + 1)} (جديد)' : 'البيت ${Ar.num(i + 1)}',
+                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: C.accent(context))),
+              ),
+              IconButton(tooltip: 'قدّمه', visualDensity: VisualDensity.compact, onPressed: i == 0 ? null : () => _move(i, i - 1), icon: const Icon(Icons.arrow_upward_rounded, size: 20)),
+              IconButton(tooltip: 'أخّره', visualDensity: VisualDensity.compact, onPressed: i == _lines.length - 1 ? null : () => _move(i, i + 1), icon: const Icon(Icons.arrow_downward_rounded, size: 20)),
+              IconButton(tooltip: 'أضف بيتاً بعده', visualDensity: VisualDensity.compact, onPressed: () => _add(i + 1), icon: const Icon(Icons.add_rounded, size: 21)),
+              IconButton(tooltip: 'احذفه', visualDensity: VisualDensity.compact, onPressed: () => _remove(i), icon: const Icon(Icons.delete_outline_rounded, size: 20, color: Color(0xFFB3261E))),
+            ]),
           ),
           for (var j = 0; j < _lines[i].length; j++)
             Padding(
@@ -138,7 +205,14 @@ class _EditPieceState extends State<EditPieceScreen> {
               ),
             ),
         ],
-        const SizedBox(height: 18),
+        const SizedBox(height: 10),
+        OutlinedButton.icon(onPressed: () => _add(_lines.length), icon: const Icon(Icons.add_rounded), label: const Text('أضف بيتاً في الآخر')),
+        if (_changed)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text('غيّرتَ عدد الأبيات أو ترتيبها: اضغط «حفظ» ليصل ذلك إلى القرّاء.', style: TextStyle(fontSize: 13.5, color: C.muted(context))),
+          ),
+        const SizedBox(height: 14),
         FilledButton.icon(
           style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 14)),
           onPressed: busy ? null : _save,

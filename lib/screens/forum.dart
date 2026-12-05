@@ -68,6 +68,11 @@ class Forum extends ChangeNotifier {
   /// Days loaded so far (newest first is today), each with its messages.
   final Map<int, List<Doc>> days = {};
   int oldestDay = today;
+
+  /// The last messages of the whole forum (up to about a hundred, across days), kept in one
+  /// record: whoever opens the forum reads it once and sees a full page at once.
+  List<Doc> recent = [];
+  static const _recentKeep = 100;
   int _part = 0;
   StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _sub;
   Future<void>? _peek;
@@ -110,11 +115,43 @@ class Forum extends ChangeNotifier {
   List<Doc> get messages {
     final keys = days.keys.toList()..sort();
     final limit = _now - keepDays * 86400000;
-    return [
+    final seen = <Object?>{};
+    final out = <Doc>[
       for (final k in keys)
         for (final m in days[k]!)
-          if (_n(m['at']) > limit && !Cloud.i.isBlocked(m['uid']) && !gone.contains(m['id'])) m
+          if (_n(m['at']) > limit && !Cloud.i.isBlocked(m['uid']) && !gone.contains(m['id']) && seen.add(m['id'])) m
     ];
+    // what the record of the last messages holds from days not read here yet
+    var more = false;
+    for (final m in recent) {
+      final d = _n(m['at']) ~/ 86400000;
+      if (days.containsKey(d) || _n(m['at']) <= limit || Cloud.i.isBlocked(m['uid']) || gone.contains(m['id']) || !seen.add(m['id'])) continue;
+      out.add(m);
+      more = true;
+    }
+    if (more) out.sort((a, b) => _n(a['at']).compareTo(_n(b['at'])));
+    return out;
+  }
+
+  /// One read of the record of the last messages (only when the forum page itself is opened).
+  Future<void> loadRecent() async {
+    try {
+      final d = await _col.doc('recent').get();
+      recent = [for (final m in d.data()?['msgs'] as List? ?? []) Map<String, dynamic>.from(m as Map)]..sort((a, b) => _n(a['at']).compareTo(_n(b['at'])));
+      // the record grows by one with each message; a supervisor trims it back when it passes the mark
+      if (isStaff && recent.isEmpty) {
+        // first time: the supervisor's phone fills it from what it already holds
+        final all = messages;
+        recent = [
+          for (final m in all.sublist(all.length > _recentKeep ? all.length - _recentKeep : 0)) {...m}..remove('part')
+        ];
+        if (recent.isNotEmpty) _col.doc('recent').set({'msgs': recent}).catchError((_) {});
+      } else if (isStaff && recent.length > _recentKeep + 50) {
+        recent = recent.sublist(recent.length - _recentKeep);
+        _col.doc('recent').set({'msgs': recent}).catchError((_) {});
+      }
+      notifyListeners();
+    } catch (_) {}
   }
 
   /// Messages the supervisors deleted from a day that phones already keep.
@@ -469,6 +506,9 @@ class Forum extends ChangeNotifier {
       await _col.doc('d${today}_$_part').set({
         'msgs': FieldValue.arrayUnion([m])
       }, SetOptions(merge: true));
+      _col.doc('recent').set({
+        'msgs': FieldValue.arrayUnion([m])
+      }, SetOptions(merge: true)).catchError((_) {});
       _p?.setInt('forumLast:${Cloud.i.uid}', _now);
       (days[today] ??= []).removeWhere((x) => x['id'] == m['id']);
       days[today]!.add({...m, 'part': _part});
@@ -553,6 +593,12 @@ class Forum extends ChangeNotifier {
         k++;
       }
       days[day]?.removeWhere((x) => x['id'] == m['id']);
+      // out of the record of the last messages too
+      final r = [for (final x in recent) if (x['id'] == m['id']) x];
+      if (r.isNotEmpty) {
+        recent.removeWhere((x) => x['id'] == m['id']);
+        _col.doc('recent').update({'msgs': FieldValue.arrayRemove(r..forEach((x) => x.remove('part')))}).catchError((_) {});
+      }
       if (day < today) {
         _keep(day);
         // other phones keep that day: the supervisors' list of deleted messages hides it there
@@ -918,7 +964,9 @@ class _ForumScreenState extends State<ForumScreen> {
   Future<void> _open() async {
     await f.refresh();
     if (!mounted || f.blocked) return;
-    if (f.days.length < 2) await f.loadOlder();
+    await f.loadRecent();
+    if (!mounted) return;
+    if (f.days.length < 2 && f.messages.length < 20) await f.loadOlder();
     f.watch();
     f.sweep();
     WidgetsBinding.instance.addPostFrameCallback((_) => _notes());

@@ -122,11 +122,13 @@ service cloud.firestore {
     }
     function fDay(id) { return id.matches('d[0-9]+_[0-9]+'); }
     match /forum/{id} {
-      allow read: if id == 'state' || fDay(id) || fMod();
+      allow read: if id == 'state' || id == 'recent' || fDay(id) || fMod();
       // الإعدادات التي للمطوّر وحده لا يغيّرها المشرف.
       allow write: if isDev() || (fMod() && (id != 'state' || !request.resource.data.diff(resource.data).affectedKeys().hasAny(['who', 'openUntil', 'auto', 'gap', 'newbie'])));
       allow create: if fDay(id) && fMaySend() && request.resource.data.msgs.size() == 1;
-      allow update: if (fDay(id) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['msgs'])
+      // آخر الرسائل في سجلّ واحد: يُقرأ مرة عند فتح المنتدى. يضيف إليه المرسل رسالته، ويحذف صاحب الرسالة رسالته.
+      allow create: if id == 'recent' && fMaySend() && request.resource.data.msgs.size() == 1;
+      allow update: if ((fDay(id) || id == 'recent') && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['msgs'])
           && ((fMaySend() && request.resource.data.msgs.size() == resource.data.msgs.size() + 1)
               // حذف العضو رسالته
               || (signedIn() && request.resource.data.msgs.size() == resource.data.msgs.size() - 1)))
