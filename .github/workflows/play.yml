@@ -2,10 +2,9 @@ name: Google Play
 
 # Sends the newest built bundle to the closed-testing track on Google Play (no stored key:
 # GitHub proves who it is to Google, which lends a short-lived token).
+# Runs only when asked (the developer says «ارفعه إلى جوجل بلاي»): by hand, or by a change to this file.
 on:
-  workflow_run:
-    workflows: ['Build APK and website']
-    types: [completed]
+  workflow_dispatch:
   push:
     paths: ['.github/workflows/play.yml']
 
@@ -15,7 +14,6 @@ permissions:
 
 jobs:
   upload:
-    if: github.event_name == 'push' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     steps:
       - id: auth
