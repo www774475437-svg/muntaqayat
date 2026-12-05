@@ -1,0 +1,51 @@
+name: Google Play
+
+# Sends the newest built bundle to the closed-testing track on Google Play (no stored key:
+# GitHub proves who it is to Google, which lends a short-lived token).
+on:
+  workflow_run:
+    workflows: ['Build APK and website']
+    types: [completed]
+  push:
+    paths: ['.github/workflows/play.yml']
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  upload:
+    if: github.event_name == 'push' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - id: auth
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/581548975960/locations/global/workloadIdentityPools/github/providers/github
+          service_account: play-upload@muntaqayat.iam.gserviceaccount.com
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/androidpublisher
+      - name: Upload to closed testing
+        env:
+          TOKEN: ${{ steps.auth.outputs.access_token }}
+          PKG: com.muntaqayat.muntaqayat
+          REPO: ${{ github.repository }}
+        run: |
+          set -e
+          curl -sfL -o app.aab "https://github.com/$REPO/releases/latest/download/muntaqayat.aab"
+          ls -l app.aab
+          A="https://androidpublisher.googleapis.com/androidpublisher/v3/applications/$PKG"
+          H="Authorization: Bearer $TOKEN"
+          EDIT=$(curl -s -X POST -H "$H" "$A/edits" | tee edit.json | python3 -c "import sys,json;print(json.load(sys.stdin).get('id',''))")
+          if [ -z "$EDIT" ]; then cat edit.json; exit 1; fi
+          curl -s -X POST -H "$H" -H "Content-Type: application/octet-stream" --data-binary @app.aab \
+            "https://androidpublisher.googleapis.com/upload/androidpublisher/v3/applications/$PKG/edits/$EDIT/bundles?uploadType=media" > up.json
+          cat up.json
+          CODE=$(python3 -c "import json;print(json.load(open('up.json')).get('versionCode',''))")
+          test -n "$CODE"
+          curl -s -X PUT -H "$H" -H "Content-Type: application/json" "$A/edits/$EDIT/tracks/alpha" \
+            -d "{\"track\":\"alpha\",\"releases\":[{\"versionCodes\":[\"$CODE\"],\"status\":\"completed\"}]}" | tee track.json
+          grep -q '"versionCodes"' track.json
+          curl -s -X POST -H "$H" "$A/edits/$EDIT:commit" | tee commit.json
+          grep -q '"id"' commit.json
+          echo "Sent build $CODE to closed testing"
