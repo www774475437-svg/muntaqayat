@@ -16,7 +16,7 @@ import '../services/words.dart';
 import 'extras.dart' show AnswerOfDay;
 import 'golden.dart';
 import 'devplus.dart' show AnnouncementBar;
-import 'khatma.dart' show TodayCards;
+import 'khatma.dart' show TodayCards, UpcomingDaysScreen;
 import 'proverbs_quiz.dart';
 
 class TodayScreen extends StatelessWidget {
@@ -171,6 +171,45 @@ class TodayScreen extends StatelessWidget {
             IconButton(tooltip: 'مشاركة', visualDensity: VisualDensity.compact, iconSize: 19, onPressed: () => shareSheet(context, day, day.firstVerse), icon: Icon(Icons.ios_share_rounded, color: C.ink(context))),
           ]),
         ),
+        // Developer only: take today's verse out (the next one takes its day for every reader),
+        // or open the coming days to read ahead and take out what does not suit.
+        if (Store.i.developer)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 2, 16, 4),
+            child: Row(children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(foregroundColor: const Color(0xFFB3261E), side: const BorderSide(color: Color(0x55B3261E))),
+                  onPressed: () async {
+                    final yes = await showDialog<bool>(
+                      context: context,
+                      builder: (d) => AlertDialog(
+                        title: const Text('تغيير بيت اليوم'),
+                        content: const Text('يُبعَد هذا البيت عن «بيت اليوم» و«بيت الذهب»، ويحلّ محله البيت الذي بعده عند كل القرّاء. أتغيّره؟'),
+                        actions: [
+                          TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('لا')),
+                          FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('غيّره')),
+                        ],
+                      ),
+                    );
+                    if (yes != true) return;
+                    Store.i.setDaySkip({...Store.i.daySkip, day.id});
+                    if (context.mounted) toast(context, 'تغيّر بيت اليوم عند القرّاء');
+                  },
+                  icon: const Icon(Icons.swap_horiz_rounded, size: 18),
+                  label: const Text('غيّر بيت اليوم'),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const UpcomingDaysScreen())),
+                  icon: const Icon(Icons.event_note_outlined, size: 18),
+                  label: const Text('الأيام القادمة'),
+                ),
+              ),
+            ]),
+          ),
         const TodayCards(),
         const MajlisCard(),
         if (season() case final se?) ...[
