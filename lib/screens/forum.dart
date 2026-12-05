@@ -573,6 +573,7 @@ class Forum extends ChangeNotifier {
 
   Future<bool> delete(Doc m) async {
     final day = _n(m['at']) ~/ 86400000;
+    Map? kept;
     try {
       var k = 0;
       while (k < 40) {
@@ -587,6 +588,7 @@ class Forum extends ChangeNotifier {
                 if (x['id'] != m['id']) x
             ]
           });
+          kept = {...list.firstWhere((x) => x['id'] == m['id']), 'part': k};
           return 1;
         });
         if (done != 0) break;
@@ -603,6 +605,10 @@ class Forum extends ChangeNotifier {
         _keep(day);
         // other phones keep that day: the supervisors' list of deleted messages hides it there
         if (isStaff) _col.doc('state').update({'gone': FieldValue.arrayUnion(['${m['id']}'])}).catchError((_) {});
+      }
+      // another's message deleted by a supervisor: in the supervisors' log, with the message, to be put back if wrong
+      if (kept != null && m['uid'] != Cloud.i.uid) {
+        Cloud.i.logMod('حذف رسالة', 'u:${m['uid']}', _short('${m['text'] ?? ''}'), before: kept, target: '${m['name'] ?? ''}');
       }
       notifyListeners();
       return true;
@@ -1175,7 +1181,7 @@ class _ForumScreenState extends State<ForumScreen> {
                                           await f.loadOlder();
                                           if (mounted) setState(() => loadingOlder = false);
                                         },
-                                  label: Text(loadingOlder ? 'يحمّل…' : (list.isEmpty ? 'لا رسائل اليوم. اعرض الأقدم' : 'اعرض الأقدم'), style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w700)),
+                                  label: Text(loadingOlder ? 'يحمّل…' : (list.isEmpty ? 'لا رسائل اليوم. اعرض الأقدم' : 'عرض المزيد'), style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w700)),
                                 ),
                               );
                             }
@@ -1503,8 +1509,18 @@ class _ForumScreenState extends State<ForumScreen> {
                 title: const Text('حذف الرسالة', style: TextStyle(color: forumRed)),
                 onTap: () async {
                   Navigator.pop(c);
+                  var why = '';
+                  if (!mine && !f.isDev) {
+                    if (!Cloud.i.dangerOk()) {
+                      toast(context, Cloud.i.limitNote);
+                      return;
+                    }
+                    final w = await _askText(context, 'سبب الحذف', hint: 'يراه المطوّر في سجلّ المشرفين', lines: 2);
+                    if (w == null || w.trim().isEmpty) return;
+                    why = w.trim();
+                  }
                   final ok = await f.delete(m);
-                  if (ok && !mine) f._log('حذف رسالة', '${m['uid']}', '${m['name']}', '', body);
+                  if (ok && !mine) f._log('حذف رسالة', '${m['uid']}', '${m['name']}', why, body);
                   if (context.mounted) toast(context, ok ? 'حُذفت.' : 'تعذّر الحذف.');
                 },
               ),

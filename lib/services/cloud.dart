@@ -525,6 +525,7 @@ class Cloud extends ChangeNotifier {
         _p.setStringList('bannedDevices', List<String>.from(a['bannedDevices'] as List? ?? []));
         _p.setString('mods', a['mods'] is String ? a['mods'] as String : '{}');
         _p.setString('modNames', a['modNames'] is String ? a['modNames'] as String : '{}');
+        _p.setString('modx', a['modx'] is String ? a['modx'] as String : '{}');
         if (a['mutedReporters'] is List) _p.setStringList('mutedReporters', List<String>.from(a['mutedReporters'] as List));
         if (a['acceptedSharh'] is List) _p.setStringList('acceptedSharh', List<String>.from(a['acceptedSharh'] as List));
         if (a['ann'] is String) _p.setString('ann', a['ann'] as String);
@@ -576,6 +577,7 @@ class Cloud extends ChangeNotifier {
         'bannedDevices': bannedDevices,
         'mods': jsonEncode(mods),
         'modNames': jsonEncode(modNames),
+        'modx': jsonEncode(modx),
         'mutedReporters': mutedReporters,
         'acceptedSharh': acceptedSharh,
         'ann': _p.getString('ann') ?? '{}',
@@ -583,7 +585,8 @@ class Cloud extends ChangeNotifier {
         'at': _now,
       });
       // The supervisors as a map, for the server rules to read.
-      await _db.collection('config').doc('mods').set({'list': mods, 'at': _now});
+      // What each one may really do (templates added, the expired and the stopped left out), for the server rules.
+      await _db.collection('config').doc('mods').set({'list': {for (final k in mods.keys) k: permsOf(k)}, 'at': _now});
       _p.setBool('cfgDirty', false);
       _p.setInt('cfgAt', _now);
     } catch (_) {}
@@ -835,8 +838,16 @@ class Cloud extends ChangeNotifier {
       notifyListeners();
       return true;
     }
+    Doc? was;
+    for (final x in [...?_feed, ...?_wall]) {
+      if (x['id'] == id) was = x;
+    }
     try {
       await _db.collection('quotes').doc(id).delete();
+      // a supervisor deleting another's quote: kept in the log so the developer can put it back
+      if (was != null && was['uid'] != uid) {
+        logMod('حذف اقتباس', 'q:$id:${was['uid']}', '${was['a'] ?? ''} … ${was['b'] ?? ''}', before: {for (final e in was.entries) if (e.key != 'id' && e.value is! Timestamp) e.key: e.value});
+      }
       _feed?.removeWhere((x) => x['id'] == id);
       _wall?.removeWhere((x) => x['id'] == id);
       notifyListeners();
@@ -1444,7 +1455,7 @@ class Cloud extends ChangeNotifier {
         'shShown': state > 0 ? FieldValue.arrayUnion([id]) : FieldValue.arrayRemove([id]),
         'shHidden': state < 0 ? FieldValue.arrayUnion([id]) : FieldValue.arrayRemove([id]),
       }).timeout(const Duration(seconds: 15));
-      logMod(state > 0 ? 'إظهار' : (state < 0 ? 'إخفاء مقطع' : 'إعادة إلى المسودة'), 's:$id', _pieceText(id));
+      logMod(state > 0 ? 'إظهار' : (state < 0 ? 'إخفاء مقطع' : 'إعادة إلى المسودة'), 's:$id', _pieceText(id), before: {'state': before});
       return true;
     } catch (_) {
       Store.i.setShahid(id, before);
@@ -1481,8 +1492,78 @@ class Cloud extends ChangeNotifier {
     if (isDev) return true;
     if (!signedIn) return false;
     final m = mods;
-    return ((m[user!.email] as List?)?.contains(what) ?? false) || ((m[uid] as List?)?.contains(what) ?? false);
+    final e = '${user!.email}'.toLowerCase();
+    return (m.containsKey(e) && permsOf(e).contains(what)) || (m.containsKey(uid) && permsOf(uid).contains(what));
   }
+
+  // ------------------------------------------------------------ supervision: templates, time, limits, the emergency stop
+
+  /// Everything about the supervisors beyond their own powers, kept as one text with the app's settings:
+  /// 'tpl' name → powers, 'mt' supervisor → his templates, 'exp' supervisor → when his supervision ends,
+  /// 'lim' supervisor → how many dangerous acts a day, 'rev' supervisors whose edits wait for the developer,
+  /// 'stop' every supervisor stopped at once, 'note' the developer's word about each.
+  Map<String, dynamic> get modx {
+    try {
+      return Map<String, dynamic>.from(jsonDecode(_p.getString('modx') ?? '{}') as Map);
+    } catch (_) {
+      return {};
+    }
+  }
+
+  void setModx(String part, Object? value) {
+    final x = modx;
+    value == null ? x.remove(part) : x[part] = value;
+    _p.setString('modx', jsonEncode(x));
+    notifyListeners();
+    _schedulePush();
+  }
+
+  /// One supervisor's entry in a part of [modx] (null takes it away).
+  void setModxOf(String part, String who, Object? value) {
+    final m = Map<String, dynamic>.from(modx[part] as Map? ?? {});
+    value == null ? m.remove(who) : m[who] = value;
+    setModx(part, m);
+  }
+
+  Map<String, List<String>> get templates => {
+        for (final e in (modx['tpl'] as Map? ?? {}).entries) '${e.key}': [for (final p in e.value as List) '$p']
+      };
+  List<String> templatesOf(String who) => [for (final t in ((modx['mt'] as Map?)?[who] as List? ?? [])) '$t'];
+  int? expiryOf(String who) => ((modx['exp'] as Map?)?[who] as num?)?.toInt();
+  int? limitOf(String who) => ((modx['lim'] as Map?)?[who] as num?)?.toInt();
+  bool reviewOf(String who) => (modx['rev'] as List? ?? []).contains(who);
+  bool get modsStopped => modx['stop'] == true;
+  bool expired(String who) {
+    final e = expiryOf(who);
+    return e != null && e < _now;
+  }
+
+  /// What one supervisor may really do: his own powers and his templates', unless his time ended or all are stopped.
+  List<String> permsOf(String who) {
+    if (modsStopped || expired(who)) return const [];
+    final t = templates;
+    return {
+      for (final p in mods[who] as List? ?? []) '$p',
+      for (final n in templatesOf(who)) ...?t[n],
+    }.toList();
+  }
+
+  /// The supervisor's key here: his account if the developer chose him from his page, else his email.
+  String get myModKey => mods.containsKey(uid) ? uid : '${user?.email ?? ''}'.toLowerCase();
+
+  /// Do this supervisor's edits wait for the developer before readers see them?
+  bool get myEditsWait => !isDev && signedIn && reviewOf(myModKey);
+
+  /// A dangerous act (ban, stop, delete): counted for the day; false when his daily limit is reached.
+  bool dangerOk() {
+    if (isDev || !signedIn) return true;
+    final l = limitOf(myModKey);
+    if (l != null && _count('danger') >= l) return false;
+    _bump('danger');
+    return true;
+  }
+
+  String get limitNote => 'بلغتَ حدّك اليومي من الحظر والإيقاف والحذف (${Ar.num(limitOf(myModKey) ?? 0)}). راسل المطوّر في «رسائل المشرفين».';
 
   /// Whether the editing tools show here: the developer with his tools opened, or a supervisor given this power.
   bool modCan(String what) => Store.i.developer || (!isDev && can(what));
@@ -1515,6 +1596,12 @@ class Cloud extends ChangeNotifier {
   /// One small write, so the developer and the supervisors do not undo each other.
   Future<bool> setEdit(String key, {String? poet, List<List<String>>? lines, String note = ''}) async {
     final before = Store.i.edits[key];
+    final after = poet == null && lines == null ? null : {'poet': poet ?? '', 'lines': lines ?? const []};
+    if (myEditsWait) {
+      // a supervisor on trial: his edit waits in the log until the developer accepts it
+      logMod('تحرير بانتظار الموافقة', key, note, before: before, after: after, pending: true);
+      return true;
+    }
     Store.i.setEdit(key, poet: poet, lines: lines);
     try {
       final doc = _db.collection('config').doc('edits');
@@ -1529,7 +1616,7 @@ class Cloud extends ChangeNotifier {
           'at': _now,
         }, SetOptions(merge: true)).timeout(const Duration(seconds: 15));
       }
-      logMod(poet == null && lines == null ? 'إرجاع الأصل' : 'تحرير', key, note);
+      logMod(poet == null && lines == null ? 'إرجاع الأصل' : 'تحرير', key, note, before: before, after: after, keepBefore: true);
       return true;
     } catch (_) {
       before == null ? Store.i.setEdit(key) : Store.i.setEdit(key, poet: before['poet'] as String?, lines: Store.linesOf(before['lines']));
@@ -1556,7 +1643,12 @@ class Cloud extends ChangeNotifier {
     try {
       await _db.collection('quotes').doc('${q['id']}').update(data).timeout(const Duration(seconds: 15));
       q.addAll(data);
-      logMod('تعديل اقتباس', 'q:${q['id']}:${q['uid']}', lines.first.join(' … '));
+      logMod('تعديل اقتباس', 'q:${q['id']}:${q['uid']}', lines.first.join(' … '), before: {
+        'lines': [
+          [q['a'] ?? '', q['b'] ?? ''],
+          for (final m in q['more'] as List? ?? []) [m['a'] ?? '', m['b'] ?? '']
+        ]
+      });
       notifyListeners();
       return true;
     } catch (_) {
@@ -1667,9 +1759,159 @@ class Cloud extends ChangeNotifier {
   }
 
   /// One line in the supervisors' log, for the developer to read. The developer's own work is not logged.
-  void logMod(String what, String key, String text) {
+  void logMod(String what, String key, String text, {Object? before, Object? after, bool pending = false, bool keepBefore = false, String target = ''}) {
     if (isDev || !signedIn) return;
-    _db.collection('modlog').add({'uid': uid, 'email': user?.email ?? '', 'name': name, 'what': what, 'key': key, 'text': text.length > 160 ? text.substring(0, 160) : text, 'at': _now}).then((_) {}, onError: (_) {});
+    String cut(Object? o) {
+      try {
+        final t = jsonEncode(o);
+        return t.length > 30000 ? 'null' : t;
+      } catch (_) {
+        return 'null';
+      }
+    }
+
+    _db.collection('modlog').add({
+      'uid': uid,
+      'email': user?.email ?? '',
+      'name': name,
+      'what': what,
+      'key': key,
+      'text': text.length > 160 ? text.substring(0, 160) : text,
+      'at': _now,
+      if (before != null || after != null || pending || keepBefore) 'b': cut(before),
+      if (after != null) 'a': cut(after),
+      if (pending) 'pend': true,
+      if (target.isNotEmpty) 'target': target,
+    }).then((_) {}, onError: (_) {});
+  }
+
+  /// The kind of a line in the log, for the tabs at the top.
+  static String logKind(Doc x) {
+    final w = '${x['what']}';
+    if (x['pend'] == true) return 'بانتظارك';
+    if (w.contains('حظر') || w.contains('إيقاف') || w.contains('إنذار')) return 'حظر';
+    if (w.contains('حذف')) return 'حذف';
+    if (w.contains('تحرير') || w.contains('تعديل') || w.contains('إرجاع الأصل')) return 'تعديل';
+    if (w.contains('إخفاء') || w.contains('إظهار') || w.contains('المسودة')) return 'إخفاء';
+    if (w.contains('شارات')) return 'شارات';
+    return 'أخرى';
+  }
+
+  /// Ban, stop and delete: shown in red, and in the developer's notifications.
+  static bool logDanger(Doc x) {
+    final k = logKind(x);
+    return (k == 'حظر' || k == 'حذف') && !'${x['what']}'.contains('رفع');
+  }
+
+  List<Doc>? _todayLog;
+  int _todayLogAt = 0;
+
+  /// Today's lines, for the developer's notifications (kept ten minutes, so opening the bell again reads nothing).
+  Future<List<Doc>> modLogToday() async {
+    if (!isDev) return [];
+    if (_todayLog != null && _now - _todayLogAt < 600000) return _todayLog!;
+    final d = DateTime.now();
+    try {
+      _todayLog = _docs(await _db.collection('modlog').where('at', isGreaterThanOrEqualTo: DateTime(d.year, d.month, d.day).millisecondsSinceEpoch).orderBy('at', descending: true).limit(200).get());
+      _todayLogAt = _now;
+    } catch (_) {
+      _todayLog = [];
+    }
+    return _todayLog!;
+  }
+
+  /// A supervisor's own lines (his page «سجلّي»).
+  Future<List<Doc>> myModLog() async {
+    try {
+      return _docs(await _db.collection('modlog').where('uid', isEqualTo: uid).limit(300).get())..sort((a, b) => ((b['at'] ?? 0) as num).compareTo((a['at'] ?? 0) as num));
+    } catch (_) {
+      return [];
+    }
+  }
+
+  /// The developer puts back what a supervisor did, and the line says so (with why).
+  Future<String?> undoMod(Doc x, String why) async {
+    if (!isDev) return 'للمطوّر وحده';
+    final w = '${x['what']}', key = '${x['key'] ?? ''}';
+    final k = key.split(':');
+    Object? b;
+    try {
+      b = x['b'] == null ? null : jsonDecode('${x['b']}');
+    } catch (_) {}
+    var ok = false;
+    if (x['pend'] == true) {
+      ok = true; // a waiting edit was never shown: refusing it is enough
+    } else if (w == 'تحرير' || w == 'إرجاع الأصل') {
+      if (!x.containsKey('b')) return 'هذا سطر قديم لا يحفظ ما كان قبله: افتح البيت وأرجعه بيدك.';
+      ok = b is Map ? await setEdit(key, poet: '${b['poet'] ?? ''}', lines: Store.linesOf(b['lines'])) : await setEdit(key);
+    } else if (w == 'إخفاء بيت' || w == 'إظهار بيت') {
+      Store.i.setHidden(key, w == 'إظهار بيت');
+      ok = true;
+    } else if (k.first == 's' && b is Map && b['state'] is num) {
+      ok = await setShahid(key.substring(2), (b['state'] as num).toInt());
+    } else if (w == 'إخفاء اقتباس' || w == 'إظهار اقتباس') {
+      ok = await modHideQuote(<String, dynamic>{'id': k[1], 'uid': k.length > 2 ? k[2] : ''}, w == 'إظهار اقتباس');
+    } else if (w == 'تعديل اقتباس' && b is Map) {
+      ok = await editQuote(<String, dynamic>{'id': k[1], 'uid': k.length > 2 ? k[2] : ''}, Store.linesOf(b['lines']) ?? const []);
+    } else if (w == 'حظر') {
+      ok = await banUser(k[1], false, '');
+    } else if (w.startsWith('إيقاف')) {
+      ok = await suspendUser(k[1], 0, '');
+    } else if (w == 'شارات' && b is List) {
+      ok = await setTitles(k[1], [for (final t in b) '$t']);
+    } else if (w == 'حذف رسالة' && b is Map) {
+      ok = await restoreForumMessage(Map<String, dynamic>.from(b));
+    } else if (w == 'حذف اقتباس' && b is Map) {
+      try {
+        await _db.collection('quotes').doc(k[1]).set(Map<String, dynamic>.from(b));
+        ok = true;
+      } catch (_) {}
+    } else {
+      return 'لا إرجاع لهذا النوع بعد.';
+    }
+    if (!ok) return 'تعذّر الإرجاع، حاول ثانية.';
+    try {
+      await _db.collection('modlog').doc('${x['id']}').update({'undone': {'at': _now, 'why': why}, 'pend': FieldValue.delete()});
+      x['undone'] = {'at': _now, 'why': why};
+      x.remove('pend');
+    } catch (_) {}
+    return null;
+  }
+
+  /// The developer accepts a waiting edit: it reaches the readers now.
+  Future<bool> approveMod(Doc x) async {
+    if (!isDev) return false;
+    Object? a;
+    try {
+      a = x['a'] == null ? null : jsonDecode('${x['a']}');
+    } catch (_) {}
+    final key = '${x['key']}';
+    final ok = a is Map ? await setEdit(key, poet: '${a['poet'] ?? ''}', lines: Store.linesOf(a['lines'])) : await setEdit(key);
+    if (!ok) return false;
+    try {
+      await _db.collection('modlog').doc('${x['id']}').update({'pend': FieldValue.delete(), 'what': 'تحرير (وافقتَ عليه)', 'okAt': _now});
+      x.remove('pend');
+      x['what'] = 'تحرير (وافقتَ عليه)';
+    } catch (_) {}
+    return true;
+  }
+
+  /// A forum message a supervisor deleted goes back to its day.
+  Future<bool> restoreForumMessage(Map<String, dynamic> m) async {
+    final day = ((m['at'] ?? 0) as num) ~/ 86400000;
+    final part = (m['part'] as num?)?.toInt() ?? 0;
+    m.remove('part');
+    try {
+      await _db.collection('forum').doc('d${day}_$part').set({
+        'msgs': FieldValue.arrayUnion([m])
+      }, SetOptions(merge: true));
+      _db.collection('forum').doc('state').update({
+        'gone': FieldValue.arrayRemove(['${m['id']}'])
+      }).then((_) {}, onError: (_) {});
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
   /// The log is the developer's, and a supervisor's who was given «سجلّ المشرفين».
@@ -1703,9 +1945,9 @@ class Cloud extends ChangeNotifier {
 
   /// Badges the developer gives a reader («الشارح», «المقتبس»…). Kept in
   /// «grants», which only the developer and the supervisors may change.
-  Future<bool> setTitles(String userUid, List<String> titles) async {
+  Future<bool> setTitles(String userUid, List<String> titles, {List<String>? before}) async {
     final ok = await _mod(userUid, {'grants.titles': titles});
-    if (ok) logMod('شارات', 'u:$userUid', titles.join('، '));
+    if (ok) logMod('شارات', 'u:$userUid', titles.join('، '), before: before);
     return ok;
   }
 
@@ -1713,7 +1955,13 @@ class Cloud extends ChangeNotifier {
   String get mark => isDev ? 'gold' : (plus ? 'blue' : '');
 
   /// A written warning: it reaches the reader in his messages.
-  Future<bool> warnUser(String userUid, String text) => _mod(userUid, {
+  Future<bool> warnUser(String userUid, String text, {String name = ''}) async {
+    final ok = await _warn(userUid, text);
+    if (ok) logMod('إنذار', 'u:$userUid', text, target: name);
+    return ok;
+  }
+
+  Future<bool> _warn(String userUid, String text) => _mod(userUid, {
         'grants.warns': FieldValue.arrayUnion([
           {'text': text, 'at': _now}
         ]),
@@ -1722,10 +1970,17 @@ class Cloud extends ChangeNotifier {
           {'text': 'إنذار: $text', 'at': _now}
         ]),
       });
-  Future<bool> suspendUser(String userUid, int days, String reason) =>
-      _mod(userUid, {'grants.until': days <= 0 ? 0 : _now + days * 86400000, 'grants.reason': reason, 'grants.at': _now});
-  Future<bool> banUser(String userUid, bool on, String reason) =>
-      _mod(userUid, {'banned': on, 'grants.reason': reason, 'grants.at': _now, if (!on) 'grants.until': 0});
+  Future<bool> suspendUser(String userUid, int days, String reason, {String name = ''}) async {
+    final ok = await _mod(userUid, {'grants.until': days <= 0 ? 0 : _now + days * 86400000, 'grants.reason': reason, 'grants.at': _now});
+    if (ok) logMod(days <= 0 ? 'رفع الإيقاف' : 'إيقاف ${Ar.num(days)} أيام', 'u:$userUid', reason, target: name);
+    return ok;
+  }
+
+  Future<bool> banUser(String userUid, bool on, String reason, {String name = ''}) async {
+    final ok = await _mod(userUid, {'banned': on, 'grants.reason': reason, 'grants.at': _now, if (!on) 'grants.until': 0});
+    if (ok) logMod(on ? 'حظر' : 'رفع الحظر', 'u:$userUid', reason, target: name);
+    return ok;
+  }
   Future<bool> setNoMsg(String userUid, bool on) => _mod(userUid, {'grants.noMsg': on});
 
   /// How many messages one reader may send the developer each day (null: back to the usual 1 / 20).

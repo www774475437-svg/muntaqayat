@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/services.dart';
@@ -443,7 +444,21 @@ class _UserScreenState extends State<UserScreen> {
     if (mounted) toast(context, !ok ? 'تعذّر' : (on ? 'صار مشتركاً ($kind)' : 'أُلغي اشتراكه'));
   }
 
-  Future<String?> _reason(String title, {String hint = 'السبب (يراه صاحب الحساب)'}) {
+  Future<String?> _reason(String title, {String hint = 'السبب (يراه صاحب الحساب)'}) async {
+    // a supervisor: within his daily limit, and never without a reason
+    if (!Cloud.i.isDev && !Cloud.i.dangerOk()) {
+      toast(context, Cloud.i.limitNote);
+      return null;
+    }
+    final r = await _askReason(title, hint);
+    if (r != null && r.isEmpty && !Cloud.i.isDev) {
+      if (mounted) toast(context, 'اكتب السبب أولاً: يراه المطوّر في سجلّ المشرفين.');
+      return null;
+    }
+    return r;
+  }
+
+  Future<String?> _askReason(String title, String hint) {
     final t = TextEditingController();
     return showDialog<String>(
       context: context,
@@ -463,7 +478,7 @@ class _UserScreenState extends State<UserScreen> {
 
   Future<void> _setTitles(List<String> t) async {
     final had = _titles.contains(earlyTitle);
-    final ok = await Cloud.i.setTitles(uid, t);
+    final ok = await Cloud.i.setTitles(uid, t, before: _titles);
     if (ok) _g('titles', t);
     // the early-member badge comes with a word from the developer, in the bell and in his messages
     if (ok && !had && t.contains(earlyTitle)) {
@@ -591,7 +606,7 @@ class _UserScreenState extends State<UserScreen> {
             b('إنذار', () async {
               final r = await _reason('إنذار مكتوب', hint: 'خالفتَ في كذا…');
               if (r == null || r.isEmpty) return;
-              final ok = await c.warnUser(uid, r);
+              final ok = await c.warnUser(uid, r, name: '${user['name'] ?? ''}');
               if (ok) _g('warns', [...warns, {'text': r, 'at': DateTime.now().millisecondsSinceEpoch}]);
               if (context.mounted) toast(context, ok ? 'وصله الإنذار' : 'تعذّر');
             }),
@@ -600,7 +615,7 @@ class _UserScreenState extends State<UserScreen> {
                 b('إيقاف ${Ar.num(d)} أيام', () async {
                   final r = await _reason('إيقاف مؤقت ${Ar.num(d)} أيام');
                   if (r == null) return;
-                  final ok = await c.suspendUser(uid, d, r);
+                  final ok = await c.suspendUser(uid, d, r, name: '${user['name'] ?? ''}');
                   if (ok) {
                     _g('until', DateTime.now().millisecondsSinceEpoch + d * 86400000);
                     _g('reason', r);
@@ -609,12 +624,12 @@ class _UserScreenState extends State<UserScreen> {
                 })
             else
               b('ارفع الإيقاف', () async {
-                if (await c.suspendUser(uid, 0, '')) _g('until', 0);
+                if (await c.suspendUser(uid, 0, '', name: '${user['name'] ?? ''}')) _g('until', 0);
               }),
             if (c.can('حظر')) b(banned ? 'ارفع حظر الحساب' : 'احظر الحساب', () async {
               final r = banned ? '' : await _reason('حظر الحساب');
               if (r == null) return;
-              final ok = await c.banUser(uid, !banned, r);
+              final ok = await c.banUser(uid, !banned, r, name: '${user['name'] ?? ''}');
               if (ok) {
                 setState(() => user['banned'] = !banned);
                 _g('reason', r);
@@ -2529,7 +2544,7 @@ class _ModerationScreenState extends State<ModerationScreen> {
       );
 }
 
-/// The developer adds supervisors by email and chooses what each may do.
+/// The developer adds supervisors by email or number, and opens each to choose what he may do.
 class ModsScreen extends StatelessWidget {
   const ModsScreen({super.key});
   static const perms = ['حظر', 'إيقاف', 'بلاغات', 'رسائل', 'تصحيح', 'مراجعة', 'صور', 'منع من الخلفيات', 'حذف خلفية', 'توقيت', 'توقيت موثّق', 'إلقاء', 'توثيق', 'تحرير', 'تحرير المختارات', 'تحرير الشواهد', 'متون', 'إخفاء', 'تعديل الاقتباسات', 'إخفاء الاقتباسات', 'شارات', 'سجلّ المشرفين'];
@@ -2539,7 +2554,7 @@ class ModsScreen extends StatelessWidget {
 
   /// What each power lets him do, in a few words.
   static const about = {
-    'تحرير': 'يعدّل نص الأبيات وتشكيلها واسم الشاعر',
+    'تحرير': 'يعدّل الأبيات ويضيف ويحذف ويرتّب، وينقل القطعة إلى شاعر آخر',
     'إخفاء': 'يخفي بيتاً عن القرّاء ويعيد ما أخفاه',
     'توثيق': 'يضع العلامة الزرقاء',
     'شواهد': 'يُظهر ويخفي شواهد العلماء كلهم',
@@ -2565,6 +2580,62 @@ class ModsScreen extends StatelessWidget {
     'شارات': 'يمنح القرّاء الشارات وينزعها',
     'سجلّ المشرفين': 'يرى ما صنعه المشرفون كلهم',
   };
+
+  static String nameOf(String key) => key.contains('@') ? key : '${Cloud.i.modNames[key] ?? 'مشرف من صفحته'}';
+
+  /// One line about a supervisor's state: stopped, ended, until when, his templates, his limit.
+  static String stateOf(String key) {
+    final c = Cloud.i;
+    final parts = <String>[];
+    if (c.modsStopped) parts.add('موقوف مع الجميع');
+    final e = c.expiryOf(key);
+    if (e != null) parts.add(c.expired(key) ? 'انتهت مدته' : 'حتى ${_date(e)}');
+    final t = c.templatesOf(key);
+    if (t.isNotEmpty) parts.add('القوالب: ${t.join('، ')}');
+    final own = (c.mods[key] as List? ?? []).length;
+    if (own > 0) parts.add('${Ar.num(own)} صلاحيات خاصة');
+    final l = c.limitOf(key);
+    if (l != null) parts.add('حدّه ${Ar.num(l)} في اليوم');
+    if (c.reviewOf(key)) parts.add('تحريره ينتظر موافقتك');
+    return parts.isEmpty ? 'لا صلاحيات بعد' : parts.join(' · ');
+  }
+
+  static String _date(int ms) {
+    final d = DateTime.fromMillisecondsSinceEpoch(ms);
+    return '${Ar.num(d.day)}/${Ar.num(d.month)}/${Ar.num(d.year)}';
+  }
+
+  Future<void> _add(BuildContext context) async {
+    final t = TextEditingController();
+    final v = await showDialog<String>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: const Text('بريد المشرف أو رقمه الشخصي'),
+        content: TextField(controller: t, keyboardType: TextInputType.emailAddress, textDirection: TextDirection.ltr, decoration: const InputDecoration(hintText: 'name@gmail.com أو 1234567')),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(d), child: const Text('إلغاء')),
+          FilledButton(onPressed: () => Navigator.pop(d, t.text.trim()), child: const Text('أضف')),
+        ],
+      ),
+    );
+    if (v == null || v.isEmpty || !context.mounted) return;
+    if (v.contains('@')) {
+      Cloud.i.setMod(v, const []);
+      push(context, ModPermsScreen(uid: v.toLowerCase(), name: v));
+    } else if (RegExp(r'^[0-9]{7}$').hasMatch(v)) {
+      final u = await Cloud.i.findUser(v);
+      if (!context.mounted) return;
+      if (u == null) {
+        toast(context, 'لا حساب بهذا الرقم.');
+      } else {
+        Cloud.i.setMod('${u['uid']}', const [], name: '${u['name'] ?? ''}');
+        push(context, ModPermsScreen(uid: '${u['uid']}', name: '${u['name'] ?? ''}'));
+      }
+    } else {
+      toast(context, 'اكتب بريداً أو رقماً من سبعة أرقام.');
+    }
+  }
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
         listenable: Cloud.i,
@@ -2572,76 +2643,162 @@ class ModsScreen extends StatelessWidget {
           final mods = Cloud.i.mods;
           return Scaffold(
             appBar: AppBar(title: const Text('المشرفون')),
-            floatingActionButton: FloatingActionButton.extended(
-              onPressed: () {
-                final t = TextEditingController();
-                showDialog(
-                  context: context,
-                  builder: (d) => AlertDialog(
-                    title: const Text('بريد المشرف أو رقمه الشخصي'),
-                    content: TextField(controller: t, keyboardType: TextInputType.emailAddress, textDirection: TextDirection.ltr, decoration: const InputDecoration(hintText: 'name@gmail.com أو 1234567')),
-                    actions: [
-                      TextButton(onPressed: () => Navigator.pop(d), child: const Text('إلغاء')),
-                      FilledButton(
-                        onPressed: () async {
-                          final v = t.text.trim();
-                          Navigator.pop(d);
-                          if (v.contains('@')) {
-                            Cloud.i.setMod(v, const []);
-                          } else if (RegExp(r'^[0-9]{7}$').hasMatch(v)) {
-                            // by the personal number shown in the app
-                            final u = await Cloud.i.findUser(v);
-                            if (!context.mounted) return;
-                            if (u == null) {
-                              toast(context, 'لا حساب بهذا الرقم.');
-                            } else {
-                              Cloud.i.setMod('${u['uid']}', const [], name: '${u['name'] ?? ''}');
-                              toast(context, 'أُضيف ${u['name'] ?? ''}. اختر صلاحياته.');
-                            }
-                          } else {
-                            toast(context, 'اكتب بريداً أو رقماً من سبعة أرقام.');
-                          }
-                        },
-                        child: const Text('أضف'),
-                      ),
-                    ],
-                  ),
-                );
-              },
-              icon: const Icon(Icons.person_add_alt_rounded),
-              label: const Text('أضف مشرفاً'),
-            ),
+            floatingActionButton: FloatingActionButton.extended(onPressed: () => _add(context), icon: const Icon(Icons.person_add_alt_rounded), label: const Text('أضف مشرفاً')),
             body: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 100), children: [
-              Text('أضف المشرف ببريده أو برقمه الشخصي من هنا، أو من صفحته الشخصية (⋯ ثم «اجعله مشرفاً»)، ثم اختر صلاحياته. تظهر له الأزرار حين يدخل بحسابه. ما يصنعه كل مشرف تراه في «سجلّ المشرفين».',
-                  style: TextStyle(color: C.muted(context), height: 1.6)),
+              const ModsStopCard(),
+              const SizedBox(height: 10),
+              Row(children: [
+                Expanded(child: _quick(context, Icons.dashboard_customize_outlined, 'قوالب الصلاحيات', () => push(context, const ModTemplatesScreen()))),
+                const SizedBox(width: 8),
+                Expanded(child: _quick(context, Icons.history_rounded, 'سجلّ المشرفين', () => push(context, const ModLogScreen()))),
+                const SizedBox(width: 8),
+                Expanded(child: _quick(context, Icons.groups_2_outlined, 'رسائلهم', () => push(context, const ModChatScreen()))),
+              ]),
+              const SizedBox(height: 12),
+              Text('اضغط على أي مشرف لتختار له قالباً أو صلاحيات، ومدته، وحدّه اليومي، وترى سجلّه وحده.', style: TextStyle(color: C.muted(context), height: 1.6)),
               const SizedBox(height: 10),
               if (mods.isEmpty) const EmptyNote(Icons.admin_panel_settings_outlined, 'لا مشرفين بعد.'),
-              for (final e in mods.entries)
+              for (final key in mods.keys)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 8),
                   child: SoftCard(
                     padding: const EdgeInsets.all(12),
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Row(children: [
-                        Expanded(
-                          child: e.key.contains('@')
-                              ? Text(e.key, textDirection: TextDirection.ltr, style: TextStyle(fontWeight: FontWeight.w700, color: C.ink(context)))
-                              : Text('${Cloud.i.modNames[e.key] ?? 'مشرف من صفحته'}', style: TextStyle(fontWeight: FontWeight.w700, color: C.ink(context))),
-                        ),
-                        IconButton(onPressed: () => Cloud.i.setMod(e.key, null), icon: const Icon(Icons.delete_outline_rounded)),
-                      ]),
-                      Wrap(spacing: 6, children: [
-                        for (final p in allPerms)
-                          FilterChip(
-                            label: Text(p),
-                            selected: (e.value as List).contains(p),
-                            onSelected: (on) {
-                              final l = [for (final x in e.value as List) '$x'];
-                              on ? l.add(p) : l.remove(p);
-                              Cloud.i.setMod(e.key, l);
-                            },
-                          ),
-                      ]),
+                    onTap: () => push(context, ModPermsScreen(uid: key, name: nameOf(key))),
+                    child: Row(children: [
+                      Icon(Icons.shield_outlined, color: Cloud.i.permsOf(key).isEmpty ? const Color(0xFFB3261E) : C.accent(context)),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Text(nameOf(key), textDirection: key.contains('@') ? TextDirection.ltr : null, style: TextStyle(fontWeight: FontWeight.w700, color: C.ink(context))),
+                          Text(stateOf(key), style: TextStyle(fontSize: 13, height: 1.5, color: C.muted(context))),
+                        ]),
+                      ),
+                      IconButton(tooltip: 'سجلّه', onPressed: () => push(context, ModLogScreen(who: key, whoName: nameOf(key))), icon: const Icon(Icons.history_rounded)),
+                      Icon(Icons.chevron_left_rounded, color: C.muted(context)),
+                    ]),
+                  ),
+                ),
+            ]),
+          );
+        },
+      );
+
+  static Widget _quick(BuildContext context, IconData icon, String t, VoidCallback onTap) => SoftCard(
+        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 6),
+        onTap: onTap,
+        child: Column(children: [
+          Icon(icon, color: C.accent(context)),
+          const SizedBox(height: 4),
+          Text(t, textAlign: TextAlign.center, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: C.ink(context))),
+        ]),
+      );
+}
+
+/// The red emergency switch: every supervisor stops at once, and comes back at once.
+class ModsStopCard extends StatelessWidget {
+  const ModsStopCard({super.key});
+  static const red = Color(0xFFB3261E);
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: Cloud.i,
+        builder: (context, _) {
+          final on = Cloud.i.modsStopped;
+          return Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(color: red.withValues(alpha: on ? 0.16 : 0.07), borderRadius: BorderRadius.circular(16), border: Border.all(color: red.withValues(alpha: 0.5))),
+            child: Row(children: [
+              const Icon(Icons.emergency_outlined, color: red, size: 30),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(on ? 'المشرفون جميعاً موقوفون الآن' : 'زر الطوارئ', style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w700, color: red)),
+                  Text(on ? 'لا يستطيع أحد منهم شيئاً حتى تعيدهم.' : 'يوقف صلاحيات المشرفين كلهم في لحظة، لو سُرق حساب أو بدأ تخريب.', style: TextStyle(fontSize: 13, height: 1.5, color: C.muted(context))),
+                ]),
+              ),
+              FilledButton(
+                style: FilledButton.styleFrom(backgroundColor: on ? bookGreen : red),
+                onPressed: () async {
+                  if (!on) {
+                    final yes = await showDialog<bool>(
+                      context: context,
+                      builder: (d) => AlertDialog(
+                        title: const Text('إيقاف كل المشرفين'),
+                        content: const Text('تتوقف صلاحياتهم كلها الآن، وتبقى أسماؤهم وقوالبهم كما هي لتعيدهم بضغطة. أتوقفهم؟'),
+                        actions: [
+                          TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('لا')),
+                          FilledButton(style: FilledButton.styleFrom(backgroundColor: red), onPressed: () => Navigator.pop(d, true), child: const Text('أوقفهم')),
+                        ],
+                      ),
+                    );
+                    if (yes != true) return;
+                  }
+                  Cloud.i.setModx('stop', on ? null : true);
+                  if (context.mounted) toast(context, on ? 'عاد المشرفون إلى صلاحياتهم.' : 'أُوقف المشرفون جميعاً.');
+                },
+                child: Text(on ? 'أعِدهم' : 'أوقف الجميع'),
+              ),
+            ]),
+          );
+        },
+      );
+}
+
+/// Named sets of powers («مشرف متون»، «مشرف منتدى»…): edit one and every supervisor holding it follows.
+class ModTemplatesScreen extends StatelessWidget {
+  const ModTemplatesScreen({super.key});
+
+  static Future<String?> _name(BuildContext context, {String initial = ''}) {
+    final t = TextEditingController(text: initial);
+    return showDialog<String>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: const Text('اسم القالب'),
+        content: TextField(controller: t, autofocus: true, decoration: const InputDecoration(hintText: 'مشرف المتون')),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(d), child: const Text('إلغاء')),
+          FilledButton(onPressed: () => Navigator.pop(d, t.text.trim()), child: const Text('حفظ')),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: Cloud.i,
+        builder: (context, _) {
+          final t = Cloud.i.templates;
+          return Scaffold(
+            appBar: AppBar(title: const Text('قوالب الصلاحيات')),
+            floatingActionButton: FloatingActionButton.extended(
+              onPressed: () async {
+                final n = await _name(context);
+                if (n == null || n.isEmpty || !context.mounted) return;
+                Cloud.i.setModxOf('tpl', n, t[n] ?? <String>[]);
+                push(context, ModTemplateScreen(name: n));
+              },
+              icon: const Icon(Icons.add_rounded),
+              label: const Text('قالب جديد'),
+            ),
+            body: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 100), children: [
+              Text('القالب مجموعة صلاحيات باسم. أعطه لأي مشرف من صفحته، ومعه صلاحيات أخرى إن شئت. وإذا عدّلت القالب تغيّر عند كل من يحمله.',
+                  style: TextStyle(color: C.muted(context), height: 1.6)),
+              const SizedBox(height: 10),
+              if (t.isEmpty) const EmptyNote(Icons.dashboard_customize_outlined, 'لا قوالب بعد.'),
+              for (final e in t.entries)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: SoftCard(
+                    padding: const EdgeInsets.all(12),
+                    onTap: () => push(context, ModTemplateScreen(name: e.key)),
+                    child: Row(children: [
+                      Expanded(
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Text(e.key, style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w700, color: C.ink(context))),
+                          Text(e.value.isEmpty ? 'لا صلاحيات فيه بعد' : e.value.join('، '), style: TextStyle(fontSize: 13, height: 1.5, color: C.muted(context))),
+                          Text('يحمله ${Ar.num(Cloud.i.mods.keys.where((k) => Cloud.i.templatesOf(k).contains(e.key)).length)}', style: TextStyle(fontSize: 12.5, color: C.accent(context))),
+                        ]),
+                      ),
+                      Icon(Icons.chevron_left_rounded, color: C.muted(context)),
                     ]),
                   ),
                 ),
@@ -2651,41 +2808,209 @@ class ModsScreen extends StatelessWidget {
       );
 }
 
-/// The developer gives one member, from his page, the powers he chooses.
-class ModPermsScreen extends StatelessWidget {
-  final String uid, name;
-  const ModPermsScreen({super.key, required this.uid, required this.name});
+class ModTemplateScreen extends StatelessWidget {
+  final String name;
+  const ModTemplateScreen({super.key, required this.name});
   @override
   Widget build(BuildContext context) => ListenableBuilder(
         listenable: Cloud.i,
         builder: (context, _) {
-          final mine = [for (final x in (Cloud.i.mods[uid] as List? ?? const [])) '$x'];
-          final isMod = Cloud.i.mods.containsKey(uid);
+          final mine = Cloud.i.templates[name] ?? const <String>[];
           return Scaffold(
-            appBar: AppBar(title: const Text('صلاحيات المشرف')),
+            appBar: AppBar(title: Text('قالب «$name»'), actions: [
+              IconButton(
+                tooltip: 'غيّر الاسم',
+                onPressed: () async {
+                  final n = await ModTemplatesScreen._name(context, initial: name);
+                  if (n == null || n.isEmpty || n == name || !context.mounted) return;
+                  final c = Cloud.i;
+                  c.setModxOf('tpl', n, mine);
+                  for (final k in c.mods.keys) {
+                    final t = c.templatesOf(k);
+                    if (t.contains(name)) c.setModxOf('mt', k, [for (final x in t) x == name ? n : x]);
+                  }
+                  c.setModxOf('tpl', name, null);
+                  Navigator.pop(context);
+                },
+                icon: const Icon(Icons.drive_file_rename_outline_rounded),
+              ),
+              IconButton(
+                tooltip: 'احذف القالب',
+                onPressed: () {
+                  final c = Cloud.i;
+                  for (final k in c.mods.keys) {
+                    final t = c.templatesOf(k);
+                    if (t.contains(name)) c.setModxOf('mt', k, t..remove(name));
+                  }
+                  c.setModxOf('tpl', name, null);
+                  Navigator.pop(context);
+                  toast(context, 'حُذف القالب، ونُزع ممن كان يحمله.');
+                },
+                icon: const Icon(Icons.delete_outline_rounded),
+              ),
+            ]),
             body: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 40), children: [
-              Text(name, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: C.ink(context))),
-              const SizedBox(height: 4),
-              Text(isMod ? 'مشرف الآن. فعّل له ما تريد، وما يصنعه يُكتب في «سجلّ المشرفين».' : 'ليس مشرفاً بعد. فعّل أي صلاحية ليصير مشرفاً.',
-                  style: TextStyle(color: C.muted(context), height: 1.6)),
-              const SizedBox(height: 10),
               for (final p in ModsScreen.allPerms)
                 SwitchListTile(
                   contentPadding: const EdgeInsets.symmetric(horizontal: 4),
                   title: Text(p),
                   subtitle: ModsScreen.about[p] == null ? null : Text(ModsScreen.about[p]!),
                   value: mine.contains(p),
-                  onChanged: (on) {
-                    final l = [...mine];
-                    on ? l.add(p) : l.remove(p);
-                    Cloud.i.setMod(uid, l, name: name);
-                  },
+                  onChanged: (on) => Cloud.i.setModxOf('tpl', name, on ? [...mine, p] : [for (final x in mine) if (x != p) x]),
+                ),
+            ]),
+          );
+        },
+      );
+}
+
+/// One supervisor, all in one page: templates and powers, how long, his daily limit,
+/// whether his edits wait for you, your note about him, and his own log.
+class ModPermsScreen extends StatelessWidget {
+  final String uid, name;
+  const ModPermsScreen({super.key, required this.uid, required this.name});
+
+  Widget _head(BuildContext context, String t) => Padding(
+        padding: const EdgeInsets.fromLTRB(4, 18, 4, 6),
+        child: Text(t, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: C.accent(context))),
+      );
+
+  Future<void> _pick<T>(BuildContext context, String title, List<(String, T?)> options, void Function(T?) done) async {
+    final r = await showModalBottomSheet<(String, T?)>(
+      context: context,
+      builder: (c) => SafeArea(
+        child: ListView(shrinkWrap: true, children: [
+          Padding(padding: const EdgeInsets.all(16), child: Text(title, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700))),
+          for (final o in options) ListTile(title: Text(o.$1), onTap: () => Navigator.pop(c, o)),
+        ]),
+      ),
+    );
+    if (r != null) done(r.$2);
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: Cloud.i,
+        builder: (context, _) {
+          final c = Cloud.i;
+          final key = uid.contains('@') ? uid.toLowerCase() : uid;
+          final mine = [for (final x in (c.mods[key] as List? ?? const [])) '$x'];
+          final isMod = c.mods.containsKey(key);
+          final tpls = c.templates;
+          final held = c.templatesOf(key);
+          final fromTpl = {for (final n in held) ...?tpls[n]};
+          final exp = c.expiryOf(key);
+          final lim = c.limitOf(key);
+          final now = DateTime.now().millisecondsSinceEpoch;
+          void ensure() {
+            if (!isMod) c.setMod(key, const [], name: name);
+          }
+
+          return Scaffold(
+            appBar: AppBar(title: const Text('المشرف')),
+            body: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 40), children: [
+              Text(name, textDirection: name.contains('@') ? TextDirection.ltr : null, style: TextStyle(fontSize: 21, fontWeight: FontWeight.w700, color: C.ink(context))),
+              const SizedBox(height: 4),
+              Text(isMod ? ModsScreen.stateOf(key) : 'ليس مشرفاً بعد. اختر قالباً أو صلاحية ليصير مشرفاً.', style: TextStyle(color: C.muted(context), height: 1.6)),
+              const SizedBox(height: 10),
+              Wrap(spacing: 8, runSpacing: 8, children: [
+                FilledButton.tonalIcon(onPressed: () => push(context, ModLogScreen(who: key, whoName: name)), icon: const Icon(Icons.history_rounded), label: const Text('كل ما صنعه')),
+                if (!key.contains('@')) OutlinedButton.icon(onPressed: () => push(context, MemberScreen(uid: key, name: name)), icon: const Icon(Icons.person_outline_rounded), label: const Text('صفحته')),
+              ]),
+              _head(context, 'القوالب'),
+              Wrap(spacing: 6, runSpacing: 4, children: [
+                for (final n in tpls.keys)
+                  FilterChip(
+                    label: Text(n),
+                    selected: held.contains(n),
+                    onSelected: (on) {
+                      ensure();
+                      c.setModxOf('mt', key, on ? [...held, n] : [for (final x in held) if (x != n) x]);
+                    },
+                  ),
+                ActionChip(avatar: const Icon(Icons.edit_outlined, size: 18), label: const Text('القوالب وتعديلها'), onPressed: () => push(context, const ModTemplatesScreen())),
+              ]),
+              _head(context, 'المدة والحدّ'),
+              ListTile(
+                contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+                leading: const Icon(Icons.timer_outlined),
+                title: const Text('مدة الإشراف'),
+                subtitle: Text(exp == null ? 'دائم حتى تنزعه' : (exp < now ? 'انتهت، ولا يستطيع شيئاً' : 'تنتهي وحدها في ${ModsScreen._date(exp)}')),
+                onTap: () => _pick<int>(context, 'مدة الإشراف', [
+                  ('دائم', null),
+                  ('أسبوع', now + 7 * 86400000),
+                  ('شهر', now + 30 * 86400000),
+                  ('ثلاثة أشهر', now + 90 * 86400000),
+                  ('سنة', now + 365 * 86400000),
+                ], (v) {
+                  ensure();
+                  c.setModxOf('exp', key, v);
+                }),
+              ),
+              ListTile(
+                contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+                leading: const Icon(Icons.speed_rounded),
+                title: const Text('الحدّ اليومي للحظر والإيقاف والحذف'),
+                subtitle: Text(lim == null ? 'بلا حدّ' : '${Ar.num(lim)} في اليوم، وما زاد يمتنع حتى الغد'),
+                onTap: () => _pick<int>(context, 'الحدّ اليومي', [('بلا حدّ', null), for (final n in const [3, 5, 10, 20, 50]) ('${Ar.num(n)} في اليوم', n)], (v) => c.setModxOf('lim', key, v)),
+              ),
+              SwitchListTile(
+                contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+                secondary: const Icon(Icons.hourglass_top_rounded),
+                title: const Text('تحريره ينتظر موافقتك'),
+                subtitle: const Text('لا يظهر ما يعدّله في الأبيات حتى توافق عليه من «سجلّ المشرفين» (تبويب «بانتظارك»). جرّبه مدة ثم أطلق يده.'),
+                value: c.reviewOf(key),
+                onChanged: (on) {
+                  final l = [for (final x in c.modx['rev'] as List? ?? []) '$x'];
+                  on ? l.add(key) : l.remove(key);
+                  c.setModx('rev', l.toSet().toList());
+                },
+              ),
+              ListTile(
+                contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+                leading: const Icon(Icons.sticky_note_2_outlined),
+                title: const Text('ملاحظتك عنه (لا يراها غيرك)'),
+                subtitle: Text('${(c.modx['note'] as Map?)?[key] ?? 'لا ملاحظة'}'),
+                onTap: () async {
+                  final t = TextEditingController(text: '${(c.modx['note'] as Map?)?[key] ?? ''}');
+                  final v = await showDialog<String>(
+                    context: context,
+                    builder: (d) => AlertDialog(
+                      title: const Text('ملاحظة عن المشرف'),
+                      content: TextField(controller: t, minLines: 2, maxLines: 6),
+                      actions: [
+                        TextButton(onPressed: () => Navigator.pop(d), child: const Text('إلغاء')),
+                        FilledButton(onPressed: () => Navigator.pop(d, t.text.trim()), child: const Text('حفظ')),
+                      ],
+                    ),
+                  );
+                  if (v != null) c.setModxOf('note', key, v.isEmpty ? null : v);
+                },
+              ),
+              _head(context, 'صلاحيات زيادة على القوالب'),
+              for (final p in ModsScreen.allPerms)
+                SwitchListTile(
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+                  title: Text(p),
+                  subtitle: Text([if (fromTpl.contains(p)) 'من القالب', if (ModsScreen.about[p] != null) ModsScreen.about[p]!].join(' — ')),
+                  value: mine.contains(p) || fromTpl.contains(p),
+                  onChanged: fromTpl.contains(p) && !mine.contains(p)
+                      ? null
+                      : (on) {
+                          final l = [...mine];
+                          on ? l.add(p) : l.remove(p);
+                          c.setMod(key, l, name: name);
+                        },
                 ),
               if (isMod) ...[
                 const SizedBox(height: 12),
                 OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(foregroundColor: const Color(0xFFB3261E)),
                   onPressed: () {
-                    Cloud.i.setMod(uid, null);
+                    c.setMod(key, null);
+                    for (final part in const ['mt', 'exp', 'lim', 'note']) {
+                      c.setModxOf(part, key, null);
+                    }
                     toast(context, 'أُزيل من المشرفين');
                     Navigator.pop(context);
                   },
@@ -2699,20 +3024,30 @@ class ModPermsScreen extends StatelessWidget {
       );
 }
 
-/// «سجلّ المشرفين»: what each supervisor did (edits, hiding, showing), newest first.
+/// «سجلّ المشرفين»: tabs by kind (تعديل، إخفاء، حذف، حظر…), a search, each supervisor's own page,
+/// before and after for each edit, and «إرجاع» for the developer. [who] shows one supervisor only;
+/// [mine] is a supervisor's own page «سجلّي».
 class ModLogScreen extends StatefulWidget {
-  const ModLogScreen({super.key});
+  final String? who, whoName;
+  final bool mine;
+  const ModLogScreen({super.key, this.who, this.whoName, this.mine = false});
   @override
   State<ModLogScreen> createState() => _ModLogScreenState();
 }
 
 class _ModLogScreenState extends State<ModLogScreen> {
-  late Future<List<Doc>> job = Cloud.i.modLog();
-  String who = '';
+  late Future<List<Doc>> job = _fetch();
+  String who = '', tab = 'الكل', q = '';
+  static const red = Color(0xFFB3261E);
+  static const tabs = ['الكل', 'بانتظارك', 'تعديل', 'إخفاء', 'حذف', 'حظر', 'شارات', 'المُرجَع', 'أخرى'];
+
+  Future<List<Doc>> _fetch() => widget.mine ? Cloud.i.myModLog() : Cloud.i.modLog();
+
+  bool _isWho(Doc x, String key) => key.contains('@') ? '${x['email'] ?? ''}'.toLowerCase() == key.toLowerCase() : '${x['uid']}' == key;
 
   /// The page of what a line of the log is about: the poem, the scholar's piece, the poem for
-  /// memorizing, or the reader — so a tap on the line opens what the supervisor changed.
-  static Widget? _target(String key) {
+  /// memorizing, or the reader — so a tap opens what the supervisor changed.
+  static Widget? target(String key) {
     final k = key.split(':');
     if (k.length < 2) return null;
     switch (k[0]) {
@@ -2736,57 +3071,338 @@ class _ModLogScreenState extends State<ModLogScreen> {
     return null;
   }
 
+  static Object? _json(Object? t) {
+    try {
+      return t == null ? null : jsonDecode('$t');
+    } catch (_) {
+      return null;
+    }
+  }
+
+  String _name(Doc x) => '${x['name'] ?? ''}'.isEmpty ? '${x['email'] ?? x['uid']}' : '${x['name']}';
+
+  Widget _verses(BuildContext context, String title, Object? v, Color color) {
+    List<List<String>> lines = [];
+    String poet = '';
+    if (v is Map) {
+      lines = Store.linesOf(v['lines']) ?? [];
+      poet = '${v['poet'] ?? ''}';
+    } else if (v is List) {
+      return Text('$title: ${v.join('، ')}', style: TextStyle(color: color));
+    }
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(top: 8),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(color: color.withValues(alpha: 0.08), borderRadius: BorderRadius.circular(12), border: Border.all(color: color.withValues(alpha: 0.4))),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(title, style: TextStyle(fontWeight: FontWeight.w700, color: color)),
+        if (v == null) Text('النص الأصلي كما في الكتاب', style: TextStyle(color: C.muted(context))),
+        if (poet.isNotEmpty) Text('الشاعر: $poet', style: TextStyle(color: C.ink(context))),
+        for (var i = 0; i < lines.length; i++) Padding(padding: const EdgeInsets.only(top: 4), child: Text('${Ar.num(i + 1)}. ${lines[i].join('   …   ')}', style: TextStyle(fontFamily: verseFont, fontSize: 16.5, height: 1.6, color: C.ink(context)))),
+      ]),
+    );
+  }
+
+  Future<void> _open(Doc x) async {
+    final c = Cloud.i;
+    final dev = c.isDev;
+    final t = target('${x['key'] ?? ''}');
+    final b = _json(x['b']), a = _json(x['a']);
+    final undone = x['undone'] is Map ? x['undone'] as Map : null;
+    await showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      builder: (sheet) => DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: 0.75,
+        builder: (context, sc) => ListView(controller: sc, padding: const EdgeInsets.fromLTRB(18, 18, 18, 30), children: [
+          Text('${_name(x)} — ${x['what']}', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: Cloud.logDanger(x) ? red : C.ink(context))),
+          Text(ago(x['at']), style: TextStyle(color: C.muted(context))),
+          if ('${x['target'] ?? ''}'.isNotEmpty) Text('على: ${x['target']}', style: TextStyle(color: C.ink(context))),
+          if ('${x['text'] ?? ''}'.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: Text('${x['text']}', style: TextStyle(fontSize: 16, color: C.ink(context)))),
+          if (undone != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text('أُرجع ${ago(undone['at'])}${'${undone['why'] ?? ''}'.isEmpty ? '' : ' — السبب: ${undone['why']}'}', style: const TextStyle(color: red, fontWeight: FontWeight.w700)),
+            ),
+          if (x.containsKey('b') && (b is Map || b is List || x['a'] != null)) _verses(context, 'قبل', b, red),
+          if (x.containsKey('a')) _verses(context, 'بعد', a, bookGreen),
+          const SizedBox(height: 14),
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            if (t != null)
+              FilledButton.tonalIcon(onPressed: () {
+                Navigator.pop(sheet);
+                push(this.context, t);
+              }, icon: const Icon(Icons.open_in_new_rounded), label: const Text('افتح ما عُدّل')),
+            if (!widget.mine && widget.who == null)
+              OutlinedButton.icon(onPressed: () {
+                Navigator.pop(sheet);
+                final k = '${x['uid']}';
+                push(this.context, ModLogScreen(who: k, whoName: _name(x)));
+              }, icon: const Icon(Icons.person_search_outlined), label: const Text('كل ما صنعه هذا المشرف')),
+            if (dev && x['pend'] == true)
+              FilledButton.icon(
+                style: FilledButton.styleFrom(backgroundColor: bookGreen),
+                onPressed: () async {
+                  final ok = await c.approveMod(x);
+                  if (!sheet.mounted) return;
+                  Navigator.pop(sheet);
+                  if (mounted) {
+                    toast(this.context, ok ? 'وافقتَ، وظهر للقرّاء.' : 'تعذّر.');
+                    setState(() {});
+                  }
+                },
+                icon: const Icon(Icons.check_rounded),
+                label: const Text('وافق وأظهره'),
+              ),
+            if (dev && undone == null)
+              FilledButton.icon(
+                style: FilledButton.styleFrom(backgroundColor: red),
+                onPressed: () async {
+                  final why = await _askWhy(x['pend'] == true ? 'ترفض هذا التحرير؟' : 'إرجاع ما صنعه');
+                  if (why == null) return;
+                  final err = await c.undoMod(x, why);
+                  if (!sheet.mounted) return;
+                  Navigator.pop(sheet);
+                  if (mounted) {
+                    toast(this.context, err ?? (x['pend'] == true ? 'رُفض.' : 'أُرجع كما كان.'));
+                    setState(() {});
+                  }
+                },
+                icon: const Icon(Icons.undo_rounded),
+                label: Text(x['pend'] == true ? 'ارفضه' : 'إرجاع'),
+              ),
+          ]),
+        ]),
+      ),
+    );
+  }
+
+  Future<String?> _askWhy(String title) {
+    final t = TextEditingController();
+    return showDialog<String>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: Text(title),
+        content: TextField(controller: t, minLines: 1, maxLines: 4, decoration: const InputDecoration(hintText: 'السبب (يراه المشرف في «سجلّي»، ويجوز تركه)')),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(d), child: const Text('إلغاء')),
+          FilledButton(onPressed: () => Navigator.pop(d, t.text.trim()), child: const Text('تأكيد')),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(
-          title: const Text('سجلّ المشرفين'),
-          actions: [IconButton(onPressed: () => setState(() => job = Cloud.i.modLog()), icon: const Icon(Icons.refresh_rounded))],
+          title: Text(widget.mine ? 'سجلّي' : (widget.who != null ? 'سجلّ ${widget.whoName ?? ''}' : 'سجلّ المشرفين')),
+          actions: [IconButton(onPressed: () => setState(() => job = _fetch()), icon: const Icon(Icons.refresh_rounded))],
         ),
-        body: !Cloud.i.canSeeLog
+        body: !widget.mine && !Cloud.i.canSeeLog
             ? const EmptyNote(Icons.lock_outline_rounded, 'هذه الصفحة للمطوّر.')
             : FutureBuilder<List<Doc>>(
                 future: job,
                 builder: (context, snap) {
                   if (!snap.hasData) return const Center(child: CircularProgressIndicator());
-                  final all = snap.data!;
-                  if (all.isEmpty) return const EmptyNote(Icons.history_rounded, 'لا شيء في السجلّ بعد.');
+                  var all = snap.data!;
+                  if (widget.who != null) all = [for (final x in all) if (_isWho(x, widget.who!)) x];
+                  if (all.isEmpty) return EmptyNote(Icons.history_rounded, widget.mine ? 'لم تصنع شيئاً بعد.' : 'لا شيء في السجلّ بعد.');
                   final counts = <String, int>{};
                   final names = <String, String>{};
                   for (final x in all) {
                     final u = '${x['uid']}';
                     counts[u] = (counts[u] ?? 0) + 1;
-                    names[u] = '${x['name'] ?? ''}'.isEmpty ? '${x['email'] ?? u}' : '${x['name']}';
+                    names[u] = _name(x);
                   }
-                  final list = who.isEmpty ? all : all.where((x) => '${x['uid']}' == who).toList();
+                  String kindOf(Doc x) => x['undone'] != null ? 'المُرجَع' : Cloud.logKind(x);
+                  final byTab = <String, int>{};
+                  for (final x in all) {
+                    final k = kindOf(x);
+                    byTab[k] = (byTab[k] ?? 0) + 1;
+                  }
+                  final words = q.trim();
+                  final list = [
+                    for (final x in all)
+                      if ((who.isEmpty || '${x['uid']}' == who) &&
+                          (tab == 'الكل' || kindOf(x) == tab) &&
+                          (words.isEmpty || '${x['name']} ${x['what']} ${x['text']} ${x['target'] ?? ''} ${x['a'] ?? ''}'.contains(words)))
+                        x
+                  ];
+                  final today = DateTime.now();
+                  final start = DateTime(today.year, today.month, today.day).millisecondsSinceEpoch;
+                  final todayN = all.where((x) => ((x['at'] ?? 0) as num) >= start).length;
+                  final dangerN = all.where((x) => ((x['at'] ?? 0) as num) >= start && Cloud.logDanger(x)).length;
                   return ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 40), children: [
-                    Wrap(spacing: 6, runSpacing: 2, children: [
-                      ChoiceChip(label: Text('الكل ${Ar.num(all.length)}'), selected: who.isEmpty, onSelected: (_) => setState(() => who = '')),
-                      for (final u in counts.keys)
-                        ChoiceChip(label: Text('${names[u]} ${Ar.num(counts[u]!)}'), selected: who == u, onSelected: (_) => setState(() => who = u)),
-                    ]),
-                    const SizedBox(height: 10),
-                    for (final x in list)
+                    if (widget.who != null && Cloud.i.isDev)
                       Padding(
                         padding: const EdgeInsets.only(bottom: 8),
                         child: SoftCard(
                           padding: const EdgeInsets.all(12),
-                          onTap: _target('${x['key'] ?? ''}') == null ? null : () => push(context, _target('${x['key']}')!),
-                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                            Row(children: [
-                              Expanded(child: Text('${names['${x['uid']}']} — ${x['what']}', style: TextStyle(fontWeight: FontWeight.w700, color: C.ink(context)))),
-                              Text(ago(x['at']), style: TextStyle(fontSize: 12.5, color: C.muted(context))),
-                              if (_target('${x['key'] ?? ''}') != null) Icon(Icons.chevron_left_rounded, size: 20, color: C.muted(context)),
-                            ]),
-                            if ('${x['text'] ?? ''}'.isNotEmpty)
-                              Padding(padding: const EdgeInsets.only(top: 4), child: Text('${x['text']}', style: TextStyle(fontFamily: verseFont, fontSize: 17, color: C.ink(context)))),
-                            if ('${x['email'] ?? ''}'.isNotEmpty)
-                              Text('${x['email']}', textDirection: TextDirection.ltr, style: TextStyle(fontSize: 12, color: C.muted(context))),
+                          onTap: () => push(context, ModPermsScreen(uid: widget.who!, name: widget.whoName ?? '')),
+                          child: Row(children: [
+                            const Icon(Icons.manage_accounts_outlined),
+                            const SizedBox(width: 10),
+                            Expanded(child: Text(ModsScreen.stateOf(widget.who!), style: TextStyle(height: 1.5, color: C.ink(context)))),
+                            Icon(Icons.chevron_left_rounded, color: C.muted(context)),
                           ]),
                         ),
                       ),
+                    Row(children: [
+                      Expanded(child: _stat(context, Ar.num(all.length), 'في السجلّ', C.accent(context))),
+                      const SizedBox(width: 8),
+                      Expanded(child: _stat(context, Ar.num(todayN), 'اليوم', C.accent(context))),
+                      const SizedBox(width: 8),
+                      Expanded(child: _stat(context, Ar.num(dangerN), 'خطير اليوم', red)),
+                    ]),
+                    const SizedBox(height: 10),
+                    TextField(
+                      decoration: InputDecoration(prefixIcon: const Icon(Icons.search_rounded), hintText: 'ابحث باسم أو كلمة من البيت', isDense: true, border: OutlineInputBorder(borderRadius: BorderRadius.circular(14))),
+                      onChanged: (v) => setState(() => q = v),
+                    ),
+                    const SizedBox(height: 8),
+                    SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(children: [
+                        for (final t in tabs)
+                          if (t == 'الكل' || (byTab[t] ?? 0) > 0)
+                            Padding(
+                              padding: const EdgeInsetsDirectional.only(end: 6),
+                              child: ChoiceChip(
+                                label: Text('$t ${Ar.num(t == 'الكل' ? all.length : byTab[t]!)}', style: TextStyle(color: (t == 'حذف' || t == 'حظر' || t == 'بانتظارك') ? red : null)),
+                                selected: tab == t,
+                                onSelected: (_) => setState(() => tab = t),
+                              ),
+                            ),
+                      ]),
+                    ),
+                    if (widget.who == null && !widget.mine && counts.length > 1) ...[
+                      const SizedBox(height: 4),
+                      SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(children: [
+                          Padding(padding: const EdgeInsetsDirectional.only(end: 6), child: ChoiceChip(avatar: const Icon(Icons.groups_outlined, size: 18), label: const Text('كل المشرفين'), selected: who.isEmpty, onSelected: (_) => setState(() => who = ''))),
+                          for (final u in counts.keys)
+                            Padding(
+                              padding: const EdgeInsetsDirectional.only(end: 6),
+                              child: ChoiceChip(label: Text('${names[u]} ${Ar.num(counts[u]!)}'), selected: who == u, onSelected: (_) => setState(() => who = u)),
+                            ),
+                        ]),
+                      ),
+                    ],
+                    const SizedBox(height: 10),
+                    if (list.isEmpty) const EmptyNote(Icons.filter_alt_off_outlined, 'لا شيء هنا.'),
+                    for (final x in list) _line(context, x),
                   ]);
                 },
               ),
+      );
+
+  Widget _stat(BuildContext context, String n, String label, Color color) => SoftCard(
+        padding: const EdgeInsets.symmetric(vertical: 10),
+        child: Column(children: [
+          Text(n, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: color)),
+          Text(label, style: TextStyle(fontSize: 12.5, color: C.muted(context))),
+        ]),
+      );
+
+  Widget _line(BuildContext context, Doc x) {
+    final danger = Cloud.logDanger(x);
+    final undone = x['undone'] != null;
+    final pend = x['pend'] == true;
+    final color = undone ? C.muted(context) : (danger || pend ? red : C.accent(context));
+    final icon = switch (Cloud.logKind(x)) {
+      'تعديل' => Icons.edit_note_rounded,
+      'إخفاء' => Icons.visibility_off_outlined,
+      'حذف' => Icons.delete_outline_rounded,
+      'حظر' => Icons.block_rounded,
+      'شارات' => Icons.workspace_premium_outlined,
+      'بانتظارك' => Icons.hourglass_top_rounded,
+      _ => Icons.history_rounded,
+    };
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Container(
+        decoration: danger && !undone ? BoxDecoration(borderRadius: BorderRadius.circular(18), border: Border.all(color: red.withValues(alpha: 0.55))) : null,
+        child: SoftCard(
+          padding: const EdgeInsets.all(12),
+          onTap: () => _open(x),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Icon(icon, color: color),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(widget.mine ? '${x['what']}' : '${_name(x)} — ${x['what']}',
+                    style: TextStyle(fontWeight: FontWeight.w700, color: danger || pend ? red : C.ink(context), decoration: undone ? TextDecoration.lineThrough : null)),
+                if ('${x['target'] ?? ''}'.isNotEmpty) Text('على: ${x['target']}', style: TextStyle(fontSize: 13.5, color: C.ink(context))),
+                if ('${x['text'] ?? ''}'.isNotEmpty) Text('${x['text']}', maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontFamily: verseFont, fontSize: 16, color: C.ink(context))),
+                Row(children: [
+                  Text(ago(x['at']), style: TextStyle(fontSize: 12.5, color: C.muted(context))),
+                  if (undone) Text('  ·  أُرجع${'${(x['undone'] as Map)['why'] ?? ''}'.isEmpty ? '' : ': ${(x['undone'] as Map)['why']}'}', style: const TextStyle(fontSize: 12.5, color: red)),
+                  if (x.containsKey('a')) Text('  ·  قبل وبعد', style: TextStyle(fontSize: 12.5, color: C.accent(context))),
+                ]),
+              ]),
+            ),
+            Icon(Icons.chevron_left_rounded, size: 20, color: C.muted(context)),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+/// The developer's notifications: today's dangerous acts of the supervisors (in red) and a line per supervisor.
+class ModDangerCard extends StatefulWidget {
+  const ModDangerCard({super.key});
+  @override
+  State<ModDangerCard> createState() => _ModDangerCardState();
+}
+
+class _ModDangerCardState extends State<ModDangerCard> {
+  late final Future<List<Doc>> job = Cloud.i.modLogToday();
+  static const red = Color(0xFFB3261E);
+  @override
+  Widget build(BuildContext context) => FutureBuilder<List<Doc>>(
+        future: job,
+        builder: (context, snap) {
+          final all = snap.data ?? const <Doc>[];
+          if (all.isEmpty) return const SizedBox.shrink();
+          final danger = [for (final x in all) if (Cloud.logDanger(x)) x];
+          final per = <String, int>{};
+          for (final x in all) {
+            final n = '${x['name'] ?? ''}'.isEmpty ? '${x['email'] ?? ''}' : '${x['name']}';
+            per[n] = (per[n] ?? 0) + 1;
+          }
+          final waiting = all.where((x) => x['pend'] == true).length;
+          return Padding(
+            padding: const EdgeInsets.only(top: 10),
+            child: Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(color: red.withValues(alpha: danger.isEmpty ? 0.03 : 0.07), borderRadius: BorderRadius.circular(18), border: Border.all(color: red.withValues(alpha: 0.45))),
+              child: InkWell(
+                onTap: () => push(context, const ModLogScreen()),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Row(children: [
+                    const Icon(Icons.shield_outlined, color: red),
+                    const SizedBox(width: 8),
+                    const Expanded(child: Text('المشرفون اليوم', style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w700, color: red))),
+                    Icon(Icons.chevron_left_rounded, color: C.muted(context)),
+                  ]),
+                  const SizedBox(height: 4),
+                  Text([for (final e in per.entries) '${e.key}: ${Ar.num(e.value)}'].join(' · '), style: TextStyle(fontSize: 13.5, height: 1.6, color: C.ink(context))),
+                  if (waiting > 0) Text('${Ar.num(waiting)} تحرير ينتظر موافقتك', style: const TextStyle(fontWeight: FontWeight.w700, color: red)),
+                  for (final x in danger.take(5))
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Text('• ${x['name']} — ${x['what']}${'${x['target'] ?? ''}'.isEmpty ? '' : ' (${x['target']})'}${'${x['text'] ?? ''}'.isEmpty ? '' : ': ${x['text']}'}',
+                          maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13.5, color: red)),
+                    ),
+                ]),
+              ),
+            ),
+          );
+        },
       );
 }
 

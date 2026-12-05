@@ -208,6 +208,7 @@ class _NotifsScreenState extends State<NotifsScreen> {
                   const SizedBox(height: 10),
                   _inboxRow(context),
                   if (c.isDev) WeeklySummaryCard(waiting: Notifs.inboxWaiting),
+                  if (c.isDev) const ModDangerCard(),
                   if (c.isStaff)
                     Padding(
                       padding: const EdgeInsets.only(top: 10),

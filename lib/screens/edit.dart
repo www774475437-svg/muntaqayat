@@ -101,7 +101,7 @@ class _EditPieceState extends State<EditPieceScreen> {
       toast(context, 'تعذّر الحفظ. تحقّق من الإنترنت ومن صلاحيتك ثم أعد المحاولة.');
       return;
     }
-    toast(context, poet == null && lines == null ? 'أُرجع إلى الأصل' : 'حُفظ التعديل ويصل إلى القرّاء');
+    toast(context, Cloud.i.myEditsWait ? 'أُرسل تعديلك، ويظهر للقرّاء حين يوافق المطوّر.' : (poet == null && lines == null ? 'أُرجع إلى الأصل' : 'حُفظ التعديل ويصل إلى القرّاء'));
     Navigator.pop(context);
   }
 

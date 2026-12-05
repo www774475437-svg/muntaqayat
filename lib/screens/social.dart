@@ -489,6 +489,11 @@ class TestLinkScreen extends StatelessWidget {
 
 // ------------------------------------------------------------ developer hub
 
+Widget _devHead(BuildContext context, String t) => Padding(
+      padding: const EdgeInsets.fromLTRB(4, 16, 4, 6),
+      child: Text(t, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: C.accent(context))),
+    );
+
 class DeveloperHub extends StatelessWidget {
   const DeveloperHub({super.key});
   @override
@@ -530,22 +535,50 @@ class DeveloperHub extends StatelessWidget {
                       ]),
               ),
             ),
-            _row(context, Icons.verified_outlined, 'الموثّقة وغير الموثّقة', 'وثّق بالعلامة الزرقاء، أو أخفِ، ثم احذف', () => push(context, const MarksScreen())),
-            _row(context, Icons.insights_rounded, 'الإحصائيات', 'من حمّل التطبيق ومن دخله', () => push(context, const StatsScreen())),
-            _row(context, Icons.workspace_premium_outlined, 'المشتركون', 'قائمتهم ومدة اشتراكهم ومزاياهم', () => push(context, const SubscribersScreen())),
-            _row(context, Icons.auto_stories_outlined, 'طلبات تصميم الكتب', 'من دفع ٢٠ دولاراً للتصميم', () => push(context, const DevOrdersScreen())),
-            _row(context, Icons.mark_email_unread_outlined, 'الرسائل', 'رسائل المستخدمين وطلبات الاختبارات', () => push(context, const DevMessagesScreen())),
-            _row(context, Icons.campaign_outlined, 'إعلان للجميع', Cloud.i.ann['on'] == true ? 'ظاهر الآن: ${Cloud.i.ann['text']}' : 'سطر أحمر فوق «بيت الذهب»، تفتحه وتغلقه', () => push(context, const AnnounceScreen())),
-            _row(context, Icons.system_update_rounded, 'التحديث الإجباري', Cloud.i.force['on'] == true ? 'يعمل الآن — اضغط لإيقافه' : 'مطفأ، ولا يعمل حتى تفعّله أنت', () => push(context, const ForceUpdateScreen())),
-            _row(context, Icons.lightbulb_outline_rounded, 'الأبيات المقترحة', 'ما قبلتَه من اقتراحات القرّاء', () => push(context, const SuggestedScreen())),
-            _row(context, Icons.flag_outlined, 'البلاغات', 'الأسماء والمنشورات المبلّغ عنها، والحظر', () => push(context, const DevReportsScreen())),
-            _row(context, Icons.gpp_bad_outlined, 'المخالفون', 'المحظورون والموقوفون مؤقتاً والمنذَرون', () => push(context, const ModerationScreen())),
+            Row(children: [
+              for (final (i, t, page) in [
+                (Icons.admin_panel_settings_outlined, 'المشرفون', const ModsScreen() as Widget),
+                (Icons.history_rounded, 'السجلّ', const ModLogScreen() as Widget),
+                (Icons.mark_email_unread_outlined, 'الرسائل', const DevMessagesScreen() as Widget),
+                (Icons.flag_outlined, 'البلاغات', const DevReportsScreen() as Widget),
+              ])
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 3),
+                    child: SoftCard(
+                      padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 4),
+                      onTap: () => push(context, page),
+                      child: Column(children: [
+                        Icon(i, color: C.accent(context)),
+                        const SizedBox(height: 4),
+                        Text(t, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: C.ink(context))),
+                      ]),
+                    ),
+                  ),
+                ),
+            ]),
+            const SizedBox(height: 10),
+            const ModsStopCard(),
+            _devHead(context, 'الإشراف والمشرفين'),
             _row(context, Icons.admin_panel_settings_outlined, 'المشرفون', 'أضف مشرفين ببريدهم أو من صفحاتهم وحدّد صلاحياتهم', () => push(context, const ModsScreen())),
             _row(context, Icons.history_rounded, 'سجلّ المشرفين', 'ما صنعه كل مشرف: تحرير وإخفاء وإظهار', () => push(context, const ModLogScreen())),
-            _row(context, Icons.workspace_premium_outlined, 'الشارات وأصحابها', 'كل شارة ومن منحتها له', () => push(context, const BadgeHoldersScreen())),
-            _row(context, Icons.data_usage_rounded, 'استهلاك Firebase', 'كم قراءة وكتابة اليوم من المجاني (٥٠ ألف قراءة و٢٠ ألف كتابة)', () => push(context, const FirebaseUsageScreen())),
-            _row(context, Icons.image_search_outlined, 'مراجعة الصور', 'خلفيات القرّاء: لا تظهر صورة حتى تُقبل', () => push(context, const PendingBackgroundsScreen())),
             _row(context, Icons.groups_2_outlined, 'رسائل المشرفين', 'حديثك مع المشرفين، وتغلقه متى شئت', () => push(context, const ModChatScreen())),
+            _row(context, Icons.gpp_bad_outlined, 'المخالفون', 'المحظورون والموقوفون مؤقتاً والمنذَرون', () => push(context, const ModerationScreen())),
+            _row(context, Icons.flag_outlined, 'البلاغات', 'الأسماء والمنشورات المبلّغ عنها، والحظر', () => push(context, const DevReportsScreen())),
+            _devHead(context, 'القرّاء'),
+            _row(context, Icons.mark_email_unread_outlined, 'الرسائل', 'رسائل المستخدمين وطلبات الاختبارات', () => push(context, const DevMessagesScreen())),
+            _row(context, Icons.workspace_premium_outlined, 'المشتركون', 'قائمتهم ومدة اشتراكهم ومزاياهم', () => push(context, const SubscribersScreen())),
+            _row(context, Icons.workspace_premium_outlined, 'الشارات وأصحابها', 'كل شارة ومن منحتها له', () => push(context, const BadgeHoldersScreen())),
+            _row(context, Icons.image_search_outlined, 'مراجعة الصور', 'خلفيات القرّاء: لا تظهر صورة حتى تُقبل', () => push(context, const PendingBackgroundsScreen())),
+            _row(context, Icons.lightbulb_outline_rounded, 'الأبيات المقترحة', 'ما قبلتَه من اقتراحات القرّاء', () => push(context, const SuggestedScreen())),
+            _row(context, Icons.auto_stories_outlined, 'طلبات تصميم الكتب', 'من دفع ٢٠ دولاراً للتصميم', () => push(context, const DevOrdersScreen())),
+            _devHead(context, 'التطبيق والمحتوى'),
+            _row(context, Icons.verified_outlined, 'الموثّقة وغير الموثّقة', 'وثّق بالعلامة الزرقاء، أو أخفِ، ثم احذف', () => push(context, const MarksScreen())),
+            _row(context, Icons.campaign_outlined, 'إعلان للجميع', Cloud.i.ann['on'] == true ? 'ظاهر الآن: ${Cloud.i.ann['text']}' : 'سطر أحمر فوق «بيت الذهب»، تفتحه وتغلقه', () => push(context, const AnnounceScreen())),
+            _row(context, Icons.system_update_rounded, 'التحديث الإجباري', Cloud.i.force['on'] == true ? 'يعمل الآن — اضغط لإيقافه' : 'مطفأ، ولا يعمل حتى تفعّله أنت', () => push(context, const ForceUpdateScreen())),
+            _row(context, Icons.insights_rounded, 'الإحصائيات', 'من حمّل التطبيق ومن دخله', () => push(context, const StatsScreen())),
+            _row(context, Icons.data_usage_rounded, 'استهلاك Firebase', 'كم قراءة وكتابة اليوم من المجاني (٥٠ ألف قراءة و٢٠ ألف كتابة)', () => push(context, const FirebaseUsageScreen())),
+            _devHead(context, 'أخرى'),
             _row(context, Icons.link_rounded, 'رابط الدفع لتصميم الكتاب', Store.i.payLink.isEmpty ? 'لم يُضف بعد: زر الدفع يفتح المعاينة' : Store.i.payLink, () {
               final t = TextEditingController(text: Store.i.payLink);
               showDialog(

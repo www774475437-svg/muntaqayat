@@ -48,6 +48,8 @@ service cloud.firestore {
     match /quotes/{id} {
       allow read: if true;
       allow create: if signedIn() && request.resource.data.uid == request.auth.uid && notBanned();
+      // المطوّر يعيد اقتباساً حذفه مشرف.
+      allow create: if isDev();
       // الإعجابات، ومعها قائمة من أعجبهم (آخر خمسمئة).
       allow update: if signedIn() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likes', 'likers'])
         && request.resource.data.get('likers', []).size() <= 500;
@@ -108,8 +110,8 @@ service cloud.firestore {
     // سجلّ المشرفين: يكتب كل واحد سطره، ويقرؤه المطوّر وحده.
     match /modlog/{id} {
       allow create: if signedIn() && request.resource.data.uid == request.auth.uid;
-      allow read: if can('سجلّ المشرفين');
-      allow delete: if isDev();
+      allow read: if can('سجلّ المشرفين') || (signedIn() && resource.data.uid == request.auth.uid);
+      allow update, delete: if isDev();
     }
     // المنتدى: رسائل كل يوم في سجلّ واحد. يكتب فيه من يُسمح له الآن، والمشرفون («منتدى») يديرونه.
     function fState() { return get(/databases/$(database)/documents/forum/state).data; }
