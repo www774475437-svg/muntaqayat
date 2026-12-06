@@ -26,7 +26,7 @@ jobs:
           SHOTS="--skip_screenshots true"
           if ls store/appstore/screenshots/ar-SA/*.png >/dev/null 2>&1; then SHOTS="--screenshots_path store/appstore/screenshots --overwrite_screenshots true"; fi
           fastlane deliver --api_key_path "$RUNNER_TEMP/asc.json" --app_identifier com.muntaqayat.muntaqayat --platform ios \
-            --app_version 1.7.2 --build_number 203 --skip_binary_upload true --metadata_path store/appstore/metadata $SHOTS \
+            --app_version 1.7.3 --build_number 212 --skip_binary_upload true --metadata_path store/appstore/metadata $SHOTS \
             --force true --run_precheck_before_submit false --submit_for_review true --automatic_release true \
             --submission_information '{"add_id_info_uses_idfa":false,"export_compliance_uses_encryption":false,"content_rights_contains_third_party_content":true,"content_rights_has_rights":true}'
           rm -f "$RUNNER_TEMP/asc.json"
