@@ -1,5 +1,6 @@
 import 'newstuff.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:share_plus/share_plus.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -179,6 +180,18 @@ class CollectionsScreen extends StatelessWidget {
                               ]),
                             ),
                             IconButton(
+                              tooltip: 'شارك المجموعة',
+                              icon: const Icon(Icons.ios_share_rounded),
+                              onPressed: () {
+                                final poems = [for (final id in e.value) if (Library.byId[id] != null) Library.byId[id]!];
+                                if (poems.isEmpty) {
+                                  toast(context, 'المجموعة فارغة');
+                                  return;
+                                }
+                                Share.share('${e.key}\n\n${[for (final p in poems) '${[for (final l in p.shown) l.join('\n')].join('\n')}\n— ${p.poet}'].join('\n\n')}\n\nمن تطبيق «منتقيات الشعر»\n$siteUrl');
+                              },
+                            ),
+                            IconButton(
                               icon: const Icon(Icons.delete_outline_rounded),
                               onPressed: () async {
                                 final ok = await showDialog<bool>(
@@ -323,6 +336,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 value: s.tashkeel,
                 onChanged: s.setTashkeel,
               ),
+              if (!kIsWeb)
+                Padding(
+                  padding: const EdgeInsets.only(top: 18, bottom: 4),
+                  child: Text('التنبيهات', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: C.accent(context))),
+                ),
               if (!kIsWeb) ...[
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
@@ -405,6 +423,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     }
                   },
                 ),
+              Padding(
+                padding: const EdgeInsets.only(top: 18, bottom: 4),
+                child: Text('التواصل وعن التطبيق', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: C.accent(context))),
+              ),
               ListTile(
                 contentPadding: EdgeInsets.zero,
                 leading: const Icon(Icons.send_rounded),
@@ -452,7 +474,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 },
                 child: Padding(
                   padding: const EdgeInsets.symmetric(vertical: 18),
-                  child: Center(child: Text('منتقيات الشعر — الإصدار ١٫٧٫٢', style: TextStyle(color: C.muted(context)))),
+                  child: Center(child: Text('منتقيات الشعر — الإصدار $appVersion', style: TextStyle(color: C.muted(context)))),
                 ),
               ),
             ]),

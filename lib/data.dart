@@ -398,6 +398,8 @@ class Library {
   static List<Chapter> chapters = [];
   static List<String> eras = [];
   static List<Poet> poets = [];
+  /// Poets heard in the shown recordings of «القرّاء» (set by the recordings' own record).
+  static List<Poet> heardPoets = [];
   static List<Poem> poems = []; // what readers see (without fully hidden selections)
   static List<Poem> all = [];
   static final Map<int, Poem> byId = {};
@@ -432,6 +434,9 @@ class Library {
       if (!base.contains(p.poet) && !added.containsKey(p.poet) && p.poet != 'بلا نسبة') {
         added[p.poet] = Poet.fromJson({'name': p.poet, 'era': p.era, 'death': p.death, 'count': 0});
       }
+    }
+    for (final p in heardPoets) {
+      if (!base.contains(p.name) && !added.containsKey(p.name)) added[p.name] = p;
     }
     shownPoets = added.values.toList();
     poetByName

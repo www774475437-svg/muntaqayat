@@ -4,6 +4,7 @@ import '../data.dart';
 import '../main.dart';
 import '../ui.dart';
 import 'shawahid.dart';
+import 'recitals.dart';
 
 void openList(BuildContext context, String title, List<Poem> poems, {String? subtitle}) {
   Navigator.of(context).push(MaterialPageRoute(builder: (_) => PoemListScreen(title: title, poems: poems, subtitle: subtitle)));
@@ -50,7 +51,13 @@ class _PoetScreenState extends State<PoetScreen> {
   /// 0: the best-known first, then as in the book; 1: by the rhyme letter; 2: by chapter.
   int order = 0;
   @override
-  Widget build(BuildContext context) => ListenableBuilder(listenable: Store.i, builder: (context, _) => _build(context));
+  void initState() {
+    super.initState();
+    Recitals.i.load();
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(listenable: Listenable.merge([Store.i, Recitals.i]), builder: (context, _) => _build(context));
 
   Widget _build(BuildContext context) {
     final poet = Library.poetByName[name];
@@ -133,6 +140,28 @@ class _PoetScreenState extends State<PoetScreen> {
             ),
           ),
         PoetShawahid(poet: name),
+        if (Recitals.i.ofPoet(name).isNotEmpty) ...[
+          const SectionTitle('قصائده بصوت القرّاء'),
+          for (final r in Recitals.i.ofPoet(name))
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: SoftCard(
+                padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
+                onTap: () => push(context, RecitalScreen(recital: r)),
+                child: Row(children: [
+                  Icon(Icons.graphic_eq_rounded, color: C.accent(context)),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(r.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontFamily: verseFont, fontSize: 18, height: 1.6, color: C.ink(context))),
+                      Text(['إلقاء ${r.reciter}', if (r.length.isNotEmpty) r.length].join(' · '), style: TextStyle(fontSize: 13, color: C.muted(context))),
+                    ]),
+                  ),
+                  Icon(Icons.play_circle_outline_rounded, color: C.muted(context)),
+                ]),
+              ),
+            ),
+        ],
         if (name != 'بلا نسبة')
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),

@@ -20,7 +20,14 @@ import 'voices.dart';
 class Recital {
   final String id, title, poet, by;
   final int seconds;
-  const Recital(this.id, this.title, this.poet, this.by, this.seconds);
+
+  /// The poet under the name the app knows him by, with his era and the year he died
+  /// ('' when the poet of the recording is not known for sure). [poet] is the label as it came.
+  final String poetName, era, death;
+  const Recital(this.id, this.title, this.poet, this.by, this.seconds, {this.poetName = '', this.era = '', this.death = ''});
+
+  /// «المتنبي · ٣٥٤هـ» for the lists.
+  String get poetLine => [if (poetName.isNotEmpty) poetName else if (poet.isNotEmpty) poet, if (death.isNotEmpty) 'ت $death'].join(' · ');
 
   String get reciter => by == 'n' ? 'أسامة النهاري' : 'أسامة الواعظ';
   String get length => seconds <= 0 ? '' : '${Ar.num(seconds ~/ 60)}:${Ar.num(seconds % 60).padLeft(2, '٠')}';
@@ -94,6 +101,22 @@ class Recitals extends ChangeNotifier {
   Set<String> shownIds = {};
   Set<String> get hidden => {for (final r in all) if (!shownIds.contains(r.id)) r.id};
 
+  /// The shown recordings of one poet, for his page.
+  List<Recital> ofPoet(String name) => [for (final r in all) if (r.poetName == name && shownIds.contains(r.id)) r];
+
+  /// A poet heard in a shown recording gets his place among the poets, with his era and year,
+  /// even when the book holds nothing of his.
+  void _tellLibrary() {
+    final seen = <String>{};
+    final list = <Poet>[
+      for (final r in all)
+        if (r.poetName.isNotEmpty && shownIds.contains(r.id) && seen.add(r.poetName)) Poet.fromJson({'name': r.poetName, 'era': r.era, 'death': r.death, 'count': 0})
+    ];
+    if (list.length == Library.heardPoets.length && list.every((p) => Library.heardPoets.any((o) => o.name == p.name))) return;
+    Library.heardPoets = list;
+    if (Library.all.isNotEmpty) Library.refresh();
+  }
+
   /// Who shows and hides the recordings: the developer and «القرّاء» supervisors.
   static bool get canHide => Cloud.i.can('القرّاء');
 
@@ -128,7 +151,7 @@ class Recitals extends ChangeNotifier {
       _loaded = true;
       try {
         final j = jsonDecode(await rootBundle.loadString('assets/data/recitals.json')) as List;
-        all = [for (final x in j) Recital('${x['id']}', '${x['t']}', '${x['p'] ?? ''}', '${x['by']}', (x['d'] ?? 0) as int)];
+        all = [for (final x in j) Recital('${x['id']}', '${x['t']}', '${x['p'] ?? ''}', '${x['by']}', (x['d'] ?? 0) as int, poetName: '${x['pn'] ?? ''}', era: '${x['e'] ?? ''}', death: '${x['dd'] ?? ''}')];
       } catch (_) {}
       try {
         final j = jsonDecode(await rootBundle.loadString('assets/data/qasaid.json')) as List;
@@ -162,6 +185,7 @@ class Recitals extends ChangeNotifier {
 
   void _read(Map<String, dynamic> j) {
     shownIds = {for (final x in j['shown'] as List? ?? const []) '$x'};
+    _tellLibrary();
     times = {for (final e in (j['times'] as Map? ?? const {}).entries) '${e.key}': _nums(e.value)};
     pending = {
       for (final e in (j['pending'] as Map? ?? const {}).entries)
@@ -172,6 +196,7 @@ class Recitals extends ChangeNotifier {
   /// Developer: takes a recording out of the list for every reader, or brings it back.
   Future<bool> setHidden(String id, bool on) async {
     on ? shownIds.remove(id) : shownIds.add(id);
+    _tellLibrary();
     notifyListeners();
     try {
       await _doc.set({'shown': on ? FieldValue.arrayRemove([id]) : FieldValue.arrayUnion([id])}, SetOptions(merge: true));
@@ -187,6 +212,7 @@ class Recitals extends ChangeNotifier {
   Future<bool> setAllHidden(String by, bool on) async {
     final ids = [for (final r in all) if (by.isEmpty || r.by == by) r.id];
     on ? shownIds.removeAll(ids) : shownIds.addAll(ids);
+    _tellLibrary();
     notifyListeners();
     try {
       await _doc.set({'shown': shownIds.toList()}, SetOptions(merge: true));
@@ -345,7 +371,7 @@ class _RecitersScreenState extends State<RecitersScreen> {
             for (final x in (removed ? r.all.where((x) => r.hidden.contains(x.id)) : (mineOnly ? Playlist.i.of(r) : r.shown)))
               if (review && !(Recitals.canApprove ? r.waiting : mine).contains(x.id))
                 ...const <Recital>[]
-              else if ((by.isEmpty || x.by == by) && (!withText || r.qasidaOf(x) != null || r.poemOf(x) != null) && (k.isEmpty || Ar.norm(x.title).contains(k) || Ar.norm(x.poet).contains(k))) x
+              else if ((by.isEmpty || x.by == by) && (!withText || r.qasidaOf(x) != null || r.poemOf(x) != null) && (k.isEmpty || Ar.norm(x.title).contains(k) || Ar.norm(x.poet).contains(k) || Ar.norm(x.poetName).contains(k))) x
           ];
           return Scaffold(
             appBar: AppBar(title: Text(widget.by.isEmpty ? 'القرّاء' : 'صفحة الملقي'), actions: [
@@ -451,7 +477,7 @@ class _RecitersScreenState extends State<RecitersScreen> {
                                       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                                         Text(x.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontFamily: verseFont, fontSize: 19, height: 1.5, color: C.ink(context))),
                                         Text(
-                                          [if (x.poet.isNotEmpty) x.poet, 'إلقاء ${x.reciter}', if (x.length.isNotEmpty) x.length].join(' · '),
+                                          [if (x.poetLine.isNotEmpty) x.poetLine, 'إلقاء ${x.reciter}', if (x.length.isNotEmpty) x.length].join(' · '),
                                           style: TextStyle(fontSize: 13, color: C.muted(context)),
                                         ),
                                       ]),
