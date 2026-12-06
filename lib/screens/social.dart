@@ -559,6 +559,32 @@ class DeveloperHub extends StatelessWidget {
                 ),
             ]),
             const SizedBox(height: 10),
+            // «الإحصائيات» first, in green
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Material(
+                color: const Color(0xFF2F6B4F),
+                borderRadius: BorderRadius.circular(18),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(18),
+                  onTap: () => push(context, const StatsScreen()),
+                  child: const Padding(
+                    padding: EdgeInsets.all(16),
+                    child: Row(children: [
+                      Icon(Icons.insights_rounded, color: Colors.white, size: 30),
+                      SizedBox(width: 12),
+                      Expanded(
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Text('الإحصائيات', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: Colors.white)),
+                          Text('من حمّل التطبيق ومن سجّل ومن دخله', style: TextStyle(fontSize: 13.5, color: Color(0xDDFFFFFF))),
+                        ]),
+                      ),
+                      Icon(Icons.chevron_left_rounded, color: Colors.white),
+                    ]),
+                  ),
+                ),
+              ),
+            ),
             const ModsStopCard(),
             _devHead(context, 'الإشراف والمشرفين'),
             _row(context, Icons.admin_panel_settings_outlined, 'المشرفون', 'أضف مشرفين ببريدهم أو من صفحاتهم وحدّد صلاحياتهم', () => push(context, const ModsScreen())),
@@ -578,7 +604,6 @@ class DeveloperHub extends StatelessWidget {
             _row(context, Icons.verified_outlined, 'الموثّقة وغير الموثّقة', 'وثّق بالعلامة الزرقاء، أو أخفِ، ثم احذف', () => push(context, const MarksScreen())),
             _row(context, Icons.campaign_outlined, 'إعلان للجميع', Cloud.i.ann['on'] == true ? 'ظاهر الآن: ${Cloud.i.ann['text']}' : 'سطر أحمر فوق «بيت الذهب»، تفتحه وتغلقه', () => push(context, const AnnounceScreen())),
             _row(context, Icons.system_update_rounded, 'التحديث الإجباري', Cloud.i.force['on'] == true ? 'يعمل الآن — اضغط لإيقافه' : 'مطفأ، ولا يعمل حتى تفعّله أنت', () => push(context, const ForceUpdateScreen())),
-            _row(context, Icons.insights_rounded, 'الإحصائيات', 'من حمّل التطبيق ومن دخله', () => push(context, const StatsScreen())),
             _row(context, Icons.data_usage_rounded, 'استهلاك Firebase', 'كم قراءة وكتابة اليوم من المجاني (٥٠ ألف قراءة و٢٠ ألف كتابة)', () => push(context, const FirebaseUsageScreen())),
             _devHead(context, 'أخرى'),
             _row(context, Icons.link_rounded, 'رابط الدفع لتصميم الكتاب', Store.i.payLink.isEmpty ? 'لم يُضف بعد: زر الدفع يفتح المعاينة' : Store.i.payLink, () {

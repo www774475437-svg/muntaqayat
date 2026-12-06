@@ -57,6 +57,31 @@ Widget _row(BuildContext context, IconData icon, String title, String sub, VoidC
 
 int _n(dynamic v) => v is num ? (v < 0 ? 0 : v.toInt()) : 0;
 
+/// A member in «الإحصائيات»: when he signed up in orange-red, his last visit in green, to tell them apart at a glance.
+Widget _member(BuildContext context, Doc u, IconData icon, String title, String why, VoidCallback onTap) {
+  final joined = _dateOf(u['joined']).isEmpty ? 'قبل ${Ar.num(Store.today - _n(u['joinedDay']))} يوماً' : '${_dateOf(u['joined'])} (${ago(u['joined'])})';
+  return Padding(
+    padding: const EdgeInsets.only(bottom: 8),
+    child: SoftCard(
+      onTap: onTap,
+      padding: const EdgeInsets.all(14),
+      child: Row(children: [
+        RoundIcon(icon, size: 46),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(title, style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w700, color: C.ink(context))),
+            Text('سجّل: $joined', style: const TextStyle(fontSize: 13.5, height: 1.5, fontWeight: FontWeight.w600, color: Color(0xFFD9541E))),
+            Text('آخر اتصال: ${_lastSeen(u)}', style: const TextStyle(fontSize: 13.5, height: 1.5, fontWeight: FontWeight.w600, color: Color(0xFF2E8B57))),
+            if (why.isNotEmpty) Text(why, style: TextStyle(fontSize: 13, color: C.muted(context), height: 1.5)),
+          ]),
+        ),
+        Icon(Icons.chevron_left_rounded, color: C.muted(context)),
+      ]),
+    ),
+  );
+}
+
 String ago(dynamic ms) {
   if (ms is! num) return '';
   final d = DateTime.now().difference(DateTime.fromMillisecondsSinceEpoch(ms.toInt()));
@@ -4056,13 +4081,12 @@ class _StatsScreenState extends State<StatsScreen> {
                     label: Text('رحّب بـ${list[i]['name'] ?? 'العضو الجديد'}'),
                   ),
                 ),
-              _row(
+              _member(
                 context,
+                list[i],
                 tab == 2 && i < 10 && _n(list[i]['points']) > 0 ? Icons.military_tech_rounded : (list[i]['plus'] == true ? Icons.workspace_premium_outlined : Icons.person_outline_rounded),
                 '${tab == 2 ? '${Ar.num(i + 1)}. ' : ''}${list[i]['name'] ?? ''} · ${list[i]['publicId'] ?? ''}${tab == 2 && i < 10 && _n(list[i]['points']) > 0 ? ' · متميز' : ''}',
-                tab == 2
-                    ? '${_why(list[i])}\nسجّل ${_dateOf(list[i]['joined'])} · آخر اتصال: ${_lastSeen(list[i])}'
-                    : 'سجّل ${_dateOf(list[i]['joined']).isEmpty ? 'قبل ${Ar.num(Store.today - _n(list[i]['joinedDay']))} يوماً' : _dateOf(list[i]['joined'])} (${ago(list[i]['joined'])})\nآخر اتصال: ${_lastSeen(list[i])} · ${_why(list[i])}',
+                _why(list[i]),
                 () async {
                   await Navigator.of(context).push(MaterialPageRoute(builder: (_) => UserScreen(user: list[i])));
                 },
