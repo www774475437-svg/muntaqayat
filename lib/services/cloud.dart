@@ -1427,6 +1427,24 @@ class Cloud extends ChangeNotifier {
   // ------------------------------------------------------------ statistics (developer)
 
   /// [all readers, today, this week, new this week, subscribers] — five cheap counts.
+  (int, int)? _today;
+  int _todayAt = 0;
+
+  /// For the developer's card in «حسابك»: who opened the app today and who signed up today.
+  /// Two counts (a read each), kept ten minutes so going back and forth reads nothing more.
+  Future<(int, int)?> todayCounts({bool fresh = false}) async {
+    if (!isDev) return null;
+    if (!fresh && _today != null && _now - _todayAt < 600000) return _today;
+    try {
+      final u = _db.collection('users');
+      final a = (await u.where('lastDay', isEqualTo: Store.today).count().get()).count ?? 0;
+      final b = (await u.where('joinedDay', isEqualTo: Store.today).count().get()).count ?? 0;
+      _today = (a, b);
+      _todayAt = _now;
+    } catch (_) {}
+    return _today;
+  }
+
   Future<List<int>?> stats() async {
     if (!isDev) return null;
     try {

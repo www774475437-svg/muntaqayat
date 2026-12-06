@@ -61,6 +61,10 @@ class AccountScreen extends StatelessWidget {
             ),
           ]),
         ),
+        if (s.developer) ...[
+          const SizedBox(height: 14),
+          const DevTopCard(),
+        ],
         const SizedBox(height: 14),
         _group(context, [
           _tile(context, Icons.format_quote_rounded, 'الاقتباسات', '', () => push(context, const QuotesScreen())),
@@ -99,7 +103,6 @@ class AccountScreen extends StatelessWidget {
         const SizedBox(height: 14),
         _group(context, [
           _tile(context, Icons.settings_outlined, 'الإعدادات', 'المظهر والخط والتشكيل', () => push(context, const SettingsScreen())),
-          if (s.developer) _tile(context, Icons.admin_panel_settings_outlined, 'خانة المطوّر', 'الإحصائيات والمشتركون', () => push(context, const DeveloperHub())),
           if (s.developer)
             _tile(context, Icons.fact_check_outlined, 'قائمة المراجعة (للمطوّر)',
                 'بقي ${Ar.num(Library.poems.where((p) => !s.isReviewed(p.id)).length)}', () => push(context, const ReviewScreen())),
@@ -139,6 +142,75 @@ Widget _tile(BuildContext context, IconData icon, String title, String trailing,
         ]),
       ),
     );
+
+/// «خانة المطوّر» at the top of «حسابك», for the developer only: today's numbers at a glance.
+class DevTopCard extends StatefulWidget {
+  const DevTopCard({super.key});
+  @override
+  State<DevTopCard> createState() => _DevTopCardState();
+}
+
+class _DevTopCardState extends State<DevTopCard> {
+  late Future<(int, int)?> job = Cloud.i.todayCounts();
+  static const green = Color(0xFF2F6B4F), orange = Color(0xFFD9541E);
+
+  Widget _num(String n, String label, Color color) => Expanded(
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 10),
+          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14)),
+          child: Column(children: [
+            Text(n, style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800, color: color)),
+            Text(label, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: color)),
+          ]),
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: Material(
+          borderRadius: BorderRadius.circular(22),
+          clipBehavior: Clip.antiAlias,
+          child: Ink(
+            decoration: const BoxDecoration(gradient: LinearGradient(colors: [Color(0xFF6B3A24), Color(0xFF8C4A2F)], begin: Alignment.topRight, end: Alignment.bottomLeft)),
+            child: InkWell(
+              onTap: () => push(context, const DeveloperHub()),
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Row(children: [
+                    const Icon(Icons.admin_panel_settings_rounded, color: Colors.white, size: 30),
+                    const SizedBox(width: 10),
+                    const Expanded(child: Text('خانة المطوّر', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: Colors.white))),
+                    IconButton(
+                      tooltip: 'حدّث الأرقام',
+                      onPressed: () => setState(() => job = Cloud.i.todayCounts(fresh: true)),
+                      icon: const Icon(Icons.refresh_rounded, color: Colors.white),
+                    ),
+                    const Icon(Icons.chevron_left_rounded, color: Colors.white),
+                  ]),
+                  const SizedBox(height: 10),
+                  FutureBuilder<(int, int)?>(
+                    future: job,
+                    builder: (context, snap) {
+                      final d = snap.data;
+                      final wait = snap.connectionState != ConnectionState.done;
+                      return Row(children: [
+                        _num(wait ? '…' : (d == null ? '—' : Ar.num(d.$1)), 'اتصلوا اليوم', green),
+                        const SizedBox(width: 10),
+                        _num(wait ? '…' : (d == null ? '—' : Ar.num(d.$2)), 'سجّلوا اليوم', orange),
+                      ]);
+                    },
+                  ),
+                  const SizedBox(height: 8),
+                  const Text('الإحصائيات والمشرفون والرسائل وكل أدواتك', style: TextStyle(fontSize: 13, color: Color(0xDDFFFFFF))),
+                ]),
+              ),
+            ),
+          ),
+        ),
+      );
+}
 
 class CollectionsScreen extends StatelessWidget {
   const CollectionsScreen({super.key});
