@@ -1,3 +1,4 @@
+import 'device.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
@@ -679,7 +680,9 @@ class Cloud extends ChangeNotifier {
         return of == uid ? [...stashedQuotes, ...l] : l;
       }
       if (_feed != null && !refresh) return _feed!;
-      return _feed = _docs(await _db.collection('quotes').orderBy('at', descending: true).limit(30).get()).where(_notSharh).toList();
+      _feed = _docs(await _db.collection('quotes').orderBy('at', descending: true).limit(30).get()).where(_notSharh).toList();
+      unawaited(Device.saveQawafi([for (final q in _feed!) if (q['hidden'] != true && q['modHidden'] != true) q]));
+      return _feed!;
     } catch (_) {
       return _feed ?? [];
     }

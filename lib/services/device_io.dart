@@ -70,12 +70,53 @@ class Device {
 
   /// Puts today's verse on the widget and plans the next two weeks of
   /// morning notifications (each day with that day's verse).
+  static const _widgets = ['VerseWidgetProvider', 'VerseSmallWidget', 'VerseLargeWidget', 'PicksWidget', 'QawafiWidget'];
+
+  /// «قوافي» on the home screen: the newest quotes the reader already saw in the app (nothing more is read),
+  /// for the widget whose arrows turn them one by one.
+  static Future<void> saveQawafi(List<Map<String, dynamic>> quotes) async {
+    try {
+      final l = [
+        for (final q in quotes.take(30))
+          if ('${q['a'] ?? ''}'.isNotEmpty) {'a': '${q['a']}', 'b': '${q['b'] ?? ''}', 'p': '${q['poet'] ?? ''}', 'n': '${q['name'] ?? ''}'}
+      ];
+      if (l.isEmpty) return;
+      await HomeWidget.saveWidgetData<String>('qawafi', jsonEncode(l));
+      await HomeWidget.updateWidget(androidName: 'QawafiWidget');
+    } catch (_) {}
+  }
+
+  /// A tap on a widget: the poem it shows, or the tab it belongs to.
+  static Future<void> listenWidgets(void Function(Uri) open) async {
+    try {
+      final first = await HomeWidget.initiallyLaunchedFromHomeWidget();
+      if (first != null) open(first);
+      HomeWidget.widgetClicked.listen((u) {
+        if (u != null) open(u);
+      });
+    } catch (_) {}
+  }
+
   static Future<void> refresh() async {
     try {
       final p = Library.poemOfDay();
+      final shown = p.shown.isEmpty ? p.lines : p.shown;
+      String h(List<String> l, int i) => i < l.length ? l[i] : '';
       await HomeWidget.saveWidgetData<String>('verse', p.firstVerse.map(Ar.plain).join('\n'));
       await HomeWidget.saveWidgetData<String>('poet', p.poet);
-      await HomeWidget.updateWidget(androidName: 'VerseWidgetProvider');
+      // the newer widgets: the hemistichs with their marks, the poet's line, and the next verses
+      await HomeWidget.saveWidgetData<String>('vA', h(p.firstVerse, 0));
+      await HomeWidget.saveWidgetData<String>('vB', h(p.firstVerse, 1));
+      await HomeWidget.saveWidgetData<String>('meta', [if (p.era.isNotEmpty) p.era, if (p.death.isNotEmpty) 'ت ${p.death}', p.chapterName].join(' · '));
+      await HomeWidget.saveWidgetData<String>('more', [for (final l in shown.skip(1).take(2)) l.join('\n')].join('\n\n'));
+      await HomeWidget.saveWidgetData<String>('pid', '${p.id}');
+      await HomeWidget.saveWidgetData<String>('picks', jsonEncode([
+        for (final x in Library.dailyPicks(30, salt: 3))
+          {'a': x.firstVerse.isNotEmpty ? x.firstVerse[0] : '', 'b': x.firstVerse.length > 1 ? x.firstVerse[1] : '', 'p': x.poet, 'id': x.id}
+      ]));
+      for (final w in _widgets) {
+        await HomeWidget.updateWidget(androidName: w);
+      }
     } catch (_) {}
     if (!_ready) return;
     await _planEvening();

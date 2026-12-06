@@ -41,94 +41,41 @@ extra = """
             </intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/verse_widget_info" />
         </receiver>
+        <receiver android:name=".VerseSmallWidget" android:exported="true" android:label="بيت اليوم (صغير)">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/versesmallwidget_info" />
+        </receiver>
+        <receiver android:name=".VerseLargeWidget" android:exported="true" android:label="بيت اليوم (كبير)">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/verselargewidget_info" />
+        </receiver>
+        <receiver android:name=".PicksWidget" android:exported="true" android:label="منتقيات تُقلَّب">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/pickswidget_info" />
+        </receiver>
+        <receiver android:name=".QawafiWidget" android:exported="true" android:label="قوافي">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/qawafiwidget_info" />
+        </receiver>
 """
 if "ScheduledNotificationReceiver" not in m:
     m = m.replace("</application>", extra + "    </application>", 1)
+# a tap on a widget opens the app on what it shows (home_widget reads this action)
+if "es.antonborri.home_widget.action.LAUNCH" not in m:
+    m = re.sub(r'(<activity[^>]*android:name="\.MainActivity"[^>]*>)',
+               r'\1\n            <intent-filter>\n                <action android:name="es.antonborri.home_widget.action.LAUNCH" />\n            </intent-filter>', m, count=1)
 manifest.write_text(m, encoding="utf-8")
 print("Manifest patched")
 
-# --- the home-screen widget ----------------------------------------------
-res = Path("android/app/src/main/res")
-(res / "xml").mkdir(parents=True, exist_ok=True)
-(res / "layout").mkdir(parents=True, exist_ok=True)
-(res / "drawable").mkdir(parents=True, exist_ok=True)
-(res / "xml/verse_widget_info.xml").write_text('''<?xml version="1.0" encoding="utf-8"?>
-<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
-    android:minWidth="250dp"
-    android:minHeight="110dp"
-    android:updatePeriodMillis="0"
-    android:initialLayout="@layout/verse_widget"
-    android:resizeMode="horizontal|vertical"
-    android:widgetCategory="home_screen" />
-''', encoding="utf-8")
-(res / "drawable/verse_widget_bg.xml").write_text('''<?xml version="1.0" encoding="utf-8"?>
-<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
-    <solid android:color="#F7F4EE" />
-    <stroke android:width="1dp" android:color="#E0D9CC" />
-    <corners android:radius="24dp" />
-</shape>
-''', encoding="utf-8")
-(res / "layout/verse_widget.xml").write_text('''<?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/widget_root"
-    android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:orientation="vertical"
-    android:gravity="center"
-    android:padding="14dp"
-    android:layoutDirection="rtl"
-    android:background="@drawable/verse_widget_bg">
-    <TextView
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:text="بيت اليوم"
-        android:textColor="#8C4A2F"
-        android:textSize="13sp" />
-    <TextView
-        android:id="@+id/widget_verse"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="6dp"
-        android:gravity="center"
-        android:lineSpacingMultiplier="1.25"
-        android:text="افتح التطبيق لترى بيت اليوم"
-        android:textColor="#1E1B16"
-        android:textSize="17sp" />
-    <TextView
-        android:id="@+id/widget_poet"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="6dp"
-        android:text="منتقيات الشعر"
-        android:textColor="#7B746A"
-        android:textSize="13sp" />
-</LinearLayout>
-''', encoding="utf-8")
-for f in glob.glob("android/app/src/main/kotlin/**/MainActivity.kt", recursive=True):
-    pkg = re.search(r"^package\s+(\S+)", Path(f).read_text(encoding="utf-8"), re.M).group(1)
-    Path(f).with_name("VerseWidgetProvider.kt").write_text(f"""package {pkg}
-
-import android.appwidget.AppWidgetManager
-import android.content.Context
-import android.content.SharedPreferences
-import android.widget.RemoteViews
-import es.antonborri.home_widget.HomeWidgetLaunchIntent
-import es.antonborri.home_widget.HomeWidgetProvider
-
-class VerseWidgetProvider : HomeWidgetProvider() {{
-    override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray, widgetData: SharedPreferences) {{
-        appWidgetIds.forEach {{ id ->
-            val views = RemoteViews(context.packageName, R.layout.verse_widget).apply {{
-                setTextViewText(R.id.widget_verse, widgetData.getString("verse", "افتح التطبيق لترى بيت اليوم"))
-                setTextViewText(R.id.widget_poet, widgetData.getString("poet", "منتقيات الشعر"))
-                setOnClickPendingIntent(R.id.widget_root, HomeWidgetLaunchIntent.getActivity(context, MainActivity::class.java))
-            }}
-            appWidgetManager.updateAppWidget(id, views)
-        }}
-    }}
-}}
-""", encoding="utf-8")
-    print("Widget provider written in", pkg)
+exec(open('tool/android_widgets.py', encoding='utf-8').read())
 
 # --- build.gradle.kts: desugaring and the permanent signing key ---------
 kts = Path("android/app/build.gradle.kts")

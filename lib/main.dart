@@ -176,6 +176,18 @@ class _ShellState extends State<Shell> with TickerProviderStateMixin {
     Future.delayed(const Duration(seconds: 8), () {
       if (mounted) AppGate.run(context);
     });
+    // a tap on a home-screen widget: muntaqayat://p/<id> opens that poem, muntaqayat://q opens «قوافي»
+    Device.listenWidgets((u) {
+      if (!mounted) return;
+      final seg = [u.host, ...u.pathSegments].where((x) => x.isNotEmpty).toList();
+      if (seg.isEmpty) return;
+      if (seg.first == 'q') {
+        shellTab.value = 2;
+      } else if (seg.first == 'p' && seg.length > 1) {
+        final p = Library.byId[int.tryParse(seg[1]) ?? -1];
+        if (p != null) navKey.currentState?.push(MaterialPageRoute(builder: (_) => PoemScreen(poem: p)));
+      }
+    });
   }
 
   void _rebuild() => setState(() {});
