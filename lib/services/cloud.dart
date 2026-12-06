@@ -87,6 +87,7 @@ class Cloud extends ChangeNotifier {
       Store.cloudHidden = _hiddenChanged;
       FirebaseAuth.instance.authStateChanges().listen(_onUser);
       unawaited(pullConfig());
+      _listenLive();
     } catch (_) {
       ready = false;
     }
@@ -496,24 +497,7 @@ class Cloud extends ChangeNotifier {
       // The corrections («تحرير») stand in a record of their own, so a supervisor's change is one small write.
       Map<String, dynamic>? edits;
       try {
-        final e = await _db.collection('config').doc('edits').get();
-        if (e.exists) {
-          // On the server a correction keeps its verses as one text ('l'), since a list within a list is not stored.
-          edits = {};
-          final m = e.data()?['m'];
-          if (m is Map) {
-            for (final x in m.entries) {
-              final v = x.value;
-              if (v is! Map) continue;
-              edits['${x.key}'] = {
-                if (v['poet'] is String) 'poet': v['poet'],
-                if (v['l'] is String && (v['l'] as String).isNotEmpty) 'lines': jsonDecode(v['l'] as String),
-                if (v['ref'] != null) 'ref': v['ref'],
-                if (v['n'] != null) 'n': v['n'],
-              };
-            }
-          }
-        }
+        edits = _parseEdits(await _db.collection('config').doc('edits').get());
       } catch (_) {}
       _p.setInt('cfgAt', _now);
       if (!marks.exists && !app.exists) {
@@ -547,6 +531,59 @@ class Cloud extends ChangeNotifier {
         browse: a['browse'] is String ? jsonDecode(a['browse'] as String) as Map<String, dynamic> : null,
       );
     } catch (_) {}
+  }
+
+  /// The corrections record as the app keeps it (on the server each one's verses are one text, 'l').
+  static Map<String, dynamic>? _parseEdits(DocumentSnapshot<Map<String, dynamic>> e) {
+    if (!e.exists) return null;
+    final edits = <String, dynamic>{};
+    final m = e.data()?['m'];
+    if (m is Map) {
+      for (final x in m.entries) {
+        final v = x.value;
+        if (v is! Map) continue;
+        edits['${x.key}'] = {
+          if (v['poet'] is String) 'poet': v['poet'],
+          if (v['l'] is String && (v['l'] as String).isNotEmpty) 'lines': jsonDecode(v['l'] as String),
+          if (v['ref'] != null) 'ref': v['ref'],
+          if (v['n'] != null) 'n': v['n'],
+        };
+      }
+    }
+    return edits;
+  }
+
+  StreamSubscription? _liveEdits, _liveMarks;
+
+  /// The supervisors' work reaches every open app the moment it is saved: the app listens to the two small
+  /// records of corrections and of hidden/shown verses while it is open (one read each when it opens,
+  /// then one read for each change).
+  void _listenLive() {
+    _liveEdits?.cancel();
+    _liveMarks?.cancel();
+    _liveEdits = _db.collection('config').doc('edits').snapshots().listen((e) {
+      if (e.metadata.hasPendingWrites) return;
+      try {
+        final edits = _parseEdits(e);
+        if (edits != null) Store.i.applyCloud(edits: edits);
+      } catch (_) {}
+    }, onError: (_) {});
+    _liveMarks = _db.collection('config').doc('marks').snapshots().listen((d) {
+      if (d.metadata.hasPendingWrites || !d.exists) return;
+      // the developer's own unsent changes are not overwritten
+      if (isDev && (_p.getBool('cfgDirty') ?? false)) return;
+      final m = d.data() ?? {};
+      try {
+        Store.i.setModHidden(List<String>.from(m['modHidden'] as List? ?? []));
+        Store.i.applyCloud(
+          verified: List<String>.from(m['verified'] as List? ?? []),
+          shShown: m['shShown'] is List ? List<String>.from(m['shShown'] as List) : null,
+          shHidden: m['shHidden'] is List ? List<String>.from(m['shHidden'] as List) : null,
+          hidden: List<String>.from(m['hidden'] as List? ?? []),
+          deleted: List<String>.from(m['deleted'] as List? ?? []),
+        );
+      } catch (_) {}
+    }, onError: (_) {});
   }
 
   void _schedulePush() {
