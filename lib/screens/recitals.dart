@@ -89,7 +89,13 @@ class Recitals extends ChangeNotifier {
   }
 
   Map<String, Shahid>? _pieces;
-  Set<String> hidden = {};
+  /// The recordings the developer (or a «القرّاء» supervisor) chose to show. Every recording is
+  /// hidden from the readers until it is shown here.
+  Set<String> shownIds = {};
+  Set<String> get hidden => {for (final r in all) if (!shownIds.contains(r.id)) r.id};
+
+  /// Who shows and hides the recordings: the developer and «القرّاء» supervisors.
+  static bool get canHide => Cloud.i.can('القرّاء');
 
   /// Video → the start of each hemistich in milliseconds, in the poem's order.
   Map<String, List<int>> times = {};
@@ -114,7 +120,7 @@ class Recitals extends ChangeNotifier {
   /// The developer and «توقيت موثّق» supervisors: their timing shows at once, and they decide on others'.
   static bool get canApprove => Cloud.i.can('توقيت موثّق');
 
-  List<Recital> get shown => [for (final r in all) if (!hidden.contains(r.id)) r];
+  List<Recital> get shown => [for (final r in all) if (shownIds.contains(r.id)) r];
 
   Future<void> load({bool fresh = false}) async {
     if (fresh) _cloudAt = 0;
@@ -148,14 +154,14 @@ class Recitals extends ChangeNotifier {
       final d = await _doc.get();
       if (d.exists) {
         _read(d.data()!);
-        (await SharedPreferences.getInstance()).setString('recitals', jsonEncode({'hidden': hidden.toList(), 'times': {for (final e in times.entries) e.key: e.value.join(',')}, 'pending': pending}));
+        (await SharedPreferences.getInstance()).setString('recitals', jsonEncode({'shown': shownIds.toList(), 'times': {for (final e in times.entries) e.key: e.value.join(',')}, 'pending': pending}));
         notifyListeners();
       }
     } catch (_) {}
   }
 
   void _read(Map<String, dynamic> j) {
-    hidden = {for (final x in j['hidden'] as List? ?? const []) '$x'};
+    shownIds = {for (final x in j['shown'] as List? ?? const []) '$x'};
     times = {for (final e in (j['times'] as Map? ?? const {}).entries) '${e.key}': _nums(e.value)};
     pending = {
       for (final e in (j['pending'] as Map? ?? const {}).entries)
@@ -165,10 +171,26 @@ class Recitals extends ChangeNotifier {
 
   /// Developer: takes a recording out of the list for every reader, or brings it back.
   Future<bool> setHidden(String id, bool on) async {
-    on ? hidden.add(id) : hidden.remove(id);
+    on ? shownIds.remove(id) : shownIds.add(id);
     notifyListeners();
     try {
-      await _doc.set({'hidden': on ? FieldValue.arrayUnion([id]) : FieldValue.arrayRemove([id])}, SetOptions(merge: true));
+      await _doc.set({'shown': on ? FieldValue.arrayRemove([id]) : FieldValue.arrayUnion([id])}, SetOptions(merge: true));
+      final x = all.where((r) => r.id == id);
+      Cloud.i.logMod(on ? 'إخفاء تسجيل' : 'إظهار تسجيل', 'r:$id', x.isEmpty ? '' : '${x.first.title} — ${x.first.reciter}');
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Shows or hides every recording of one reciter ('' for both) at once.
+  Future<bool> setAllHidden(String by, bool on) async {
+    final ids = [for (final r in all) if (by.isEmpty || r.by == by) r.id];
+    on ? shownIds.removeAll(ids) : shownIds.addAll(ids);
+    notifyListeners();
+    try {
+      await _doc.set({'shown': shownIds.toList()}, SetOptions(merge: true));
+      Cloud.i.logMod(on ? 'إخفاء تسجيلات' : 'إظهار تسجيلات', 'r:', '${ids.length}');
       return true;
     } catch (_) {
       return false;
@@ -316,7 +338,7 @@ class _RecitersScreenState extends State<RecitersScreen> {
         listenable: Recitals.i,
         builder: (context, _) {
           final r = Recitals.i;
-          final dev = Cloud.i.isDev;
+          final dev = Recitals.canHide;
           final mine = [for (final e in r.pending.entries) if (e.value['uid'] == Cloud.i.uid) e.key];
           final k = Ar.norm(q.trim());
           final list = [
@@ -385,7 +407,19 @@ class _RecitersScreenState extends State<RecitersScreen> {
                       child: FilterChip(label: Text('توقيتي المنتظر (${Ar.num(mine.length)})'), selected: review, onSelected: (v) => setState(() => review = v)),
                     ),
                   if (dev && r.hidden.isNotEmpty)
-                    ChoiceChip(label: Text('المحذوفة (${Ar.num(r.hidden.length)})'), selected: removed, onSelected: (_) => setState(() => removed = !removed)),
+                    ChoiceChip(label: Text('المخفية (${Ar.num(r.hidden.length)})'), selected: removed, onSelected: (_) => setState(() => removed = !removed)),
+                  if (dev)
+                    Padding(
+                      padding: const EdgeInsetsDirectional.only(start: 8),
+                      child: ActionChip(
+                        avatar: Icon(removed ? Icons.visibility_outlined : Icons.visibility_off_outlined, size: 18),
+                        label: Text(removed ? 'أظهر كل هذه' : 'أخفِ كل هذه'),
+                        onPressed: () async {
+                          final ok = await r.setAllHidden(by, !removed);
+                          if (context.mounted) toast(context, !ok ? 'تغيّر عندك فقط: تحقّق من الإنترنت' : (removed ? 'ظهرت للقرّاء' : 'أُخفيت عن القرّاء'));
+                        },
+                      ),
+                    ),
                 ]),
               ),
               Padding(
@@ -434,12 +468,12 @@ class _RecitersScreenState extends State<RecitersScreen> {
                                     ),
                                     if (dev)
                                       IconButton(
-                                        tooltip: removed ? 'أعده' : 'احذفه من القائمة',
+                                        tooltip: removed ? 'أظهره للقرّاء' : 'أخفِه عن القرّاء',
                                         onPressed: () async {
                                           final ok = await r.setHidden(x.id, !removed);
-                                          if (context.mounted) toast(context, !ok ? 'تغيّر عندك فقط: تحقّق من الإنترنت' : (removed ? 'أُعيد' : 'حُذف عند الجميع'));
+                                          if (context.mounted) toast(context, !ok ? 'تغيّر عندك فقط: تحقّق من الإنترنت' : (removed ? 'ظهر للقرّاء' : 'أُخفي عن القرّاء'));
                                         },
-                                        icon: Icon(removed ? Icons.restore_rounded : Icons.delete_outline_rounded),
+                                        icon: Icon(removed ? Icons.visibility_outlined : Icons.visibility_off_outlined),
                                       ),
                                   ]),
                                 ),

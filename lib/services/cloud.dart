@@ -85,6 +85,7 @@ class Cloud extends ChangeNotifier {
       Store.cloudPush = _schedulePush;
       Store.isDevAccount = () => isDev;
       Store.cloudHidden = _hiddenChanged;
+      Store.cloudFamous = _famousChanged;
       FirebaseAuth.instance.authStateChanges().listen(_onUser);
       unawaited(pullConfig());
       _listenLive();
@@ -517,6 +518,7 @@ class Cloud extends ChangeNotifier {
       }
       if (marks.exists) Store.i.setModHidden(List<String>.from(m['modHidden'] as List? ?? []));
       Store.i.applyCloud(
+        famous: marks.exists && m['famous'] is List ? List<String>.from(m['famous'] as List) : null,
         verified: marks.exists ? List<String>.from(m['verified'] as List? ?? []) : null,
         shShown: marks.exists && m['shShown'] is List ? List<String>.from(m['shShown'] as List) : null,
         shHidden: marks.exists && m['shHidden'] is List ? List<String>.from(m['shHidden'] as List) : null,
@@ -576,6 +578,7 @@ class Cloud extends ChangeNotifier {
       try {
         Store.i.setModHidden(List<String>.from(m['modHidden'] as List? ?? []));
         Store.i.applyCloud(
+          famous: m['famous'] is List ? List<String>.from(m['famous'] as List) : null,
           verified: List<String>.from(m['verified'] as List? ?? []),
           shShown: m['shShown'] is List ? List<String>.from(m['shShown'] as List) : null,
           shHidden: m['shHidden'] is List ? List<String>.from(m['shHidden'] as List) : null,
@@ -599,6 +602,7 @@ class Cloud extends ChangeNotifier {
     try {
       await _db.collection('config').doc('marks').set({
         'verified': s.verified.toList(),
+        'famous': s.famous.toList(),
         'hidden': s.hidden.difference(s.modHidden).toList(),
         'deleted': s.deleted.toList(),
         'at': _now,
@@ -1781,6 +1785,13 @@ class Cloud extends ChangeNotifier {
   }
 
   /// A verse was hidden or shown again: the supervisor's own list on the server follows.
+  /// A supervisor with «أشهر الأبيات» marks a poet's best-known verse: one small write of his own.
+  void _famousChanged(String key, bool on) {
+    if (!ready || !signedIn || isDev || !can('أشهر الأبيات')) return;
+    _db.collection('config').doc('marks').update({'famous': on ? FieldValue.arrayUnion([key]) : FieldValue.arrayRemove([key])}).then((_) {}, onError: (_) {});
+    logMod(on ? 'علامة أشهر بيت' : 'نزع علامة أشهر بيت', key, '');
+  }
+
   void _hiddenChanged(String key, bool on, bool wasMod) {
     if (!ready || !signedIn) return;
     final mod = !isDev && can('إخفاء');
@@ -2123,6 +2134,8 @@ class Cloud extends ChangeNotifier {
     if (t.isEmpty || a['on'] != true) return '';
     final until = (a['until'] ?? 0) as num;
     if (until > 0 && until < _now) return '';
+    // scheduled: not before its day
+    if (((a['from'] ?? 0) as num) > _now) return '';
     if (_p.getString('annClosed') == '${a['id']}') return '';
     return t;
   }
@@ -2133,9 +2146,10 @@ class Cloud extends ChangeNotifier {
   }
 
   /// [days] 0: stays until the developer switches it off.
-  void setAnn(String text, {required bool on, int days = 0}) {
+  void setAnn(String text, {required bool on, int days = 0, int from = 0}) {
     if (!isDev) return;
-    _p.setString('ann', jsonEncode({'text': text.trim(), 'on': on, 'until': days <= 0 ? 0 : _now + days * 86400000, 'id': '$_now'}));
+    final start = from > _now ? from : _now;
+    _p.setString('ann', jsonEncode({'text': text.trim(), 'on': on, 'from': from > _now ? from : 0, 'until': days <= 0 ? 0 : start + days * 86400000, 'id': '$_now'}));
     _schedulePush();
     notifyListeners();
   }

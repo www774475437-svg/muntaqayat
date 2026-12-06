@@ -37,15 +37,36 @@ class PoemListScreen extends StatelessWidget {
   }
 }
 
-class PoetScreen extends StatelessWidget {
+class PoetScreen extends StatefulWidget {
   final String name;
   const PoetScreen({super.key, required this.name});
+  @override
+  State<PoetScreen> createState() => _PoetScreenState();
+}
+
+class _PoetScreenState extends State<PoetScreen> {
+  String get name => widget.name;
+
+  /// 0: the best-known first, then as in the book; 1: by the rhyme letter; 2: by chapter.
+  int order = 0;
   @override
   Widget build(BuildContext context) => ListenableBuilder(listenable: Store.i, builder: (context, _) => _build(context));
 
   Widget _build(BuildContext context) {
     final poet = Library.poetByName[name];
     final poems = Library.ofPoet(name);
+    if (order == 1) {
+      poems.sort((a, b) => a.rhyme.compareTo(b.rhyme));
+    } else if (order == 2) {
+      poems.sort((a, b) => a.chapter.compareTo(b.chapter));
+    } else {
+      // stable: the best-known lead, the rest keep the book's order
+      final f = [for (final p in poems) if (p.famous) p], r = [for (final p in poems) if (!p.famous) p];
+      poems
+        ..clear()
+        ..addAll(f)
+        ..addAll(r);
+    }
     // What was shown of him from the citations and the books of verse counts with the book's selections.
     final shown = name == 'بلا نسبة' ? const <Shahid>[] : Library.shawahid.where((x) => x.poet == name && !x.own && x.shown).toList();
     final verses = poems.fold<int>(0, (s, p) => s + p.verseCount) + shown.fold<int>(0, (s, x) => s + x.lines.length);
@@ -148,7 +169,24 @@ class PoetScreen extends StatelessWidget {
             ]),
           ),
         const SectionTitle('مختاراته في الكتاب'),
-        TwoColumns(poems: poems, onTap: (p) => openPoem(context, p)),
+        if (poems.length > 2)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+            child: Wrap(spacing: 8, children: [
+              for (final (i, t) in const [(0, 'الأشهر أولاً'), (1, 'بالقافية'), (2, 'بالأبواب')])
+                ChoiceChip(label: Text(t), selected: order == i, onSelected: (_) => setState(() => order = i)),
+            ]),
+          ),
+        if (order == 1)
+          for (final r in {for (final p in poems) p.rhyme}) ...[
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 6, 20, 8),
+              child: Text(r.isEmpty ? 'بلا قافية مسجّلة' : 'قافية $r', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: C.accent(context))),
+            ),
+            TwoColumns(poems: [for (final p in poems) if (p.rhyme == r) p], onTap: (p) => openPoem(context, p)),
+          ]
+        else
+          TwoColumns(poems: poems, onTap: (p) => openPoem(context, p)),
       ]),
     );
   }

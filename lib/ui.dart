@@ -243,8 +243,16 @@ class PoemCard extends StatelessWidget {
                   maxLines: width != null ? 1 : 2, overflow: TextOverflow.ellipsis),
             ),
           Divider(height: 24, color: C.line(context)),
-          Text(poem.poet, style: TextStyle(fontSize: compact ? 15 : 17, fontWeight: FontWeight.w700, color: C.ink(context)),
-              maxLines: 1, overflow: TextOverflow.ellipsis),
+          Row(children: [
+            Flexible(
+              child: Text(poem.poet, style: TextStyle(fontSize: compact ? 15 : 17, fontWeight: FontWeight.w700, color: C.ink(context)), maxLines: 1, overflow: TextOverflow.ellipsis),
+            ),
+            if (poem.famous)
+              const Padding(
+                padding: EdgeInsetsDirectional.only(start: 4),
+                child: Tooltip(message: 'من أشهر أبياته', child: Icon(Icons.military_tech_rounded, size: 17, color: Color(0xFFB8860B))),
+              ),
+          ]),
           const SizedBox(height: 4),
           Text(meta, style: TextStyle(fontSize: 13.5, color: C.muted(context))),
           const SizedBox(height: 2),

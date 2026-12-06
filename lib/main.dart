@@ -494,6 +494,7 @@ void openPoem(BuildContext context, Poem p) {
     Navigator.of(context).push(MaterialPageRoute(builder: (_) => ShahidPieceScreen(piece: x)));
     return;
   }
+  Store.i.noteRead(p.id);
   Navigator.of(context).push(MaterialPageRoute(settings: RouteSettings(name: '/p/${p.id}'), builder: (_) => PoemScreen(poem: p)));
 }
 

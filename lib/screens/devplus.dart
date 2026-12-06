@@ -212,6 +212,7 @@ class _AnnounceScreenState extends State<AnnounceScreen> {
   late final t = TextEditingController(text: '${Cloud.i.ann['text'] ?? ''}');
   late bool on = Cloud.i.ann['on'] == true;
   int days = 0;
+  int start = 0; // days from today: 0 now
   @override
   Widget build(BuildContext context) {
     final until = ((Cloud.i.ann['until'] ?? 0) as num).toInt();
@@ -229,6 +230,25 @@ class _AnnounceScreenState extends State<AnnounceScreen> {
           for (final (n, label) in const [(1, 'يوم'), (3, 'ثلاثة أيام'), (7, 'أسبوع'), (0, 'حتى أغلقه')])
             ChoiceChip(label: Text(label), selected: days == n, onSelected: (_) => setState(() => days = n)),
         ]),
+        const SizedBox(height: 10),
+        Text('متى يبدأ', style: TextStyle(fontWeight: FontWeight.w700, color: C.ink(context))),
+        const SizedBox(height: 6),
+        Wrap(spacing: 8, children: [
+          for (final (n, label) in const [(0, 'الآن'), (1, 'غداً'), (2, 'بعد يومين'), (3, 'بعد ثلاثة'), (7, 'بعد أسبوع')])
+            ChoiceChip(label: Text(label), selected: start == n, onSelected: (_) => setState(() => start = n)),
+          ActionChip(
+            avatar: const Icon(Icons.event_outlined, size: 18),
+            label: Text(const [0, 1, 2, 3, 7].contains(start) ? 'يوم آخر' : 'بعد ${Ar.num(start)} يوماً'),
+            onPressed: () async {
+              final now = DateTime.now();
+              final d = await showDatePicker(context: context, firstDate: now, lastDate: now.add(const Duration(days: 365)), initialDate: now.add(const Duration(days: 1)));
+              if (d != null) setState(() => start = d.difference(DateTime(now.year, now.month, now.day)).inDays);
+            },
+          ),
+        ]),
+        if (start > 0) Text('يبدأ الظهور أول ذلك اليوم، ومدة بقائه تُحسب من يوم ظهوره.', style: TextStyle(fontSize: 13, color: C.muted(context))),
+        if (((Cloud.i.ann['from'] ?? 0) as num) > DateTime.now().millisecondsSinceEpoch)
+          Text('الإعلان المحفوظ مجدول، ويبدأ بعد ${Ar.num((((Cloud.i.ann['from'] as num) - DateTime.now().millisecondsSinceEpoch) / 3600000).ceil())} ساعة.', style: const TextStyle(color: Color(0xFFB3261E))),
         const SizedBox(height: 6),
         SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('الإعلان ظاهر'), value: on, onChanged: (v) => setState(() => on = v)),
         if (Cloud.i.ann['on'] == true && until > 0)
@@ -241,8 +261,10 @@ class _AnnounceScreenState extends State<AnnounceScreen> {
               toast(context, 'اكتب نص الإعلان أولاً.');
               return;
             }
-            Cloud.i.setAnn(t.text, on: on, days: days);
-            toast(context, on ? 'نُشر الإعلان' : 'أُخفي الإعلان');
+            final now = DateTime.now();
+            final from = start <= 0 ? 0 : DateTime(now.year, now.month, now.day).add(Duration(days: start)).millisecondsSinceEpoch;
+            Cloud.i.setAnn(t.text, on: on, days: days, from: from);
+            toast(context, !on ? 'أُخفي الإعلان' : (start > 0 ? 'جُدول الإعلان' : 'نُشر الإعلان'));
             Navigator.pop(context);
           },
           child: const Text('حفظ'),

@@ -22,6 +22,7 @@ import 'lists.dart';
 import 'edit.dart';
 import 'recitals.dart' show ListenBar;
 import 'voices.dart';
+import 'newstuff.dart';
 
 const siteUrl = 'https://muntaqayat.com/';
 
@@ -344,6 +345,11 @@ class _PoemScreenState extends State<PoemScreen> {
                               padding: EdgeInsets.only(top: 10),
                               child: Tooltip(message: 'بيت موثّق', child: Icon(Icons.verified_rounded, size: 19, color: verifiedBlue)),
                             ),
+                          if (Store.i.famous.contains('p:${p.id}:${i + 1}'))
+                            const Padding(
+                              padding: EdgeInsets.only(top: 10),
+                              child: Tooltip(message: 'من أشهر أبياته', child: Icon(Icons.military_tech_rounded, size: 20, color: Color(0xFFB8860B))),
+                            ),
                           if (Store.i.developer) VerifyButton('p:${p.id}:${i + 1}', what: 'هذا البيت'),
                           if (Cloud.i.modCan('إخفاء')) ...[
                             IconButton(
@@ -401,6 +407,19 @@ class _PoemScreenState extends State<PoemScreen> {
             ]),
           ),
           if (Store.i.developer) _review(context),
+          if (!Store.i.developer && Cloud.i.modCan('إخفاء'))
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 18, 18, 0),
+              child: Wrap(spacing: 8, runSpacing: 8, children: [
+                OutlinedButton.icon(
+          style: OutlinedButton.styleFrom(foregroundColor: const Color(0xFFB3261E)),
+          onPressed: () => _hideAll(context),
+          icon: Icon(p.allGone ? Icons.visibility_outlined : Icons.visibility_off_outlined, size: 18),
+          label: Text(p.allGone ? 'أظهر القطعة للقرّاء' : (p.lines.length > 1 ? 'أخفِ القطعة كلها عن القرّاء' : 'أخفِ هذا البيت عن القرّاء')),
+        ),
+                OutlinedButton.icon(onPressed: () => push(context, const HiddenScreen()), icon: const Icon(Icons.inventory_2_outlined, size: 18), label: const Text('المخفيات')),
+              ]),
+            ),
           if (!Store.i.developer && Cloud.i.canEditPoems)
             Padding(
               padding: const EdgeInsets.fromLTRB(18, 18, 18, 0),
@@ -445,8 +464,47 @@ class _PoemScreenState extends State<PoemScreen> {
           icon: const Icon(Icons.edit_rounded, size: 18),
           label: Text(Store.i.edits.containsKey('p:${p.id}') ? 'تحرير (معدَّل)' : 'تحرير: النص والتشكيل واسم الشاعر'),
         ),
+        const SizedBox(height: 8),
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          OutlinedButton.icon(
+          style: OutlinedButton.styleFrom(foregroundColor: const Color(0xFFB3261E)),
+          onPressed: () => _hideAll(context),
+          icon: Icon(p.allGone ? Icons.visibility_outlined : Icons.visibility_off_outlined, size: 18),
+          label: Text(p.allGone ? 'أظهر القطعة للقرّاء' : (p.lines.length > 1 ? 'أخفِ القطعة كلها عن القرّاء' : 'أخفِ هذا البيت عن القرّاء')),
+        ),
+          OutlinedButton.icon(onPressed: () => push(context, const HiddenScreen()), icon: const Icon(Icons.inventory_2_outlined, size: 18), label: const Text('المخفيات')),
+        ]),
       ]),
     );
+  }
+
+  /// Hides the whole piece from the readers (it goes to «المخفيات»), or brings it back.
+  Future<void> _hideAll(BuildContext context) async {
+    final show = p.allGone;
+    final keys = [
+      for (var v = 1; v <= p.lines.length; v++)
+        if (!p.deletedVerse(v) && p.hiddenVerse(v) == show && (Store.i.developer || !show || Store.i.modHidden.contains('p:${p.id}:$v'))) 'p:${p.id}:$v'
+    ];
+    if (keys.isEmpty) {
+      toast(context, show ? 'هذه القطعة أخفاها المطوّر' : 'لا شيء يُخفى');
+      return;
+    }
+    if (!show) {
+      final yes = await showDialog<bool>(
+        context: context,
+        builder: (d) => AlertDialog(
+          title: const Text('إخفاء القطعة'),
+          content: const Text('تختفي عن القرّاء كلهم وتبقى في «المخفيات»، وتُرجعها من هناك متى شئت. أتخفيها؟'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('لا')),
+            FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('أخفِها')),
+          ],
+        ),
+      );
+      if (yes != true || !context.mounted) return;
+    }
+    Store.i.setHiddenMany(keys, !show);
+    if (context.mounted) toast(context, show ? 'عادت القطعة ظاهرة للقرّاء' : 'أُخفيت القطعة، وهي في «المخفيات»');
   }
 
   Widget _circle(BuildContext context, IconData icon, VoidCallback onTap) => Material(
@@ -515,6 +573,38 @@ class _PoemScreenState extends State<PoemScreen> {
               shareSheet(context, p, line);
             },
           ),
+          ListTile(
+            leading: const Icon(Icons.rule_rounded),
+            title: const Row(mainAxisSize: MainAxisSize.min, children: [Text('خطأ في هذا البيت؟'), NewTag('fixverse')]),
+            subtitle: const Text('أرسل التصحيح، فيصل إلى مشرف التحرير'),
+            onTap: () {
+              Navigator.pop(c);
+              suggest(context, 'تصحيح في المقطع رقم ${p.id} (${p.poet})، البيت «${line.join(' … ')}»:\n', poem: p.id);
+            },
+          ),
+          ListTile(
+            leading: const Icon(Icons.fullscreen_rounded),
+            title: const Row(mainAxisSize: MainAxisSize.min, children: [Text('اعرضه بخط كبير'), NewTag('big')]),
+            subtitle: const Text('على الشاشة كلها، للإلقاء أو التصوير'),
+            onTap: () {
+              Navigator.pop(c);
+              Navigator.of(context).push(MaterialPageRoute(builder: (_) => BigVerseScreen(lines: [line], poet: p.unattributed ? '' : p.poet)));
+            },
+          ),
+          if (Cloud.i.modCan('أشهر الأبيات') && !p.unattributed)
+            Builder(builder: (_) {
+              final v = p.lines.indexWhere((l) => l[0] == line[0]) + 1;
+              final on = Store.i.famous.contains('p:${p.id}:$v');
+              return ListTile(
+                leading: Icon(on ? Icons.military_tech_rounded : Icons.military_tech_outlined, color: const Color(0xFFB8860B)),
+                title: Text(on ? 'انزع علامة «أشهر أبياته»' : 'علّمه «أشهر أبيات الشاعر»'),
+                subtitle: const Text('يتقدّم صفحة الشاعر، وعليه علامة صغيرة في كل مكان'),
+                onTap: () {
+                  Navigator.pop(c);
+                  if (v > 0) Store.i.toggleFamous('p:${p.id}:$v');
+                },
+              );
+            }),
           ListTile(
             leading: const Icon(Icons.bookmark_add_outlined),
             title: const Text('حفظ في مجموعة'),

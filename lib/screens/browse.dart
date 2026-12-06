@@ -1,3 +1,4 @@
+import 'newstuff.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -142,12 +143,14 @@ class BrowseScreen extends StatelessWidget {
       'whosaid': () => push(context, const WhoSaidScreen()),
       'books': () => push(context, const VerseBooksScreen()),
       'reciters': () => push(context, const RecitersScreen()),
+      'occasions': () => push(context, const OccasionsScreen()),
       'khatma': () => push(context, const KhatmaScreen()),
       'vote': () => push(context, const VoteScreen()),
     };
     String sub(BrowsePick x) => switch (x.id) {
           'book' => 'العلامة الخضراء · ${Ar.num(Library.bookPoems.length)}',
           'verified' => 'العلامة الزرقاء · ${Ar.num(Library.verifiedPoems.length)}',
+          'occasions' => '${Store.i.isNew('occasions') ? 'جديد · ' : ''}${x.sub}',
           _ => x.sub,
         };
     final list = [
@@ -450,6 +453,7 @@ class BrowsePick {
     BrowsePick('general', Icons.format_list_bulleted_rounded, 'الأبواب العامة', 'حكمة وأخلاق وأدب'),
     BrowsePick('diwan', Icons.mosque_outlined, 'ديوان العلماء والصحابة', 'ابن القيم، ابن تيمية، الشافعي، الخنساء، حسان…', wide: true),
     BrowsePick('reciters', Icons.graphic_eq_rounded, 'القرّاء', 'قصائد مسموعة بإلقاء أسامة النهاري وأسامة الواعظ', wide: true),
+    BrowsePick('occasions', Icons.celebration_outlined, 'أبيات المناسبات', 'عزاء وزواج وشكر واعتذار…'),
     BrowsePick('khatma', Icons.flag_outlined, 'ختمة الشعر', 'قصيدة مسموعة كل أسبوع'),
     BrowsePick('vote', Icons.how_to_vote_outlined, 'قصيدة الغد', 'صوّت مع القرّاء'),
     BrowsePick('book', Icons.menu_book_rounded, 'أبيات الكتاب', 'العلامة الخضراء'),

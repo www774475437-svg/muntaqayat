@@ -98,6 +98,10 @@ service cloud.firestore {
       allow update: if id == 'marks' && shMod() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['shShown', 'shHidden']);
       // مشرف «إخفاء»: قائمته الخاصة بما أخفاه من الأبيات، ولا يمسّ ما أخفاه المطوّر.
       allow update: if id == 'marks' && can('إخفاء') && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['modHidden']);
+      // مشرف «أشهر الأبيات»: علامة أشهر بيت للشاعر.
+      allow update: if id == 'marks' && can('أشهر الأبيات') && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['famous']);
+      // مشرف «القرّاء»: يُظهر التسجيلات ويخفيها.
+      allow create, update: if id == 'recitals' && can('القرّاء') && (resource == null || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['shown']));
       // مشرف «تحرير»: تصحيحات النص واسم الشاعر في سجلّها الخاص.
       allow create, update: if id == 'edits' && can('تحرير');
       // مشرف «متون»: تحرير المنظومات (أبياتها وتشكيلها وترتيبها)، في سجلّ التصحيحات وفي سجلّات المنظومة الطويلة.

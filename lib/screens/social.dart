@@ -1,3 +1,4 @@
+import 'newstuff.dart';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -573,6 +574,7 @@ class DeveloperHub extends StatelessWidget {
             _row(context, Icons.lightbulb_outline_rounded, 'الأبيات المقترحة', 'ما قبلتَه من اقتراحات القرّاء', () => push(context, const SuggestedScreen())),
             _row(context, Icons.auto_stories_outlined, 'طلبات تصميم الكتب', 'من دفع ٢٠ دولاراً للتصميم', () => push(context, const DevOrdersScreen())),
             _devHead(context, 'التطبيق والمحتوى'),
+            _row(context, Icons.inventory_2_outlined, 'المخفيات', 'كل ما أُخفي عن القرّاء، بتبويبات، وإرجاعه بضغطة', () => push(context, const HiddenScreen())),
             _row(context, Icons.verified_outlined, 'الموثّقة وغير الموثّقة', 'وثّق بالعلامة الزرقاء، أو أخفِ، ثم احذف', () => push(context, const MarksScreen())),
             _row(context, Icons.campaign_outlined, 'إعلان للجميع', Cloud.i.ann['on'] == true ? 'ظاهر الآن: ${Cloud.i.ann['text']}' : 'سطر أحمر فوق «بيت الذهب»، تفتحه وتغلقه', () => push(context, const AnnounceScreen())),
             _row(context, Icons.system_update_rounded, 'التحديث الإجباري', Cloud.i.force['on'] == true ? 'يعمل الآن — اضغط لإيقافه' : 'مطفأ، ولا يعمل حتى تفعّله أنت', () => push(context, const ForceUpdateScreen())),

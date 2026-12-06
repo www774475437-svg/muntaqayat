@@ -1,3 +1,4 @@
+import 'newstuff.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -69,6 +70,7 @@ class AccountScreen extends StatelessWidget {
         _group(context, [
           _tile(context, Icons.thumb_up_alt_outlined, 'ما أعجبك', Ar.selections(liked.length),
               () => openList(context, 'ما أعجبك', liked)),
+          _tile(context, Icons.history_rounded, 'سجلّ قراءتي', Store.i.isNew('readlog') ? 'جديد' : Ar.num(s.readLog.length), () => push(context, const ReadLogScreen())),
           _tile(context, Icons.folder_copy_outlined, 'مجموعاتي', Ar.num(s.collections.length), () => push(context, const CollectionsScreen())),
           _tile(context, Icons.people_outline_rounded, 'شعراؤك', '${Ar.num(s.followed.length)} شعراء', () => push(context, const FollowedScreen())),
         ]),
@@ -84,6 +86,8 @@ class AccountScreen extends StatelessWidget {
             _tile(context, Icons.flag_outlined, 'البلاغات', 'ما بلّغ عنه القرّاء', () => push(context, const DevReportsScreen())),
           if (!Cloud.i.isDev && (Cloud.i.can('رسائل') || Cloud.i.can('تصحيح')))
             _tile(context, Icons.rule_rounded, Cloud.i.can('رسائل') ? 'رسائل القرّاء' : 'التصحيح', Cloud.i.can('رسائل') ? 'رسائلهم واقتراحاتهم وتصحيحاتهم' : 'ما اقترحه القرّاء من تصحيح', () => push(context, const DevMessagesScreen())),
+          if (!Store.i.developer && Cloud.i.modCan('إخفاء'))
+            _tile(context, Icons.inventory_2_outlined, 'المخفيات', 'ما أُخفي عن القرّاء، وإرجاعه', () => push(context, const HiddenScreen())),
           if (!Cloud.i.isDev && Cloud.i.isStaff)
             _tile(context, Icons.assignment_ind_outlined, 'سجلّي', 'ما صنعتَه مشرفاً، وما أرجعه المطوّر ولماذا', () => push(context, const ModLogScreen(mine: true))),
           if (!Cloud.i.isDev && Cloud.i.can('سجلّ المشرفين'))

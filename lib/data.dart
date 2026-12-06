@@ -89,6 +89,7 @@ class Poem {
   bool gone(int v) => hiddenVerse(v) || deletedVerse(v);
   bool verifiedVerse(int v) => Store.i.verified.contains('p:$id:$v');
   bool get anyVerified => [for (var v = 1; v <= lines.length; v++) v].any(verifiedVerse);
+  bool get famous => [for (var v = 1; v <= lines.length; v++) v].any((v) => Store.i.famous.contains('p:$id:$v'));
   bool get allGone => [for (var v = 1; v <= lines.length; v++) v].every(gone);
   bool get fromBook => src == 'book';
 
@@ -802,6 +803,9 @@ class Store extends ChangeNotifier {
   Map<String, String> studentNames = {}; // teacher: personal number → name
   List<Map<String, dynamic>> testLog = []; // teacher: tests he sent
   Set<String> shShown = {}, shHidden = {}; // cited verses the developer showed to readers, or put away
+  Set<String> famous = {}; // «أشهر أبياته»: p:ID:v, set by the developer or a supervisor
+  List<String> readLog = []; // the poems this reader opened, newest first (ids)
+  Map<String, int> firstSeen = {}; // a new thing's id → the day it was first met here (for the small «جديد»)
   Set<String> verified = {}; // developer «توثيق» marks: p:ID, p:ID:v, m:ID, m:ID:v
   Map<String, List<int>> memLog = {}; // 'matn:verse' → [epoch day of last review, stage]
   Map<String, int> best = {}; // matn → best writing-test score out of 10 (whole matn)
@@ -944,6 +948,11 @@ class Store extends ChangeNotifier {
     eveningMinute = _p.getInt('eveningMinute') ?? 0;
     wird = _p.getInt('wird') ?? 5;
     verified = (_p.getStringList('verified') ?? []).toSet();
+    famous = (_p.getStringList('famous') ?? []).toSet();
+    readLog = _p.getStringList('readLog') ?? [];
+    try {
+      firstSeen = {for (final e in (jsonDecode(_p.getString('firstSeen') ?? '{}') as Map).entries) '${e.key}': (e.value as num).toInt()};
+    } catch (_) {}
     shShown = (_p.getStringList('shShown') ?? []).toSet();
     shHidden = (_p.getStringList('shHidden') ?? []).toSet();
     hidden = (_p.getStringList('hidden') ?? []).toSet();
@@ -1224,7 +1233,7 @@ class Store extends ChangeNotifier {
     _p.setStringList('modHidden', modHidden.toList());
   }
 
-  void applyCloud({List<String>? shShown, List<String>? shHidden, List<String>? verified, List<String>? hidden, List<String>? deleted, bool? plus, String? payLink, Map<String, dynamic>? shuruh, Map<String, dynamic>? features, Map<String, dynamic>? diwan, Map<String, dynamic>? edits, Map<String, dynamic>? browse}) {
+  void applyCloud({List<String>? famous, List<String>? shShown, List<String>? shHidden, List<String>? verified, List<String>? hidden, List<String>? deleted, bool? plus, String? payLink, Map<String, dynamic>? shuruh, Map<String, dynamic>? features, Map<String, dynamic>? diwan, Map<String, dynamic>? edits, Map<String, dynamic>? browse}) {
     if (features != null) {
       this.features = {
         for (final e in features.entries)
@@ -1243,6 +1252,10 @@ class Store extends ChangeNotifier {
     if (diwan != null) {
       _readDiwan(diwan);
       _p.setString('diwan', jsonEncode(this.diwan));
+    }
+    if (famous != null) {
+      this.famous = famous.toSet();
+      _p.setStringList('famous', famous);
     }
     if (verified != null) {
       this.verified = verified.toSet();
@@ -1300,6 +1313,60 @@ class Store extends ChangeNotifier {
     students.remove(id);
     _p.setStringList('students', students);
     notifyListeners();
+  }
+
+  /// Hides or shows several verses at once (a whole piece): one refresh, one push.
+  void setHiddenMany(Iterable<String> keys, bool on) {
+    final list = keys.toList();
+    if (list.isEmpty) return;
+    for (final k in list.skip(1)) {
+      on ? hidden.add(k) : hidden.remove(k);
+      final wasMod = modHidden.contains(k);
+      if (!on) modHidden.remove(k);
+      cloudHidden?.call(k, on, wasMod);
+    }
+    _p.setStringList('modHidden', modHidden.toList());
+    setHidden(list.first, on);
+  }
+
+  /// «أشهر أبياته»: marked by the developer or a supervisor; it leads the poet's page.
+  void toggleFamous(String key) {
+    final on = !famous.contains(key);
+    on ? famous.add(key) : famous.remove(key);
+    _p.setStringList('famous', famous.toList());
+    notifyListeners();
+    cloudPush?.call();
+    cloudFamous?.call(key, on);
+  }
+
+  static void Function(String key, bool on)? cloudFamous;
+
+  /// The reader opened this poem: kept in «سجلّ قراءتي» (the last hundred, on this phone only).
+  void noteRead(int id) {
+    final k = '$id';
+    if (readLog.isNotEmpty && readLog.first == k) return;
+    readLog
+      ..remove(k)
+      ..insert(0, k);
+    if (readLog.length > 100) readLog = readLog.sublist(0, 100);
+    _p.setStringList('readLog', readLog);
+  }
+
+  void clearReadLog() {
+    readLog = [];
+    _p.setStringList('readLog', readLog);
+    notifyListeners();
+  }
+
+  /// Is this thing still new to this reader (two weeks from the day he first met it)?
+  bool isNew(String id) {
+    final d = firstSeen[id];
+    if (d == null) {
+      firstSeen[id] = today;
+      _p.setString('firstSeen', jsonEncode(firstSeen));
+      return true;
+    }
+    return today - d < 14;
   }
 
   void setHidden(String key, bool on) {
