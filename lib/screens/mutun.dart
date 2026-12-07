@@ -63,13 +63,84 @@ class MutunScreen extends StatelessWidget {
                   if (m.ready)
                     Text('حفظتَ ${Ar.num(Store.i.memOf(m.id).length)} من ${Ar.num(m.lines.length)} بيتاً',
                         style: TextStyle(fontSize: 13.5, color: C.accent(context))),
-                  if (!m.complete) const IncompleteTag(),
-                  if (m.ready && !m.vocalized) const IncompleteTag(text: 'بلا تشكيل'),
+                  for (final t in m.tags) IncompleteTag(text: t),
                   if (Store.i.developer && Store.i.isVerified('m:${m.id}')) const Icon(Icons.verified_rounded, size: 18, color: Color(0xFF2F6B4F)),
                 ]),
               ]),
             ),
             Icon(Icons.chevron_left_rounded, color: C.muted(context)),
+          ]),
+        ),
+      );
+}
+
+/// The developer or a «متون» supervisor chooses the red marks of a matn: ready ones by a tap,
+/// or any words he writes. What he saves shows to every reader.
+class MatnTagsSheet extends StatefulWidget {
+  final Matn matn;
+  const MatnTagsSheet({super.key, required this.matn});
+  @override
+  State<MatnTagsSheet> createState() => _MatnTagsSheetState();
+}
+
+class _MatnTagsSheetState extends State<MatnTagsSheet> {
+  late final List<String> tags = [...widget.matn.tags];
+  final t = TextEditingController();
+  bool busy = false;
+  static const ready = ['بلا تشكيل', 'غير كاملة', 'حرف ناقص', 'تحتاج مراجعة', 'مشكوك في نسبتها', 'نسخة غير محققة', 'فيها سقط', 'تشكيل ناقص'];
+
+  Future<void> _save(List<String>? v) async {
+    setState(() => busy = true);
+    final ok = await Cloud.i.setMatnTags(widget.matn, v);
+    if (!mounted) return;
+    Navigator.pop(context);
+    toast(context, ok ? 'حُفظت العلامات، وتظهر للجميع' : 'تعذّر الحفظ، تحقّق من الإنترنت');
+  }
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: EdgeInsets.fromLTRB(18, 18, 18, 18 + MediaQuery.of(context).viewInsets.bottom),
+        child: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('علامات «${widget.matn.title}»', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: C.ink(context))),
+            const SizedBox(height: 4),
+            Text('ما تختاره يظهر بالأحمر بجانب العنوان عند كل القرّاء.', style: TextStyle(color: C.muted(context))),
+            const SizedBox(height: 12),
+            if (tags.isEmpty) Text('لا علامة الآن.', style: TextStyle(color: C.muted(context))),
+            Wrap(spacing: 6, runSpacing: 6, children: [
+              for (final x in tags) InputChip(label: Text(x), onDeleted: () => setState(() => tags.remove(x)), deleteIconColor: const Color(0xFFB3261E)),
+            ]),
+            const SizedBox(height: 14),
+            Text('علامات جاهزة', style: TextStyle(fontWeight: FontWeight.w700, color: C.accent(context))),
+            const SizedBox(height: 6),
+            Wrap(spacing: 6, runSpacing: 6, children: [
+              for (final x in ready)
+                if (!tags.contains(x)) ActionChip(label: Text(x), onPressed: () => setState(() => tags.add(x))),
+            ]),
+            const SizedBox(height: 14),
+            Row(children: [
+              Expanded(child: TextField(controller: t, maxLength: 30, decoration: const InputDecoration(hintText: 'أو اكتب علامة من عندك', counterText: ''))),
+              const SizedBox(width: 8),
+              FilledButton.tonal(
+                onPressed: () {
+                  final v = t.text.trim();
+                  if (v.isEmpty || tags.contains(v)) return;
+                  setState(() {
+                    tags.add(v);
+                    t.clear();
+                  });
+                },
+                child: const Text('أضف'),
+              ),
+            ]),
+            const SizedBox(height: 16),
+            Row(children: [
+              Expanded(child: FilledButton(onPressed: busy ? null : () => _save(tags), child: const Text('حفظ'))),
+              if (widget.matn.tagsEdited) ...[
+                const SizedBox(width: 8),
+                OutlinedButton(onPressed: busy ? null : () => _save(null), child: const Text('أرجِع الأصل')),
+              ],
+            ]),
           ]),
         ),
       );
@@ -112,12 +183,17 @@ class MatnScreen extends StatelessWidget {
               ),
             Text('${matn.author}${matn.death.isEmpty ? '' : ' · ت ${matn.death}'}',
                 style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700, color: C.accent(context))),
-            if (!matn.complete || !matn.vocalized || dev)
+            if (matn.tags.isNotEmpty || dev || Cloud.i.canMatn)
               Padding(
                 padding: const EdgeInsets.only(top: 6),
                 child: Wrap(spacing: 8, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
-                  if (!matn.complete) const IncompleteTag(),
-                  if (matn.ready && !matn.vocalized) const IncompleteTag(text: 'بلا تشكيل'),
+                  for (final t in matn.tags) IncompleteTag(text: t),
+                  if (Cloud.i.canMatn)
+                    ActionChip(
+                      avatar: const Icon(Icons.sell_outlined, size: 18),
+                      label: const Text('العلامات'),
+                      onPressed: () => showModalBottomSheet(context: context, isScrollControlled: true, builder: (_) => MatnTagsSheet(matn: matn)),
+                    ),
                   if (dev)
                     ActionChip(
                       avatar: Icon(Store.i.isVerified('m:${matn.id}') ? Icons.verified_rounded : Icons.verified_outlined,

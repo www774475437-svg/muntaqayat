@@ -445,6 +445,8 @@ class MarkBadge extends StatelessWidget {
   const MarkBadge.verified({super.key}) : book = false;
   @override
   Widget build(BuildContext context) {
+    // «من الكتاب» is the developer's own mark until he opens it to the readers from «خانة المطوّر».
+    if (book && !Store.i.developer && !Store.i.feature('bookTag')) return const SizedBox.shrink();
     final c = book ? bookGreen : verifiedBlue;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),

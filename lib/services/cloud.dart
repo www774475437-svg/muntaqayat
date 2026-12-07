@@ -1738,6 +1738,31 @@ class Cloud extends ChangeNotifier {
   /// Saves «تحرير المنظومة» for every reader (null takes the poem back to the shipped text).
   /// A short edit rides in the corrections' record, which every phone reads anyway; a long one
   /// stands in records of its own, read once by whoever opens that poem.
+  /// The red marks of a matn, for everyone: null goes back to what the text itself tells.
+  Future<bool> setMatnTags(Matn m, List<String>? tags) async {
+    final key = 'mt:${m.id}';
+    final before = m.tags;
+    try {
+      final doc = _db.collection('config').doc('edits');
+      if (tags == null) {
+        await doc.update({FieldPath(['m', key]): FieldValue.delete(), 'at': _now}).timeout(const Duration(seconds: 15));
+        Store.i.setEdit(key);
+      } else {
+        await doc.set({
+          'm': {
+            key: {'poet': jsonEncode(tags), 'l': '[]'}
+          },
+          'at': _now,
+        }, SetOptions(merge: true)).timeout(const Duration(seconds: 15));
+        Store.i.setEdit(key, poet: jsonEncode(tags), lines: const []);
+      }
+      logMod('علامات متن', 'm:${m.id}', '${m.title}: ${tags == null ? 'الأصل' : (tags.isEmpty ? 'بلا علامة' : tags.join('، '))}', before: before);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   Future<bool> setMatn(Matn m, List<Object>? delta) async {
     final key = 'm:${m.id}';
     final before = Store.i.edits[key];

@@ -3594,36 +3594,91 @@ class _DevReportsScreenState extends State<DevReportsScreen> {
         ),
       );
 
+  static const _kindColors = {'اقتباس': Color(0xFF8E44AD), 'منتدى': Color(0xFF1D7BD8), 'بيت': Color(0xFF2F6B4F), 'اسم': Color(0xFFD9541E), 'شرح': Color(0xFF00838F)};
+  static const _byColor = Color(0xFF1D7BD8), _msgColor = Color(0xFFB3261E);
+
+  /// The report as it was written: the reporter's own words, then «– الرسالة: …» (what he reported)
+  /// and «– صاحبها: …» (whose it is), each shown in a colour of its own.
+  Widget _body(BuildContext context, Doc r) {
+    final text = '${r['text']}';
+    final mi = text.indexOf('– الرسالة:'), oi = text.lastIndexOf('– صاحبها:');
+    Widget box(String label, String v, Color c) => Container(
+          width: double.infinity,
+          margin: const EdgeInsets.only(top: 6),
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(color: c.withValues(alpha: 0.08), borderRadius: BorderRadius.circular(12), border: BorderDirectional(start: BorderSide(color: c, width: 4))),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(label, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: c)),
+            Text(v, maxLines: 8, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 16, height: 1.6, color: C.ink(context))),
+          ]),
+        );
+    if (mi < 0) {
+      // a quote, a verse, a name: «صاحبه: نصّه»
+      final ci = text.indexOf(': ');
+      if (ci > 0 && ci < 40) {
+        return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          box('المبلَّغ عنه — ${text.substring(0, ci)}', text.substring(ci + 2), _msgColor),
+        ]);
+      }
+      return box('المبلَّغ عنه', text, _msgColor);
+    }
+    final why = text.substring(0, mi).trim();
+    final msg = text.substring(mi + '– الرسالة:'.length, oi > mi ? oi : text.length).trim();
+    final owner = oi > mi ? text.substring(oi + '– صاحبها:'.length).trim() : '';
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      if (why.isNotEmpty) box('سبب البلاغ (كلام المبلِّغ)', why, _byColor),
+      box(owner.isEmpty ? 'الرسالة المبلَّغ عنها' : 'الرسالة المبلَّغ عنها — صاحبها: $owner', msg, _msgColor),
+    ]);
+  }
+
   Widget _item(BuildContext context, Doc r, int tab) {
     final by = '${r['by'] ?? ''}';
+    final kc = _kindColors['${r['kind']}'] ?? C.accent(context);
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: SoftCard(
         padding: const EdgeInsets.all(14),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('بلاغ عن ${r['kind']} · ${ago(r['at'])}${(r['_ids'] as List? ?? const []).length > 1 ? ' · بُلّغ عنه ${Ar.num((r['_ids'] as List).length)}' : ''}',
-              style: TextStyle(fontWeight: FontWeight.w700, color: C.accent(context))),
+          Row(children: [
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+              decoration: BoxDecoration(color: kc, borderRadius: BorderRadius.circular(20)),
+              child: Text('${r['kind']}', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: Colors.white)),
+            ),
+            const SizedBox(width: 8),
+            Expanded(child: Text(ago(r['at']), style: TextStyle(fontSize: 13, color: C.muted(context)))),
+            if ((r['_ids'] as List? ?? const []).length > 1)
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                decoration: BoxDecoration(color: const Color(0x1AB3261E), borderRadius: BorderRadius.circular(20), border: Border.all(color: _msgColor)),
+                child: Text('بُلّغ عنه ${Ar.num((r['_ids'] as List).length)}', style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: _msgColor)),
+              ),
+          ]),
           InkWell(
             onTap: () => _openTarget(context, r),
             borderRadius: BorderRadius.circular(10),
             child: Padding(
               padding: const EdgeInsets.symmetric(vertical: 4),
               child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Expanded(child: Text('${r['text']}', maxLines: 6, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 16, height: 1.6, color: C.ink(context)))),
+                Expanded(child: _body(context, r)),
                 Padding(padding: const EdgeInsets.only(top: 6), child: Icon(Icons.open_in_new_rounded, size: 17, color: C.muted(context))),
               ]),
             ),
           ),
           Wrap(crossAxisAlignment: WrapCrossAlignment.center, children: [
-            Text('المبلِّغ: ', style: TextStyle(color: C.muted(context))),
+            const Padding(padding: EdgeInsets.only(top: 6), child: Text('المبلِّغ: ', style: TextStyle(fontWeight: FontWeight.w700, color: _byColor))),
             for (final x in (r['_by'] as List? ?? [r]).cast<Map>())
               InkWell(
                 onTap: '${x['by'] ?? ''}'.isEmpty ? null : () => push(context, MemberScreen(uid: '${x['by']}', name: '${x['byName'] ?? ''}', publicId: '')),
                 borderRadius: BorderRadius.circular(8),
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
-                  child: Text('${x['byName']}${(x['byTitles'] as List? ?? const []).isEmpty ? '' : ' (${(x['byTitles'] as List).join('، ')})'}',
-                      style: TextStyle(color: C.accent(context), decoration: TextDecoration.underline)),
+                  padding: const EdgeInsets.fromLTRB(4, 6, 4, 2),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                    decoration: BoxDecoration(color: _byColor.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(20), border: Border.all(color: _byColor.withValues(alpha: 0.6))),
+                    child: Text('${'${x['byName'] ?? ''}'.isEmpty ? 'بلا اسم' : x['byName']}${(x['byTitles'] as List? ?? const []).isEmpty ? '' : ' (${(x['byTitles'] as List).join('، ')})'}',
+                        style: const TextStyle(fontWeight: FontWeight.w700, color: _byColor)),
+                  ),
                 ),
               ),
           ]),

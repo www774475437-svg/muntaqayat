@@ -147,6 +147,20 @@ class Matn {
   late final Map<int, String> origHeads;
   final Set<int> review; // verse numbers (1-based) still to be checked
   final Map<int, (String, String, bool)> notes; // verse → (scholar, text, important)
+  /// The red marks beside the title («بلا تشكيل»، «غير كاملة»…): what the developer or a «متون»
+  /// supervisor wrote for this one, else what the text itself tells.
+  List<String> get tags {
+    final x = Store.i.edits['mt:$id'];
+    if (x != null) {
+      try {
+        return [for (final t in jsonDecode('${x['poet']}') as List) '$t'];
+      } catch (_) {}
+    }
+    return [if (!complete) 'غير كاملة', if (ready && !vocalized) 'بلا تشكيل'];
+  }
+
+  bool get tagsEdited => Store.i.edits.containsKey('mt:$id');
+
   final bool complete; // false → «غير كاملة»
   Map<int, String> heads; // verse index (0-based) → section title
   final List<Map<String, String>> links; // explanations shipped with the app: {title,url}
@@ -714,7 +728,7 @@ class Store extends ChangeNotifier {
   /// Switches the developer sets for everyone (daily tasks, duel, Friday round, poet of the week…). On unless turned off.
   Map<String, bool> features = {};
   /// On unless the developer switched it off; «المبارزات» and «تدريب» are off until he switches them on.
-  static const _offAtFirst = {'duel', 'train'};
+  static const _offAtFirst = {'duel', 'train', 'bookTag'};
   bool feature(String k) => features[k] ?? !_offAtFirst.contains(k);
   void setFeature(String k, bool v) {
     features[k] = v;
