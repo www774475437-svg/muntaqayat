@@ -80,6 +80,7 @@ unless proj.targets.any? { |t| t.name == 'VerseWidget' }
     'INFOPLIST_FILE' => 'MuntaqayatWatch/Info.plist',
     'INFOPLIST_KEY_WKCompanionAppBundleIdentifier' => BUNDLE,
     'SDKROOT' => 'watchos',
+    'SUPPORTED_PLATFORMS' => 'watchos watchsimulator',
     'WATCHOS_DEPLOYMENT_TARGET' => '9.0',
     'TARGETED_DEVICE_FAMILY' => '4',
     'SKIP_INSTALL' => 'YES',
