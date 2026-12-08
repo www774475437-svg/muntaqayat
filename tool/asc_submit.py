@@ -51,7 +51,69 @@ for sid, (name, desc) in SUBS.items():
             api("PATCH", f"/v1/subscriptionAppStoreReviewScreenshots/{shot['id']}", {"data": {"type": "subscriptionAppStoreReviewScreenshots", "id": shot["id"],
                 "attributes": {"uploaded": True, "sourceFileChecksum": hashlib.md5(data).hexdigest()}}})
             print("  review screenshot uploaded")
-    time.sleep(3)
-    r = api("POST", "/v1/subscriptionSubmissions", {"data": {"type": "subscriptionSubmissions",
-        "relationships": {"subscription": {"data": {"type": "subscriptions", "id": sid}}}}})
-    print("  submitted" if r else "  not submitted (see above)")
+
+
+# ------------------------------------------------------------ the version, its watch pictures, and one submission for all
+VERSION = os.environ.get("VERSION", "")
+if not VERSION:
+    sys.exit(0)
+vs = api("GET", f"/v1/apps/{APP}/appStoreVersions?filter[versionString]={VERSION}&filter[platform]=IOS")
+ver = vs["data"][0]["id"]
+print("version", VERSION, ver, vs["data"][0]["attributes"]["appStoreState"])
+
+# the Apple Watch screenshots (the build carries a watch app)
+TYPES = {(410, 502): "APP_WATCH_ULTRA", (396, 484): "APP_WATCH_SERIES_7", (312, 390): "APP_WATCH_SERIES_3"}
+locs = api("GET", f"/v1/appStoreVersions/{ver}/appStoreVersionLocalizations")["data"]
+for loc in locs:
+    sets = api("GET", f"/v1/appStoreVersionLocalizations/{loc['id']}/appScreenshotSets")["data"]
+    have = {x["attributes"]["screenshotDisplayType"]: x["id"] for x in sets}
+    for (w, h), kind in TYPES.items():
+        if kind in have and (api("GET", f"/v1/appScreenshotSets/{have[kind]}/appScreenshots") or {"data": []})["data"]:
+            continue
+        sid = have.get(kind) or api("POST", "/v1/appScreenshotSets", {"data": {"type": "appScreenshotSets", "attributes": {"screenshotDisplayType": kind},
+            "relationships": {"appStoreVersionLocalization": {"data": {"type": "appStoreVersionLocalizations", "id": loc["id"]}}}}})["data"]["id"]
+        for k in (1, 2):
+            path = f"store/appstore/watch/{w}x{h}_{k}.png"
+            b = open(path, "rb").read()
+            r = api("POST", "/v1/appScreenshots", {"data": {"type": "appScreenshots", "attributes": {"fileName": f"watch{k}.png", "fileSize": len(b)},
+                "relationships": {"appScreenshotSet": {"data": {"type": "appScreenshotSets", "id": sid}}}}})
+            if not r:
+                continue
+            for op in r["data"]["attributes"]["uploadOperations"]:
+                requests.request(op["method"], op["url"], headers={x["name"]: x["value"] for x in op["requestHeaders"]}, data=b[op["offset"]: op["offset"] + op["length"]])
+            api("PATCH", f"/v1/appScreenshots/{r['data']['id']}", {"data": {"type": "appScreenshots", "id": r["data"]["id"],
+                "attributes": {"uploaded": True, "sourceFileChecksum": hashlib.md5(b).hexdigest()}}})
+        print("  watch screenshots", loc["attributes"]["locale"], kind)
+
+time.sleep(20)  # the pictures are processed before the version can be submitted
+
+# the subscriptions and their group, as versions
+items = [("appStoreVersion", "appStoreVersions", ver)]
+for sid in SUBS:
+    r = api("POST", "/v1/subscriptionVersions", {"data": {"type": "subscriptionVersions", "relationships": {"subscription": {"data": {"type": "subscriptions", "id": sid}}}}})
+    if r:
+        items.append(("subscriptionVersion", "subscriptionVersions", r["data"]["id"]))
+    else:
+        old = api("GET", f"/v1/subscriptions/{sid}/versions") or {"data": []}
+        for v in old["data"]:
+            print("  existing subscription version", v["id"], v["attributes"].get("state"))
+            if v["attributes"].get("state") in ("PREPARE_FOR_SUBMISSION", "READY_FOR_REVIEW", None):
+                items.append(("subscriptionVersion", "subscriptionVersions", v["id"]))
+                break
+r = api("POST", "/v1/subscriptionGroupVersions", {"data": {"type": "subscriptionGroupVersions", "relationships": {"subscriptionGroup": {"data": {"type": "subscriptionGroups", "id": "22677782"}}}}})
+if r:
+    items.append(("subscriptionGroupVersion", "subscriptionGroupVersions", r["data"]["id"]))
+
+# one review submission holding the app version, the two subscriptions and their group
+subs = api("GET", f"/v1/apps/{APP}/reviewSubmissions?filter[platform]=IOS&filter[state]=READY_FOR_REVIEW") or {"data": []}
+rs = subs["data"][0]["id"] if subs["data"] else api("POST", "/v1/reviewSubmissions", {"data": {"type": "reviewSubmissions", "attributes": {"platform": "IOS"},
+    "relationships": {"app": {"data": {"type": "apps", "id": APP}}}}})["data"]["id"]
+print("review submission", rs)
+for rel, typ, iid in items:
+    r = api("POST", "/v1/reviewSubmissionItems", {"data": {"type": "reviewSubmissionItems", "relationships": {
+        "reviewSubmission": {"data": {"type": "reviewSubmissions", "id": rs}}, rel: {"data": {"type": typ, "id": iid}}}}})
+    print("  item", rel, "added" if r else "not added")
+r = api("PATCH", f"/v1/reviewSubmissions/{rs}", {"data": {"type": "reviewSubmissions", "id": rs, "attributes": {"submitted": True}}})
+print("SUBMITTED" if r else "NOT SUBMITTED")
+if not r:
+    sys.exit(1)
