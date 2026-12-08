@@ -181,6 +181,7 @@ struct Card: View {
 }
 
 /// The lock screen: one line, or the verse in a small box.
+@available(iOS 16.0, *)
 struct Lock: View {
     let entry: Entry
     @Environment(\.widgetFamily) var family

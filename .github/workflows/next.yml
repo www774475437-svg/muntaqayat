@@ -58,4 +58,9 @@ jobs:
       - name: Widgets and the watch app
         run: ruby tool/ios/add_targets.rb
       - name: Build (unsigned, only to check it builds)
-        run: flutter build ios --release --no-codesign -v 2>&1 | grep -E "xcodebuild|watch|Watch|error|SDKROOT|-sdk|BUILD (SUCCEEDED|FAILED)" | grep -v "^\s*$" | tail -120; test ${PIPESTATUS[0]} -eq 0
+        run: |
+          set +e
+          flutter build ios --release --no-codesign -v > build.log 2>&1
+          code=$?
+          grep -nE "companion|Watch companion|xcodebuild -configuration| -sdk |error:|BUILD (SUCCEEDED|FAILED)" build.log | cut -c1-600 | head -80
+          exit $code
