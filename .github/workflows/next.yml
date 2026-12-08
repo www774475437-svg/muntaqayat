@@ -67,3 +67,9 @@ jobs:
           grep -nE "companion|xcodebuild|error:|BUILD (SUCCEEDED|FAILED)" build.log | grep -v "SwiftDriver\|Swift-Compilation\|swift-frontend\|clang" | cut -c1-900 | head -40
           grep -n "SDKROOT\|MuntaqayatWatch" build.log | grep -iv "swiftc\|clang\|swift-frontend" | cut -c1-300 | head -30
           exit $code
+      - name: The widgets and the watch app are inside the app
+        run: |
+          ls build/ios/iphoneos/Runner.app/PlugIns build/ios/iphoneos/Runner.app/Watch
+          test -d build/ios/iphoneos/Runner.app/PlugIns/VerseWidget.appex
+          test -d build/ios/iphoneos/Runner.app/Watch/MuntaqayatWatch.app
+          lipo -info build/ios/iphoneos/Runner.app/Watch/MuntaqayatWatch.app/MuntaqayatWatch
