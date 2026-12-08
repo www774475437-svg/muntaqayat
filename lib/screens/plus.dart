@@ -113,7 +113,7 @@ class _PlusScreenState extends State<PlusScreen> {
         Row(children: [
           _plan(context, 0, 'شهري', Pay.i.priceOf(Pay.monthly).isEmpty ? '١٫٩٩ \$' : Pay.i.priceOf(Pay.monthly), 'في الشهر'),
           const SizedBox(width: 12),
-          _plan(context, 1, 'سنوي', Pay.i.priceOf(Pay.yearly).isEmpty ? '١٢ \$' : Pay.i.priceOf(Pay.yearly), 'في السنة: أوفر من الشهري'),
+          _plan(context, 1, 'سنوي', Pay.i.priceOf(Pay.yearly).isEmpty ? '١١٫٩٩ \$' : Pay.i.priceOf(Pay.yearly), 'في السنة: أوفر من الشهري'),
         ]),
         const SizedBox(height: 12),
         // a service done by hand outside the app: paid by its own link, not offered in the iPhone version

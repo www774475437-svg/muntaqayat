@@ -5,7 +5,7 @@ import 'package:in_app_purchase/in_app_purchase.dart';
 
 import 'cloud.dart';
 
-/// «منتقيات+» paid inside the store (Google Play and the App Store): monthly ($1.99) or yearly ($12).
+/// «منتقيات+» paid inside the store (Google Play and the App Store): monthly ($1.99) or yearly ($11.99).
 /// What the store says is written on the reader's own record as `paid` {store, id, until, at}:
 /// he counts as a subscriber until that day, and each renewal the store reports moves it on.
 class Pay extends ChangeNotifier {
