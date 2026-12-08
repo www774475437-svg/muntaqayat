@@ -88,25 +88,34 @@ for loc in locs:
 
 time.sleep(20)  # the pictures are processed before the version can be submitted
 
-# the subscriptions and their group, as versions
+# the subscriptions and their group, as versions (a draft already made is used as it is)
+import re
+LAST = {}
+
+
+def make(path, body):
+    r = requests.post("https://api.appstoreconnect.apple.com" + path, headers={"Authorization": "Bearer " + token(), "Content-Type": "application/json"}, data=json.dumps(body))
+    if r.status_code < 400:
+        return r.json()["data"]["id"]
+    m = re.search(r"inflight version with id '([^']+)'", r.text)
+    if m:
+        return m.group(1)
+    print(path, r.status_code, r.text[:400])
+    return None
+
+
 items = [("appStoreVersion", "appStoreVersions", ver)]
 for sid in SUBS:
-    r = api("POST", "/v1/subscriptionVersions", {"data": {"type": "subscriptionVersions", "relationships": {"subscription": {"data": {"type": "subscriptions", "id": sid}}}}})
-    if r:
-        items.append(("subscriptionVersion", "subscriptionVersions", r["data"]["id"]))
-    else:
-        old = api("GET", f"/v1/subscriptions/{sid}/versions") or {"data": []}
-        for v in old["data"]:
-            print("  existing subscription version", v["id"], v["attributes"].get("state"))
-            if v["attributes"].get("state") in ("PREPARE_FOR_SUBMISSION", "READY_FOR_REVIEW", None):
-                items.append(("subscriptionVersion", "subscriptionVersions", v["id"]))
-                break
-r = api("POST", "/v1/subscriptionGroupVersions", {"data": {"type": "subscriptionGroupVersions", "relationships": {"subscriptionGroup": {"data": {"type": "subscriptionGroups", "id": "22677782"}}}}})
-if r:
-    items.append(("subscriptionGroupVersion", "subscriptionGroupVersions", r["data"]["id"]))
+    v = make("/v1/subscriptionVersions", {"data": {"type": "subscriptionVersions", "relationships": {"subscription": {"data": {"type": "subscriptions", "id": sid}}}}})
+    if v:
+        items.append(("subscriptionVersion", "subscriptionVersions", v))
+g = make("/v1/subscriptionGroupVersions", {"data": {"type": "subscriptionGroupVersions", "relationships": {"subscriptionGroup": {"data": {"type": "subscriptionGroups", "id": "22677782"}}}}})
+if g:
+    items.append(("subscriptionGroupVersion", "subscriptionGroupVersions", g))
+print("items", items)
 
 # one review submission holding the app version, the two subscriptions and their group
-subs = api("GET", f"/v1/apps/{APP}/reviewSubmissions?filter[platform]=IOS&filter[state]=READY_FOR_REVIEW") or {"data": []}
+subs = api("GET", f"/v1/apps/{APP}/reviewSubmissions?filter[platform]=IOS&filter[state]=READY_FOR_REVIEW,UNRESOLVED_ISSUES") or {"data": []}
 rs = subs["data"][0]["id"] if subs["data"] else api("POST", "/v1/reviewSubmissions", {"data": {"type": "reviewSubmissions", "attributes": {"platform": "IOS"},
     "relationships": {"app": {"data": {"type": "apps", "id": APP}}}}})["data"]["id"]
 print("review submission", rs)
@@ -114,7 +123,10 @@ for rel, typ, iid in items:
     r = api("POST", "/v1/reviewSubmissionItems", {"data": {"type": "reviewSubmissionItems", "relationships": {
         "reviewSubmission": {"data": {"type": "reviewSubmissions", "id": rs}}, rel: {"data": {"type": typ, "id": iid}}}}})
     print("  item", rel, "added" if r else "not added")
-r = api("PATCH", f"/v1/reviewSubmissions/{rs}", {"data": {"type": "reviewSubmissions", "id": rs, "attributes": {"submitted": True}}})
+r = requests.patch(f"https://api.appstoreconnect.apple.com/v1/reviewSubmissions/{rs}", headers={"Authorization": "Bearer " + token(), "Content-Type": "application/json"},
+                   data=json.dumps({"data": {"type": "reviewSubmissions", "id": rs, "attributes": {"submitted": True}}}))
+print(r.status_code, r.text[:3000])
+r = r.status_code < 400
 print("SUBMITTED" if r else "NOT SUBMITTED")
 if not r:
     sys.exit(1)
