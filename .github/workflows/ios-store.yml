@@ -1,9 +1,9 @@
 name: App Store page
 
 # Sends the texts (and screenshots, when there are any) in store/appstore to App Store Connect.
+# Run by hand only (a push no longer sends anything to Apple).
 on:
-  push:
-    paths: ['store/appstore/**', '.github/workflows/ios-store.yml']
+  workflow_dispatch:
 
 jobs:
   page:
