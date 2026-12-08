@@ -56,11 +56,14 @@ jobs:
         run: python3 tool/patch_ios.py
       - run: flutter pub get
       - name: Widgets and the watch app
-        run: ruby tool/ios/add_targets.rb
+        run: |
+          ruby tool/ios/add_targets.rb
+          xcodebuild -project ios/Runner.xcodeproj -target MuntaqayatWatch -configuration Release -showBuildSettings 2>/dev/null | grep -E " SDKROOT | PLATFORM_NAME | SUPPORTED_PLATFORMS "
       - name: Build (unsigned, only to check it builds)
         run: |
           set +e
           flutter build ios --release --no-codesign -v > build.log 2>&1
           code=$?
-          grep -nE "companion|Watch companion|xcodebuild -configuration| -sdk |error:|BUILD (SUCCEEDED|FAILED)" build.log | cut -c1-600 | head -80
+          grep -nE "companion|xcodebuild|error:|BUILD (SUCCEEDED|FAILED)" build.log | grep -v "SwiftDriver\|Swift-Compilation\|swift-frontend\|clang" | cut -c1-900 | head -40
+          grep -n "SDKROOT\|MuntaqayatWatch" build.log | grep -iv "swiftc\|clang\|swift-frontend" | cut -c1-300 | head -30
           exit $code
