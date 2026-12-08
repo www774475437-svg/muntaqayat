@@ -19,7 +19,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
       body: list.isEmpty
           ? const Center(child: Text('لا توجد أبيات تنتظر المراجعة'))
           : ListView.builder(
-              padding: const EdgeInsets.all(16),
+              padding: pagePad(context, const EdgeInsets.all(16)),
               itemCount: list.length,
               itemBuilder: (_, i) {
                 final x = list[i];

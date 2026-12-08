@@ -461,7 +461,7 @@ class _RecitersScreenState extends State<RecitersScreen> {
                     : list.isEmpty
                         ? EmptyNote(Icons.graphic_eq_rounded, mineOnly ? 'قائمتك فارغة. اضغط علامة الإضافة بجانب أي تسجيل ليدخل قائمتك، ثم شغّلها متتابعة.' : 'لا تسجيل بهذا البحث.')
                         : ListView.builder(
-                            padding: const EdgeInsets.fromLTRB(16, 4, 16, 140),
+                            padding: pagePad(context, const EdgeInsets.fromLTRB(16, 4, 16, 140)),
                             itemCount: list.length,
                             itemBuilder: (context, i) {
                               final x = list[i];
@@ -818,7 +818,7 @@ class _RecitalScreenState extends State<RecitalScreen> {
                   child: Text('نص هذه القصيدة ليس في التطبيق بعد. تستمع إليها هنا، ويُضاف نصها لاحقاً.', textAlign: TextAlign.center, style: TextStyle(height: 1.8, color: C.muted(context))),
                 )
               : ListView.builder(
-                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 140),
+                  padding: pagePad(context, const EdgeInsets.fromLTRB(16, 4, 16, 140)),
                   itemCount: _parts.length + 1,
                   itemBuilder: (context, i) {
                     if (i == 0) {

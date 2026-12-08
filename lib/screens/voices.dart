@@ -472,7 +472,7 @@ class _VoiceRecordScreenState extends State<VoiceRecordScreen> {
           ),
         ),
         Expanded(
-          child: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 150), children: [
+          child: ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(16, 0, 16, 150)), children: [
             for (var v = 0; v < widget.lines.length; v++)
               InkWell(
                 borderRadius: BorderRadius.circular(14),
@@ -661,7 +661,7 @@ class _VoicePlayScreenState extends State<VoicePlayScreen> {
           ),
         Expanded(
           child: ListView.builder(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 140),
+            padding: pagePad(context, const EdgeInsets.fromLTRB(16, 4, 16, 140)),
             itemCount: lines.isEmpty ? t.length : lines.length,
             itemBuilder: (context, v) => InkWell(
               borderRadius: BorderRadius.circular(14),
@@ -723,7 +723,7 @@ class _VoiceReviewScreenState extends State<VoiceReviewScreen> {
             if (snap.connectionState != ConnectionState.done) return const Center(child: CircularProgressIndicator());
             final list = snap.data ?? [];
             if (list.isEmpty) return const EmptyNote(Icons.mic_none_rounded, 'لا إلقاء ينتظر المراجعة.');
-            return ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 140), children: [
+            return ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(16, 0, 16, 140)), children: [
               for (final x in list)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 8),
@@ -761,7 +761,7 @@ class VoicesListScreen extends StatelessWidget {
           listenable: Voices.i,
           builder: (context, _) => Voices.i.all.isEmpty
               ? const EmptyNote(Icons.mic_none_rounded, 'لا إلقاء منشور بعد. سجّل إلقاءك من صفحة أي قصيدة وأرسله، فإن قُبل ظهر هنا باسمك.')
-              : ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 140), children: [
+              : ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(16, 0, 16, 140)), children: [
                   for (final v in Voices.i.all)
                     Padding(
                       padding: const EdgeInsets.only(bottom: 8),

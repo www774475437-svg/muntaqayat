@@ -128,7 +128,7 @@ class _ArudScreenState extends State<ArudScreen> {
           final q = Ar.plain(_q.trim());
           return Scaffold(
             appBar: AppBar(title: const Text('ميزان الذهب')),
-            body: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 120), children: [
+            body: ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(16, 0, 16, 120)), children: [
               SoftCard(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                   Text('ميزان الذهب في صناعة شعر العرب',
@@ -264,7 +264,7 @@ class BuhurScreen extends StatelessWidget {
           final all = Arud.all(d);
           return Scaffold(
             appBar: AppBar(title: const Text('البحور')),
-            body: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 120), children: [
+            body: ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(16, 0, 16, 120)), children: [
               Text('بحور الشعر الستة عشر: وزن كل بحر، وأمثلته، وتقطيع أبياته.', style: TextStyle(fontSize: 15, color: C.muted(context), height: 1.6)),
               const SizedBox(height: 14),
               _MetersGrid(Arud.meters(d), all, examples: true),
@@ -346,7 +346,7 @@ class _ArudUnitScreenState extends State<ArudUnitScreen> {
     final scale = Store.i.fontScale / 0.8;
     return Scaffold(
       appBar: AppBar(title: Text(bahr != null ? 'بحر ${bahr['name']}' : u['t'] as String)),
-      body: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 120), children: [
+      body: ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(16, 0, 16, 120)), children: [
         if (bahr != null) _bahrHead(context, bahr),
         if (bahr == null)
           Padding(

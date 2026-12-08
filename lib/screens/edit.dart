@@ -101,6 +101,28 @@ class _EditPieceState extends State<EditPieceScreen> {
       toast(context, 'تعذّر الحفظ. تحقّق من الإنترنت ومن صلاحيتك ثم أعد المحاولة.');
       return;
     }
+    // The verse was corrected: offer to take off the red marks that asked for it.
+    if (lines != null && Cloud.i.canTag && !Cloud.i.myEditsWait) {
+      final k = widget.editKey;
+      final id = k.substring(2);
+      final x = k.startsWith('s:') ? Library.shahidOf(id) : null;
+      final piece = k.startsWith('p:') ? Library.byId[int.tryParse(id)] : (x == null ? null : Poem.ofShahid(x));
+      if (piece != null && piece.flags.isNotEmpty) {
+        final off = await showDialog<bool>(
+          context: context,
+          builder: (d) => AlertDialog(
+            title: const Text('العلامات الحمراء'),
+            content: Text('على هذا المقطع: ${piece.flags.join('، ')}.\nهل أصلحتَ ما تدلّ عليه؟ إن نعم حذفتُها عند كل القرّاء.'),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('أبقِها')),
+              FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('احذف العلامات')),
+            ],
+          ),
+        );
+        if (off == true) await Cloud.i.setTags(piece.tagKey, '${piece.poet}: ${piece.firstVerse.first}', const [], before: piece.flags);
+        if (!mounted) return;
+      }
+    }
     toast(context, Cloud.i.myEditsWait ? 'أُرسل تعديلك، ويظهر للقرّاء حين يوافق المطوّر.' : (poet == null && lines == null ? 'أُرجع إلى الأصل' : 'حُفظ التعديل ويصل إلى القرّاء'));
     Navigator.pop(context);
   }
@@ -145,7 +167,7 @@ class _EditPieceState extends State<EditPieceScreen> {
     final edited = Store.i.edits.containsKey(widget.editKey);
     return Scaffold(
       appBar: AppBar(title: const Text('تحرير')),
-      body: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 40), children: [
+      body: ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(16, 0, 16, 40)), children: [
         Text('عدّل اسم الشاعر (لنقل القطعة إلى شاعر آخر اكتب اسمه أو اختره)، أو نصّ الأبيات وتشكيلها، وأضف بيتاً أو احذفه أو غيّر ترتيبه بالأزرار بجانب كل بيت، ثم احفظ.', style: TextStyle(fontSize: 14.5, color: C.muted(context))),
         const SizedBox(height: 14),
         TextField(controller: _poet, onChanged: (_) => setState(() {}), style: const TextStyle(fontSize: 18), decoration: _box(context, 'اسم الشاعر')),

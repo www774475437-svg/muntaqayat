@@ -159,7 +159,7 @@ class AchievementsScreen extends StatelessWidget {
     final got = all.where((a) => a.done).length;
     return Scaffold(
       appBar: AppBar(title: const Text('الأوسمة والإنجازات')),
-      body: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 40), children: [
+      body: ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(16, 0, 16, 40)), children: [
         Text('نلت ${Ar.num(got)} من ${Ar.num(all.length)} وساماً.', style: TextStyle(color: C.muted(context))),
         for (var t = 0; t < 3; t++) ...[
           SectionTitle('إنجازات ${tiers[t]}'),
@@ -215,7 +215,7 @@ class MistakesScreen extends StatelessWidget {
             appBar: AppBar(title: const Text('أخطائي')),
             body: items.isEmpty
                 ? const EmptyNote(Icons.task_alt_rounded, 'لا أخطاء الآن. كل بيت تخطئ فيه يُجمع هنا لتتدرب عليه.')
-                : ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 40), children: [
+                : ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(16, 0, 16, 40)), children: [
                     Text('أبيات أخطأت فيها. إذا أصبت في البيت في جولة قادمة خرج من القائمة.', style: TextStyle(color: C.muted(context), height: 1.6)),
                     const SizedBox(height: 10),
                     if (items.length >= 5)
@@ -265,7 +265,7 @@ class GuideScreen extends StatelessWidget {
         );
     return Scaffold(
       appBar: AppBar(title: const Text('تعليمات المجلس')),
-      body: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 40), children: [
+      body: ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(16, 0, 16, 40)), children: [
         part(Icons.flag_outlined, 'الجولة',
             'لك عشر جولات في اليوم. كل جولة خمس مراحل، ولكل مرحلة بيت جديد لا يتكرر حتى تنتهي أبيات التطبيق كلها.\n\n• اللمحة: ترى البيت ثوانيَ ثم ترتّب كلماته. لك فيها ثلاث محاولات.\n• أكمل الشطر، القافية، في أي باب، من القائل: محاولة واحدة فقط.'),
         part(Icons.calculate_outlined, 'النقاط',

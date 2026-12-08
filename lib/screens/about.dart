@@ -14,7 +14,7 @@ import '../ui.dart';
 import 'today.dart' show apkUrl;
 
 /// The version name of this build; kept the same as the one in pubspec.yaml.
-const appVersion = '1.7.7';
+const appVersion = '1.7.8';
 
 /// The app's number in Apple's store.
 const appStoreId = '6840247268';
@@ -221,7 +221,7 @@ class AboutScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: const Text('من نحن')),
-        body: ListView(padding: const EdgeInsets.fromLTRB(18, 6, 18, 60), children: [
+        body: ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(18, 6, 18, 60)), children: [
           Center(
             child: Padding(
               padding: const EdgeInsets.symmetric(vertical: 14),
@@ -302,7 +302,7 @@ class ForceUpdateScreen extends StatelessWidget {
           final n = Device.build;
           return Scaffold(
             appBar: AppBar(title: const Text('التحديث الإجباري')),
-            body: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 60), children: [
+            body: ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(16, 4, 16, 60)), children: [
               SoftCard(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text(on ? 'يعمل الآن' : 'مطفأ', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: on ? Colors.red.shade700 : C.ink(context))),

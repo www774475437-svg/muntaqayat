@@ -5,6 +5,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../data.dart';
 import '../services/cloud.dart';
 import '../ui.dart';
+import 'newstuff.dart';
 import '../services/likes.dart';
 import 'lists.dart';
 import 'edit.dart';
@@ -55,7 +56,7 @@ class ShawahidScreen extends StatelessWidget {
         listenable: Listenable.merge([Store.i, Cloud.i]),
         builder: (context, _) => Scaffold(
           appBar: AppBar(title: const Text('مما استشهد به العلماء')),
-          body: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 40), children: [
+          body: ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(16, 0, 16, 40)), children: [
             Text('أبيات استشهد بها العلماء في كتبهم، مع اسم الكتاب والجزء والصفحة.', style: TextStyle(fontSize: 15, color: C.muted(context), height: 1.6)),
             const SizedBox(height: 12),
             for (final s in Library.shawahidScholars)
@@ -165,7 +166,7 @@ class _ScholarShawahidState extends State<ScholarShawahidScreen> {
                 child: list.isEmpty
                     ? EmptyNote(Icons.menu_book_outlined, staff ? 'لا شيء في هذه القائمة.' : (widget.own ? 'يُضاف شعره قريباً بإذن الله.' : 'تُضاف شواهده قريباً بإذن الله.'))
                     : ListView.builder(
-                        padding: const EdgeInsets.fromLTRB(16, 6, 16, 40),
+                        padding: pagePad(context, const EdgeInsets.fromLTRB(16, 6, 16, 40)),
                         itemCount: list.length,
                         itemBuilder: (context, i) => _card(context, list[i], staff),
                       ),
@@ -322,7 +323,7 @@ class VerseBooksScreen extends StatelessWidget {
         listenable: Listenable.merge([Store.i, Cloud.i]),
         builder: (context, _) => Scaffold(
           appBar: AppBar(title: const Text('كتب استُخرجت أشعارها')),
-          body: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 40), children: [
+          body: ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(16, 0, 16, 40)), children: [
             Text('الكتب التي استُخرجت منها أبيات الشعر، مع القائل والجزء والصفحة.', style: TextStyle(fontSize: 15, color: C.muted(context), height: 1.6)),
             const SizedBox(height: 12),
             for (final e in Library.verseBooks.entries)
@@ -369,7 +370,7 @@ Widget shahidSharh(BuildContext context, Shahid x) => Column(crossAxisAlignment:
                 future: x.fullSharh(),
                 builder: (context, snap) => ListView(
                   controller: scroll,
-                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 30),
+                  padding: pagePad(context, const EdgeInsets.fromLTRB(20, 0, 20, 30)),
                   children: [
                     Text('شرح الأبيات', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w700, color: C.ink(context))),
                     const SizedBox(height: 4),
@@ -405,16 +406,22 @@ class ShahidPieceScreen extends StatelessWidget {
     final name = x.own ? x.scholar : (x.poet.isEmpty ? 'بلا نسبة' : x.poet);
     return Scaffold(
       appBar: AppBar(),
-      body: ListView(padding: const EdgeInsets.fromLTRB(20, 0, 20, 40), children: [
-        InkWell(
-          onTap: x.own ? () => openShawahid(context, x.scholar, own: true) : () => openPoet(context, name),
-          child: Text(name, style: TextStyle(fontSize: 23, fontWeight: FontWeight.w700, color: C.accent(context))),
-        ),
+      body: ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(20, 0, 20, 40)), children: [
+        Row(children: [
+          Flexible(
+            child: InkWell(
+              onTap: x.own ? () => openShawahid(context, x.scholar, own: true) : () => openPoet(context, name),
+              child: Text(name, style: TextStyle(fontSize: 23, fontWeight: FontWeight.w700, color: C.accent(context))),
+            ),
+          ),
+          if (Cloud.i.canEditPieces) EditPencil(edited: Store.i.edits.containsKey('s:${x.id}'), onTap: () => push(context, EditPieceScreen.piece(x))),
+        ]),
         const SizedBox(height: 6),
         Text(
           [Ar.verses(x.lines.length), if (x.era.isNotEmpty) x.era, if (x.died.isNotEmpty) 'ت ${x.died.endsWith('هـ') ? x.died : '${x.died}هـ'}'].join(' · '),
           style: TextStyle(fontSize: 15, color: C.muted(context)),
         ),
+        Padding(padding: const EdgeInsets.only(top: 8), child: PieceMarks(Poem.ofShahid(x))),
         Divider(height: 32, color: C.line(context)),
         if (x.note.isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: 10), child: Text(x.note, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: C.muted(context)))),
         for (final l in x.lines) Padding(padding: const EdgeInsets.only(bottom: 10), child: VerseLines(l, size: 23)),

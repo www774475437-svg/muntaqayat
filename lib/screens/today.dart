@@ -35,7 +35,7 @@ class TodayScreen extends StatelessWidget {
     final chapterPoems = Library.ofChapter(chapterOfDay.index);
     return SafeArea(
       bottom: false,
-      child: ListView(padding: const EdgeInsets.only(bottom: 130), children: [
+      child: ListView(padding: pagePad(context, const EdgeInsets.only(bottom: 130)), children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
           child: Row(children: [
@@ -279,15 +279,18 @@ class TodayScreen extends StatelessWidget {
         Container(width: 60, height: 1, color: C.muted(context)),
       ]);
 
+  /// A row of cards as tall as its tallest card needs, and no taller: no empty band under the verses.
   Widget _row(BuildContext context, List<Poem> list) {
-    return SizedBox(
-      height: 262,
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        itemCount: list.length,
-        separatorBuilder: (_, __) => const SizedBox(width: 12),
-        itemBuilder: (c, i) => PoemCard(poem: list[i], width: 300, onTap: () => openPoem(context, list[i])),
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: IntrinsicHeight(
+        child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          for (var i = 0; i < list.length; i++) ...[
+            if (i > 0) const SizedBox(width: 12),
+            PoemCard(poem: list[i], width: 300, onTap: () => openPoem(context, list[i])),
+          ],
+        ]),
       ),
     );
   }

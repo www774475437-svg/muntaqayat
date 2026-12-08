@@ -262,7 +262,7 @@ class MedalsScreen extends StatelessWidget {
     final n = medalsEarned(counts);
     return Scaffold(
       appBar: AppBar(title: Text('أوسمة $name')),
-      body: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 40), children: [
+      body: ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(16, 0, 16, 40)), children: [
         SoftCard(
           child: Column(children: [
             Row(mainAxisAlignment: MainAxisAlignment.center, children: [

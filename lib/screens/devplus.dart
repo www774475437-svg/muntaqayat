@@ -113,7 +113,7 @@ class _SuggestedScreenState extends State<SuggestedScreen> {
               final poet = '${x['poet'] ?? ''}'.trim();
               by.putIfAbsent(poet.isEmpty ? 'بلا نسبة' : poet, () => []).add(x);
             }
-            return ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 120), children: [
+            return ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(16, 4, 16, 120)), children: [
               for (final e in by.entries) ...[
                 Padding(
                   padding: const EdgeInsets.fromLTRB(4, 16, 4, 8),
@@ -218,7 +218,7 @@ class _AnnounceScreenState extends State<AnnounceScreen> {
     final until = ((Cloud.i.ann['until'] ?? 0) as num).toInt();
     return Scaffold(
       appBar: AppBar(title: const Text('إعلان للجميع')),
-      body: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 120), children: [
+      body: ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(16, 4, 16, 120)), children: [
         Text('سطر أحمر رفيع في الصفحة الرئيسية فوق «بيت الذهب». يغلقه القارئ بضغطة فلا يعود إليه. يصل مع إعدادات التطبيق التي يقرؤها كل هاتف، فلا قراءات زائدة، وقد يتأخر ظهوره عند بعضهم ساعات.',
             style: TextStyle(height: 1.7, color: C.muted(context))),
         const SizedBox(height: 14),

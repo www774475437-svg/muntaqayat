@@ -110,7 +110,7 @@ class _TeacherScreenState extends State<TeacherScreen> with SingleTickerProvider
               ),
               body: TabBarView(controller: _tabs, children: [
                 // ---------------- new test
-                ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 40), children: [
+                ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(16, 12, 16, 40)), children: [
                   SoftCard(
                     padding: const EdgeInsets.all(14),
                     child: Text(
@@ -228,7 +228,7 @@ class _TeacherScreenState extends State<TeacherScreen> with SingleTickerProvider
                     onPressed: () async {
                       if (!await needAccount(context)) return;
                       final err = await Cloud.i.sendMessage('أطلب اختباراً آخر بالأرقام اليوم.', kind: 'test');
-                      if (context.mounted) toast(context, err ?? 'وصل طلبك إلى المطوّر، وسيردّ عليك في «راسل المطوّر»');
+                      if (context.mounted) toast(context, err ?? 'وصل طلبك إلى المطوّر، وسيردّ عليك في «راسلنا»');
                     },
                     icon: const Icon(Icons.add_task_rounded),
                     label: const Text('طلب اختبار آخر اليوم'),
@@ -242,7 +242,7 @@ class _TeacherScreenState extends State<TeacherScreen> with SingleTickerProvider
                   ),
                 ]),
                 // ---------------- my students
-                ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 40), children: [
+                ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(16, 12, 16, 40)), children: [
                   Text('أضف طلابك بأسمائهم وأرقامهم الشخصية، لتختارهم في الاختبارات وتراجع معهم.', style: TextStyle(color: C.muted(context), height: 1.6)),
                   const SizedBox(height: 10),
                   TextField(controller: nameCtl, decoration: _dec(context, 'اسم الطالب')),
@@ -312,7 +312,7 @@ class _TeacherScreenState extends State<TeacherScreen> with SingleTickerProvider
                     ),
                 ]),
                 // ---------------- log
-                ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 40), children: [
+                ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(16, 12, 16, 40)), children: [
                   if (s.testLog.isEmpty) const EmptyNote(Icons.history_rounded, 'لم ترسل اختباراً بعد. كل اختبار ترسله يُسجَّل هنا.'),
                   for (final t in s.testLog)
                     Padding(
@@ -375,7 +375,7 @@ class _TeacherScreenState extends State<TeacherScreen> with SingleTickerProvider
       builder: (b) => DraggableScrollableSheet(
         expand: false,
         initialChildSize: 0.6,
-        builder: (_, sc) => ListView(controller: sc, padding: const EdgeInsets.fromLTRB(18, 0, 18, 30), children: [
+        builder: (_, sc) => ListView(controller: sc, padding: pagePad(context, const EdgeInsets.fromLTRB(18, 0, 18, 30)), children: [
           Text('راجع مع ${_name(id)}', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: C.ink(b))),
           Text('اختر المنظومة: تظهر أبياتها والشطر الثاني مخفي، فتسمع منه وتتابع.', style: TextStyle(color: C.muted(b), height: 1.6)),
           const SizedBox(height: 8),
@@ -433,7 +433,7 @@ class _ListenToStudentScreenState extends State<ListenToStudentScreen> {
         ),
         Expanded(
           child: ListView.builder(
-            padding: const EdgeInsets.fromLTRB(12, 8, 12, 40),
+            padding: pagePad(context, const EdgeInsets.fromLTRB(12, 8, 12, 40)),
             itemCount: m.lines.length,
             itemBuilder: (context, i) => Container(
               margin: const EdgeInsets.only(bottom: 6),
@@ -464,7 +464,7 @@ class TestLinkScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: const Text('لديك اختبار')),
-        body: ListView(padding: const EdgeInsets.fromLTRB(18, 8, 18, 40), children: [
+        body: ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(18, 8, 18, 40)), children: [
           SoftCard(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(matn.title, style: TextStyle(fontSize: 21, fontWeight: FontWeight.w700, color: C.ink(context))),
@@ -502,7 +502,7 @@ class DeveloperHub extends StatelessWidget {
         listenable: Listenable.merge([Store.i, Cloud.i]),
         builder: (context, _) => Scaffold(
           appBar: AppBar(title: const Text('خانة المطوّر')),
-          body: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 40), children: [
+          body: ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(16, 0, 16, 40)), children: [
             Padding(
               padding: const EdgeInsets.only(bottom: 10),
               child: FilledButton.icon(

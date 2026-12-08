@@ -30,7 +30,7 @@ class BrowseScreen extends StatelessWidget {
     final forYou = Library.dailyPicks(20, salt: 11);
     return SafeArea(
       bottom: false,
-      child: ListView(padding: const EdgeInsets.only(bottom: 130), children: [
+      child: ListView(padding: pagePad(context, const EdgeInsets.only(bottom: 130)), children: [
         const SectionTitle('مداخل الديوان'),
         SoftCard(
           margin: const EdgeInsets.symmetric(horizontal: 16),
@@ -520,7 +520,7 @@ class BrowseEditScreen extends StatelessWidget {
               ),
               Expanded(
                 child: ReorderableListView(
-                  padding: const EdgeInsets.only(bottom: 40),
+                  padding: pagePad(context, const EdgeInsets.only(bottom: 40)),
                   onReorder: (from, to) {
                     final ids = [for (final x in list) x.id];
                     if (to > from) to--;

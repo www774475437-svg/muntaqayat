@@ -353,7 +353,7 @@ class MajlisScreen extends StatelessWidget {
             appBar: AppBar(title: const Text('مجلس الشعر'), actions: [
               IconButton(tooltip: 'التعليمات', onPressed: () => push(context, const GuideScreen()), icon: const Icon(Icons.help_outline_rounded)),
             ]),
-            body: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 40), children: [
+            body: ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(16, 0, 16, 40)), children: [
               SoftCard(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Row(children: [
@@ -758,7 +758,7 @@ class _ChallengeScreenState extends State<ChallengeScreen> {
 
   Widget _glance(BuildContext context) {
     final failed = tries == 0;
-    return ListView(padding: const EdgeInsets.fromLTRB(18, 16, 18, 30), children: [
+    return ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(18, 16, 18, 30)), children: [
       _head(context, 'اللمحة', 'يظهر البيت ثوانيَ ثم يختفي. احفظه بنظرة، ثم أعد كلماته إلى مواضعها.'),
       if (showing) ...[
         _verseBox(context, verseAt(0)),
@@ -851,7 +851,7 @@ class _ChallengeScreenState extends State<ChallengeScreen> {
 
   Widget _choice(BuildContext context, String title, String sub, List<String> line, List<String> options, String answer, {bool verse = false}) {
     final failed = tries == 0;
-    return ListView(padding: const EdgeInsets.fromLTRB(18, 16, 18, 30), children: [
+    return ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(18, 16, 18, 30)), children: [
       _head(context, title, sub),
       _verseBox(context, line),
       const SizedBox(height: 16),
@@ -911,7 +911,7 @@ class ResultScreen extends StatelessWidget {
     final seed = picks.fold(0, (a, x) => a + x.$1.id * 7 + x.$2);
     return Scaffold(
       appBar: AppBar(title: Text(duel ? 'نتيجة المبارزة' : (daily ? 'نتيجة الجولة' : 'نتيجة التدريب'))),
-      body: ListView(padding: const EdgeInsets.fromLTRB(18, 8, 18, 40), children: [
+      body: ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(18, 8, 18, 40)), children: [
         Center(
           child: TweenAnimationBuilder<double>(
             tween: Tween(begin: 0, end: base / Majlis.maxPoints),
@@ -996,7 +996,7 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
     final name = Majlis.name.isEmpty ? 'أنت' : Majlis.name;
     return Scaffold(
       appBar: AppBar(title: const Text('لوحة الصدارة')),
-      body: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 40), children: [
+      body: ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(16, 0, 16, 40)), children: [
         Center(
           child: SegmentedButton<int>(
             segments: const [

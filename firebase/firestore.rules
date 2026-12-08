@@ -82,6 +82,12 @@ service cloud.firestore {
       // مشرف المصحّحين: يقرأ اقتراحات التصحيح وحدها ويرد عليها.
       allow read, update: if can('تصحيح') && resource.data.kind == 'fix';
     }
+    // رسائل القارئ إلى المطوّر شخصياً: لا يقرؤها مشرف.
+    match /dms/{id} {
+      allow create: if signedIn() && request.resource.data.uid == request.auth.uid;
+      allow read: if isDev() || (signedIn() && resource.data.uid == request.auth.uid);
+      allow update, delete: if isDev();
+    }
     // ملاحظات المطوّر الخاصة عن القرّاء: لا يقرؤها غيره.
     match /devnotes/{uid} { allow read, write: if isDev(); }
     match /orders/{id} {
@@ -97,7 +103,7 @@ service cloud.firestore {
       allow write: if isDev() || (id == 'marks' && can('توثيق'));
       allow update: if id == 'marks' && shMod() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['shShown', 'shHidden']);
       // مشرف «إخفاء»: قائمته الخاصة بما أخفاه من الأبيات، ولا يمسّ ما أخفاه المطوّر.
-      allow update: if id == 'marks' && can('إخفاء') && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['modHidden']);
+      allow update: if id == 'marks' && can('إخفاء') && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['modHidden', 'hidBy']);
       // مشرف «أشهر الأبيات»: علامة أشهر بيت للشاعر.
       allow update: if id == 'marks' && can('أشهر الأبيات') && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['famous']);
       // مشرف «القرّاء»: يُظهر التسجيلات ويخفيها.
@@ -106,6 +112,8 @@ service cloud.firestore {
       allow create, update: if id == 'edits' && can('تحرير');
       // مشرف «متون»: تحرير المنظومات (أبياتها وتشكيلها وترتيبها)، في سجلّ التصحيحات وفي سجلّات المنظومة الطويلة.
       allow create, update: if id == 'edits' && (can('متون') || can('تحرير المختارات') || can('تحرير الشواهد'));
+      // مشرف «علامات الأبيات» و«علامة النسبة»: العلامات محفوظة في سجل التصحيحات نفسه.
+      allow create, update: if id == 'edits' && (can('علامات الأبيات') || can('علامة النسبة'));
       allow create, update: if id.matches('matn_.*') && (can('تحرير') || can('متون'));
       // مشرف «توقيت»: يرسل توقيته لينتظر الاعتماد. ومشرف «توقيت موثّق»: يعتمد ويظهر توقيته فوراً. ولا يحذفان تسجيلاً.
       allow create, update: if id == 'recitals' && can('توقيت') && (resource == null || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['pending']));

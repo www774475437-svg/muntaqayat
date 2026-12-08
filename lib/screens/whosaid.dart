@@ -53,7 +53,7 @@ class _WhoSaidScreenState extends State<WhoSaidScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: Text(_question)),
-      body: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 40), children: [
+      body: ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(16, 0, 16, 40)), children: [
         Text('الصق البيت أو الأبيات أو القصيدة، ثم اضغط «ابحث».', style: TextStyle(color: C.muted(context))),
         const SizedBox(height: 10),
         TextField(

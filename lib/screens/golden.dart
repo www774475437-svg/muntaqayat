@@ -246,7 +246,7 @@ class _GoldenScreenState extends State<GoldenScreen> {
 
   Widget _question(BuildContext context) {
     final q = qs[step];
-    return ListView(padding: const EdgeInsets.fromLTRB(18, 10, 18, 120), children: [
+    return ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(18, 10, 18, 120)), children: [
       Row(children: [
         Text('السؤال ${Ar.num(step + 1)} من ${Ar.num(qs.length)}', style: TextStyle(color: C.muted(context))),
         const Spacer(),
@@ -349,7 +349,7 @@ class _GoldenScreenState extends State<GoldenScreen> {
   Widget _result(BuildContext context) {
     final right = ans.where((a) => a == 1).length;
     final all = right == qs.length;
-    return ListView(padding: const EdgeInsets.fromLTRB(18, 10, 18, 120), children: [
+    return ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(18, 10, 18, 120)), children: [
       GoldenPlate(poem: poem, ans: ans),
       const SizedBox(height: 10),
       Text(
@@ -427,7 +427,7 @@ class GoldenYesterdayScreen extends StatelessWidget {
     final played = mine is Map && mine['day'] == day;
     return Scaffold(
       appBar: AppBar(title: const Text('بيت الأمس')),
-      body: ListView(padding: const EdgeInsets.fromLTRB(18, 10, 18, 120), children: [
+      body: ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(18, 10, 18, 120)), children: [
         Text(played ? 'لعبتَ هذا البيت أمس، وهذه أجوبته.' : 'فاتك هذا البيت. هذه أجوبته للاطلاع، ولا يُنال بعد يومه.', style: TextStyle(height: 1.7, color: C.muted(context))),
         const SizedBox(height: 12),
         SoftCard(padding: const EdgeInsets.all(16), onTap: () => openPoem(context, p), child: VerseLines(p.firstVerse, size: 23)),
@@ -778,7 +778,7 @@ class _GoldenGalleryScreenState extends State<GoldenGalleryScreen> {
       appBar: AppBar(title: const Text('بيوتي الذهبية'), actions: [
         IconButton(tooltip: 'المتصدرون', icon: const Icon(Icons.emoji_events_outlined), onPressed: () => push(context, const BoardsScreen())),
       ]),
-      body: ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 120), children: [
+      body: ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(16, 8, 16, 120)), children: [
         const GoldenSummary(),
         const SizedBox(height: 12),
         const _StreakMedals(),

@@ -4,7 +4,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../services/cloud.dart';
 import '../ui.dart';
-import 'cloud_ui.dart' show ago;
+import 'cloud_ui.dart' show ago, ModsScreen;
+import 'newstuff.dart' show RedLine;
 import 'pics.dart';
 
 /// «رسائل المشرفين»: one room where the developer and the supervisors talk together.
@@ -15,9 +16,9 @@ class ModChat {
   /// The newest lines kept in the room.
   static const keep = 300;
 
-  static Future<bool> send(String text, {String? pic}) async {
+  static Future<bool> send(String text, {String? pic, String re = ''}) async {
     final c = Cloud.i;
-    final line = {'uid': c.uid, 'name': c.name, 'dev': c.isDev, 'text': text, 'at': DateTime.now().millisecondsSinceEpoch, if (pic != null) 'pic': pic};
+    final line = {'uid': c.uid, 'name': c.name, 'dev': c.isDev, 'text': text, 'at': DateTime.now().millisecondsSinceEpoch, if (pic != null) 'pic': pic, if (re.isNotEmpty) 're': re};
     try {
       final d = await room.get();
       if (!d.exists) {
@@ -72,6 +73,7 @@ class ModChatScreen extends StatefulWidget {
 class _ModChatScreenState extends State<ModChatScreen> {
   final t = TextEditingController();
   bool busy = false;
+  String re = '';
 
   @override
   void initState() {
@@ -105,11 +107,12 @@ class _ModChatScreenState extends State<ModChatScreen> {
     final text = t.text.trim();
     if (text.isEmpty || busy) return;
     setState(() => busy = true);
-    final ok = await ModChat.send(text);
+    final ok = await ModChat.send(text, re: re);
     if (!mounted) return;
     setState(() => busy = false);
     if (ok) {
       t.clear();
+      setState(() => re = '');
     } else {
       toast(context, 'تعذّر الإرسال. تحقّق من الإنترنت.');
     }
@@ -140,6 +143,15 @@ class _ModChatScreenState extends State<ModChatScreen> {
               ),
           ]),
           body: Column(children: [
+            // who is in this room: their number and their names
+            Builder(builder: (context) {
+              final names = [for (final k in c.mods.keys) ModsScreen.nameOf(k)];
+              return Padding(
+                padding: const EdgeInsets.fromLTRB(14, 0, 14, 2),
+                child: Text('المشرفون (${names.length}): ${names.isEmpty ? 'لا أحد بعد' : names.join('، ')}', style: TextStyle(fontSize: 13, height: 1.6, color: C.muted(context))),
+              );
+            }),
+            const RedLine('هذه الرسائل يراها المطوّر وكل المشرفين.'),
             if (!open)
               Container(
                 width: double.infinity,
@@ -175,15 +187,42 @@ class _ModChatScreenState extends State<ModChatScreen> {
                                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                                       Text('${m['name'] ?? 'مشرف'}${m['dev'] == true ? ' · المطوّر' : ''}', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: m['dev'] == true ? const Color(0xFFB08A3E) : C.accent(context))),
                                       const SizedBox(height: 2),
+                                      if ('${m['re'] ?? ''}'.isNotEmpty)
+                                        Container(
+                                          margin: const EdgeInsets.only(bottom: 4),
+                                          padding: const EdgeInsets.fromLTRB(8, 3, 8, 3),
+                                          decoration: BoxDecoration(color: C.soft(context), borderRadius: BorderRadius.circular(8), border: BorderDirectional(start: BorderSide(color: C.accent(context), width: 3))),
+                                          child: Text('${m['re']}', maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: C.muted(context))),
+                                        ),
                                       if (m['pic'] != null) PicView('${m['pic']}'),
                                       if ('${m['text'] ?? ''}'.isNotEmpty) SelectableText('${m['text']}', style: TextStyle(fontSize: 16, height: 1.6, color: C.ink(context))),
-                                      Text(ago(m['at']), style: TextStyle(fontSize: 11, color: C.muted(context))),
+                                      Row(mainAxisSize: MainAxisSize.min, children: [
+                                        Text(ago(m['at']), style: TextStyle(fontSize: 11, color: C.muted(context))),
+                                        const SizedBox(width: 12),
+                                        InkWell(
+                                          onTap: () => setState(() {
+                                            final x = '${m['text'] ?? ''}'.replaceAll('\n', ' ').trim();
+                                            re = '${m['name'] ?? 'مشرف'}: ${x.isEmpty ? 'صورة' : (x.length > 80 ? '${x.substring(0, 80)}…' : x)}';
+                                          }),
+                                          child: Text('ردّ', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: C.accent(context))),
+                                        ),
+                                      ]),
                                     ]),
                                   ),
                                 );
                               },
                             ),
             ),
+            if (re.isNotEmpty)
+              Container(
+                margin: const EdgeInsets.fromLTRB(12, 0, 12, 0),
+                padding: const EdgeInsetsDirectional.fromSTEB(10, 2, 0, 2),
+                decoration: BoxDecoration(color: C.soft(context), borderRadius: BorderRadius.circular(12)),
+                child: Row(children: [
+                  Expanded(child: Text('ردّاً على $re', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: C.muted(context)))),
+                  IconButton(visualDensity: VisualDensity.compact, onPressed: () => setState(() => re = ''), icon: const Icon(Icons.close_rounded, size: 18)),
+                ]),
+              ),
             if (open || c.isDev)
               SafeArea(
                 top: false,

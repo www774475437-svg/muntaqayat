@@ -35,7 +35,7 @@ class _GameScreenState extends State<GameScreen> {
 
   void _next() {
     final pool = Library.poems
-        .where((p) => p.flags.isEmpty && p.lines.any((l) => l.length == 2) && (complete || !p.unattributed))
+        .where((p) => p.origFlags.isEmpty && p.lines.any((l) => l.length == 2) && (complete || !p.unattributed))
         .toList();
     poem = pool[_rnd.nextInt(pool.length)];
     final full = poem.lines.where((l) => l.length == 2).toList();
@@ -79,7 +79,7 @@ class _GameScreenState extends State<GameScreen> {
           child: Center(child: Text('${Ar.num(score)} / ${Ar.num(played)}', style: TextStyle(fontSize: 17, color: C.accent(context)))),
         ),
       ]),
-      body: ListView(padding: const EdgeInsets.fromLTRB(18, 4, 18, 40), children: [
+      body: ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(18, 4, 18, 40)), children: [
         Text(complete ? 'اختر الشطر الثاني الصحيح:' : 'من قائل هذا البيت؟', style: TextStyle(fontSize: 16, color: C.muted(context))),
         const SizedBox(height: 12),
         SoftCard(

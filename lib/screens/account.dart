@@ -29,7 +29,7 @@ class AccountScreen extends StatelessWidget {
     final liked = Library.poems.where((p) => s.liked(p.id)).toList();
     return SafeArea(
       bottom: false,
-      child: ListView(padding: const EdgeInsets.fromLTRB(16, 20, 16, 130), children: [
+      child: ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(16, 20, 16, 130)), children: [
         Row(children: [
           const RoundIcon(Icons.person_rounded, size: 64),
           const SizedBox(width: 14),
@@ -85,7 +85,7 @@ class AccountScreen extends StatelessWidget {
             _tile(context, Icons.workspace_premium_outlined, 'منتقيات+', 'الشروح والكتاب باسمك',
                 () => Navigator.of(context).push(MaterialPageRoute(fullscreenDialog: true, builder: (_) => const PlusScreen()))),
           _tile(context, Icons.lightbulb_outline_rounded, 'اقترح بيتاً أو قصيدة', '', () => suggest(context, 'اقتراح بيت أو قصيدة:\n')),
-          _tile(context, Icons.mark_email_unread_outlined, 'راسل المطوّر', s.plusVisible ? 'ثلاث رسائل في اليوم، وعشرون للمشتركين' : '', () => push(context, const MessageDevScreen())),
+          _tile(context, Icons.mark_email_unread_outlined, 'راسلنا', s.plusVisible ? 'ثلاث رسائل في اليوم، وعشرون للمشتركين' : '', () => push(context, const MessageDevScreen())),
           // Moderators the developer added: their own way into the pages they were given.
           if (!Cloud.i.isDev && (Cloud.i.can('حظر') || Cloud.i.can('بلاغات')))
             _tile(context, Icons.flag_outlined, 'البلاغات', 'ما بلّغ عنه القرّاء', () => push(context, const DevReportsScreen())),
@@ -236,7 +236,7 @@ class CollectionsScreen extends StatelessWidget {
             ),
             body: cols.isEmpty
                 ? const EmptyNote(Icons.folder_open_rounded, 'أنشئ مجموعة، ثم احفظ فيها الأبيات من زر «…» في صفحة المقطع.')
-                : ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 100), children: [
+                : ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(16, 0, 16, 100)), children: [
                     for (final e in cols.entries)
                       Padding(
                         padding: const EdgeInsets.only(bottom: 10),
@@ -337,7 +337,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           final s = Store.i;
           return Scaffold(
             appBar: AppBar(title: const Text('الإعدادات')),
-            body: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 40), children: [
+            body: ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(16, 0, 16, 40)), children: [
               Text('المظهر', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: C.ink(context))),
               const SizedBox(height: 8),
               SegmentedButton<int>(
@@ -569,11 +569,11 @@ class _ReviewScreenState extends State<ReviewScreen> {
         listenable: Store.i,
         builder: (context, _) {
           final all = Library.poems.where((p) => !Store.i.isReviewed(p.id)).toList();
-          final list = flaggedOnly ? all.where((p) => p.flags.isNotEmpty).toList() : all;
+          final list = flaggedOnly ? all.where((p) => p.origFlags.isNotEmpty).toList() : all;
           final done = Library.poems.length - all.length;
           return Scaffold(
             appBar: AppBar(title: const Text('قائمة المراجعة')),
-            body: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 40), children: [
+            body: ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(16, 0, 16, 40)), children: [
               Text('تمّ التحقق من ${Ar.num(done)} من ${Ar.num(Library.poems.length)}. افتح المقطع وقارنه بالكتاب، ثم اضغط «تمّ التحقق» فيخرج من القائمة.',
                   style: TextStyle(fontSize: 15, color: C.muted(context), height: 1.6)),
               const SizedBox(height: 10),
@@ -581,7 +581,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
               const SizedBox(height: 10),
               SegmentedButton<bool>(
                 segments: [
-                  ButtonSegment(value: true, label: Text('المشكوك فيها (${Ar.num(all.where((p) => p.flags.isNotEmpty).length)})')),
+                  ButtonSegment(value: true, label: Text('المشكوك فيها (${Ar.num(all.where((p) => p.origFlags.isNotEmpty).length)})')),
                   ButtonSegment(value: false, label: Text('الكل (${Ar.num(all.length)})')),
                 ],
                 selected: {flaggedOnly},
@@ -592,7 +592,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
                 ListTile(
                   contentPadding: EdgeInsets.zero,
                   title: Text(p.firstVerse.first, style: const TextStyle(fontFamily: verseFont, fontSize: 18), maxLines: 1, overflow: TextOverflow.ellipsis),
-                  subtitle: Text('صفحة ${Ar.num(p.page)} · ${p.poet}${p.flags.isEmpty ? '' : ' · ${p.flags.join('، ')}'}'),
+                  subtitle: Text('صفحة ${Ar.num(p.page)} · ${p.poet}${p.origFlags.isEmpty ? '' : ' · ${p.origFlags.join('، ')}'}'),
                   trailing: const Icon(Icons.chevron_left_rounded),
                   onTap: () => openPoem(context, p),
                 ),

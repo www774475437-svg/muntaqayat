@@ -518,6 +518,11 @@ class Cloud extends ChangeNotifier {
         if (a['force'] is String) _p.setString('force', a['force'] as String);
       }
       if (marks.exists) Store.i.setModHidden(List<String>.from(m['modHidden'] as List? ?? []));
+      if (marks.exists) _takeHidBy(m['hidBy']);
+      if (a['devUid'] is String) _p.setString('devUid', a['devUid'] as String);
+      if (isDev && app.exists && a['devUid'] != uid) {
+        _db.collection('config').doc('app').update({'devUid': uid}).then((_) {}, onError: (_) {});
+      }
       Store.i.applyCloud(
         famous: marks.exists && m['famous'] is List ? List<String>.from(m['famous'] as List) : null,
         verified: marks.exists ? List<String>.from(m['verified'] as List? ?? []) : null,
@@ -578,6 +583,7 @@ class Cloud extends ChangeNotifier {
       final m = d.data() ?? {};
       try {
         Store.i.setModHidden(List<String>.from(m['modHidden'] as List? ?? []));
+        _takeHidBy(m['hidBy']);
         Store.i.applyCloud(
           famous: m['famous'] is List ? List<String>.from(m['famous'] as List) : null,
           verified: List<String>.from(m['verified'] as List? ?? []),
@@ -620,6 +626,7 @@ class Cloud extends ChangeNotifier {
         'mods': jsonEncode(mods),
         'modNames': jsonEncode(modNames),
         'modx': jsonEncode(modx),
+        'devUid': uid,
         'mutedReporters': mutedReporters,
         'acceptedSharh': acceptedSharh,
         'ann': _p.getString('ann') ?? '{}',
@@ -1116,14 +1123,20 @@ class Cloud extends ChangeNotifier {
 
   // ------------------------------------------------------------ messages to the developer
 
-  Future<String?> sendMessage(String text, {String kind = 'message', Map<String, dynamic>? extra}) async {
+  /// The developer's own account, so that his page offers «راسله شخصياً».
+  String get devUid => _p.getString('devUid') ?? '';
+
+  /// Messages written to the developer himself (from his page) live apart: no supervisor reads them.
+  static const _dm = 'dms';
+
+  Future<String?> sendMessage(String text, {String kind = 'message', Map<String, dynamic>? extra, bool private = false, String re = ''}) async {
     if (!signedIn) return 'ادخل بحسابك أولاً.';
     if (text.trim().isEmpty) return 'اكتب رسالتك أولاً.';
     final counter = kind == 'message' ? 'msg' : 'msg$kind';
     if (grants['noMsg'] == true) return 'أُوقفت مراسلتك للمطوّر.';
     // Counted on the account itself, whatever phone it is opened from.
     final now = DateTime.now(), dayStart = DateTime(now.year, now.month, now.day).millisecondsSinceEpoch;
-    final sent = (await myMessages()).where((m) => (m['kind'] ?? 'message') == kind && ((m['at'] ?? 0) as num) >= dayStart).length;
+    final sent = (await myMessages(private: private)).where((m) => (m['kind'] ?? 'message') == kind && ((m['at'] ?? 0) as num) >= dayStart).length;
     _p.setInt(_dayKey(counter), sent);
     final limit = kind == 'message' ? messagesLimit : (kind == 'pic' ? picLimit : (kind == 'suggest' || kind == 'fix' ? 5 : 1));
     if (!isDev && sent >= limit) {
@@ -1133,7 +1146,7 @@ class Cloud extends ChangeNotifier {
       return plus ? 'أرسلت عشرين رسالة اليوم. عُد غداً.' : 'المجاني ثلاث رسائل في اليوم. عُد غداً، أو اشترك لتراسل عشرين مرة في اليوم.';
     }
     try {
-      await _db.collection('messages').add({'uid': uid, 'name': name, 'publicId': publicId, 'text': text.trim(), 'kind': kind, 'reply': '', 'at': _now, ...?extra});
+      await _db.collection(private ? _dm : 'messages').add({'uid': uid, 'name': name, 'publicId': publicId, 'text': text.trim(), 'kind': kind, 'reply': '', 'at': _now, if (re.isNotEmpty) 're': re, ...?extra});
       _bump(counter);
       notifyListeners();
       return null;
@@ -1149,12 +1162,34 @@ class Cloud extends ChangeNotifier {
     return [for (final m in all) if ('${m['uid']}' == uid) m];
   }
 
-  Future<List<Doc>> myMessages() async {
+  Future<List<Doc>> myMessages({bool private = false}) async {
     if (!signedIn) return [];
     try {
-      return _docs(await _db.collection('messages').where('uid', isEqualTo: uid).limit(40).get());
+      return _docs(await _db.collection(private ? _dm : 'messages').where('uid', isEqualTo: uid).limit(40).get());
     } catch (_) {
       return [];
+    }
+  }
+
+  /// What readers wrote to the developer himself: his eyes only.
+  Future<List<Doc>> privateMessages() async {
+    if (!isDev) return [];
+    try {
+      return [for (final m in _docs(await _db.collection(_dm).orderBy('at', descending: true).limit(150).get())) {...m, 'pv': true}];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  /// Hands a conversation to one supervisor of «رسائل», with a word on what to do.
+  Future<bool> forwardChat(Doc last, String toKey, String toName, String note) async {
+    try {
+      final f = {'to': toKey, 'toName': toName, 'note': note.trim(), 'at': _now};
+      await _db.collection('messages').doc('${last['id']}').update({'fw': f});
+      last['fw'] = f;
+      return true;
+    } catch (_) {
+      return false;
     }
   }
 
@@ -1175,24 +1210,27 @@ class Cloud extends ChangeNotifier {
     }
   }
 
-  Future<bool> reply(String id, String text) async {
+  /// The reader sees only «المطوّر» or «المشرف» over a reply; which supervisor it was is the developer's to know
+  /// (the reply carries his account, and the supervisors' log a line).
+  Future<bool> reply(String id, String text, {bool private = false, String re = '', String to = ''}) async {
     try {
-      await _db.collection('messages').doc(id).update({
+      await _db.collection(private ? _dm : 'messages').doc(id).update({
         'reply': text.trim(),
         'replyAt': _now,
         'replies': FieldValue.arrayUnion([
-          {'text': text.trim(), 'at': _now}
+          {'text': text.trim(), 'at': _now, 'r': isDev ? 'dev' : 'mod', if (!isDev) 'u': myModKey, if (re.isNotEmpty) 're': re}
         ]),
       });
+      logMod('ردّ على رسالة', 'msg:$id', text.trim(), target: to);
       return true;
     } catch (_) {
       return false;
     }
   }
 
-  Future<void> deleteMessage(String id) async {
+  Future<void> deleteMessage(String id, {bool private = false}) async {
     try {
-      await _db.collection('messages').doc(id).delete();
+      await _db.collection(private ? _dm : 'messages').doc(id).delete();
     } catch (_) {}
   }
 
@@ -1763,6 +1801,34 @@ class Cloud extends ChangeNotifier {
     }
   }
 
+  /// The red marks of a piece («حرف ناقص»…) under [key] ('pt:<id>' a selection, 'st:<id>' a cited verse or a diwan piece),
+  /// or its attribution mark under 'pa:<id>' (one word in the list). `null` returns to what the app shipped.
+  Future<bool> setTags(String key, String title, List<String>? tags, {Object? before}) async {
+    try {
+      final doc = _db.collection('config').doc('edits');
+      if (tags == null) {
+        await doc.update({FieldPath(['m', key]): FieldValue.delete(), 'at': _now}).timeout(const Duration(seconds: 15));
+        Store.i.setEdit(key);
+      } else {
+        await doc.set({
+          'm': {
+            key: {'poet': jsonEncode(tags), 'l': '[]'}
+          },
+          'at': _now,
+        }, SetOptions(merge: true)).timeout(const Duration(seconds: 15));
+        Store.i.setEdit(key, poet: jsonEncode(tags), lines: const []);
+      }
+      Library.refresh();
+      logMod(key.substring(1, 3) == 'a:' ? 'علامة النسبة' : 'علامات بيت', key, '$title: ${tags == null ? 'الأصل' : (tags.isEmpty ? 'بلا علامة' : tags.join('، '))}', before: before, keepBefore: true);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  bool get canTag => modCan('علامات الأبيات');
+  bool get canStatus => modCan('علامة النسبة');
+
   Future<bool> setMatn(Matn m, List<Object>? delta) async {
     final key = 'm:${m.id}';
     final before = Store.i.edits[key];
@@ -1838,12 +1904,46 @@ class Cloud extends ChangeNotifier {
     logMod(on ? 'علامة أشهر بيت' : 'نزع علامة أشهر بيت', key, '');
   }
 
+  /// Hidden verse → «the supervisor's name|when»: kept beside the supervisors' hidden list.
+  late final Map<String, dynamic> hidBy = () {
+    try {
+      return Map<String, dynamic>.from(jsonDecode(_p.getString('hidBy') ?? '{}') as Map);
+    } catch (_) {
+      return <String, dynamic>{};
+    }
+  }();
+  void _takeHidBy(Object? m) {
+    if (m is! Map) return;
+    hidBy
+      ..clear()
+      ..addAll(Map<String, dynamic>.from(m));
+    _p.setString('hidBy', jsonEncode(hidBy));
+  }
+
+  /// Who hid this verse and when (0 when unknown); the developer himself when no supervisor did.
+  (String, int) hiddenBy(String key) {
+    final v = '${hidBy[key] ?? ''}';
+    if (v.isEmpty) return (Store.i.modHidden.contains(key) ? 'مشرف' : 'المطوّر', 0);
+    final i = v.lastIndexOf('|');
+    return (v.substring(0, i), int.tryParse(v.substring(i + 1)) ?? 0);
+  }
+
   void _hiddenChanged(String key, bool on, bool wasMod) {
     if (!ready || !signedIn) return;
     final mod = !isDev && can('إخفاء');
     if (!mod && !(isDev && !on && wasMod)) return;
     if (mod && on) Store.i.setModHidden({...Store.i.modHidden, key});
-    _db.collection('config').doc('marks').update({'modHidden': on ? FieldValue.arrayUnion([key]) : FieldValue.arrayRemove([key])}).then((_) {}, onError: (_) {});
+    // who hid it and when, for the developer to see under the hidden verse
+    if (mod && on) {
+      hidBy[key] = '$name|$_now';
+    } else {
+      hidBy.remove(key);
+    }
+    _p.setString('hidBy', jsonEncode(hidBy));
+    _db.collection('config').doc('marks').update({
+      'modHidden': on ? FieldValue.arrayUnion([key]) : FieldValue.arrayRemove([key]),
+      FieldPath(['hidBy', key]): mod && on ? '$name|$_now' : FieldValue.delete(),
+    }).then((_) {}, onError: (_) {});
     if (mod) {
       final part = key.split(':');
       final p = part.length == 3 ? Library.byId[int.tryParse(part[1])] : null;
@@ -1885,7 +1985,7 @@ class Cloud extends ChangeNotifier {
     if (x['pend'] == true) return 'بانتظارك';
     if (w.contains('حظر') || w.contains('إيقاف') || w.contains('إنذار')) return 'حظر';
     if (w.contains('حذف')) return 'حذف';
-    if (w.contains('تحرير') || w.contains('تعديل') || w.contains('إرجاع الأصل')) return 'تعديل';
+    if (w.contains('تحرير') || w.contains('تعديل') || w.contains('إرجاع الأصل') || w.contains('علام')) return 'تعديل';
     if (w.contains('إخفاء') || w.contains('إظهار') || w.contains('المسودة')) return 'إخفاء';
     if (w.contains('شارات')) return 'شارات';
     return 'أخرى';
@@ -1938,6 +2038,8 @@ class Cloud extends ChangeNotifier {
     } else if (w == 'تحرير' || w == 'إرجاع الأصل') {
       if (!x.containsKey('b')) return 'هذا سطر قديم لا يحفظ ما كان قبله: افتح البيت وأرجعه بيدك.';
       ok = b is Map ? await setEdit(key, poet: '${b['poet'] ?? ''}', lines: Store.linesOf(b['lines'])) : await setEdit(key);
+    } else if ((w == 'علامات بيت' || w == 'علامة النسبة') && b is List) {
+      ok = await setTags(key, 'إرجاع', [for (final t in b) if ('$t'.isNotEmpty) '$t']);
     } else if (w == 'إخفاء بيت' || w == 'إظهار بيت') {
       Store.i.setHidden(key, w == 'إظهار بيت');
       ok = true;

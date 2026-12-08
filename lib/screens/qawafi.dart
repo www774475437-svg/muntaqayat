@@ -1285,7 +1285,7 @@ class OwnPoemScreen extends StatelessWidget {
         final liked = Cloud.i.likedQuotes.contains(post['id']);
         return Scaffold(
           appBar: AppBar(title: Text('${post['title'] ?? ''}'.isEmpty ? 'قصيدة' : '${post['title']}')),
-          body: ListView(padding: const EdgeInsets.fromLTRB(18, 4, 18, 60), children: [
+          body: ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(18, 4, 18, 60)), children: [
             InkWell(
               borderRadius: BorderRadius.circular(16),
               onTap: () => openMember(context, uid: '${post['uid']}', name: '${post['name']}', publicId: '${post['publicId'] ?? ''}'),
@@ -1371,7 +1371,7 @@ class DraftsScreen extends StatelessWidget {
             ),
             body: d.isEmpty
                 ? const EmptyNote(Icons.edit_note_rounded, 'لا مسودّات بعد. اكتب قصيدتك واضغط «احفظ مسودّة»، ثم انشرها متى شئت.')
-                : ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 110), children: [
+                : ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(16, 0, 16, 110)), children: [
                     Text('محفوظة عندك، لا يراها أحد حتى تنشرها.', style: TextStyle(color: C.muted(context))),
                     const SizedBox(height: 8),
                     for (final x in d)
@@ -1513,7 +1513,7 @@ class _PublishOwnScreenState extends State<PublishOwnScreen> {
       appBar: AppBar(title: const Text('انشر من شعرك'), actions: [
         TextButton.icon(onPressed: _saveDraft, icon: const Icon(Icons.save_outlined, size: 20), label: const Text('احفظ مسودّة')),
       ]),
-      body: ListView(padding: const EdgeInsets.fromLTRB(18, 4, 18, 120), children: [
+      body: ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(18, 4, 18, 120)), children: [
         Text('شعر فقط، كتبته أنت. بقي لك اليوم ${Ar.num(left < 0 ? 0 : left)} من ${Cloud.i.ownMax == 2 ? 'قصيدتين' : '${Ar.num(Cloud.i.ownMax > 9 ? 9 : Cloud.i.ownMax)} قصائد'}.', style: TextStyle(color: C.muted(context), height: 1.6)),
         const SizedBox(height: 14),
         TextField(controller: title, maxLength: 40, decoration: const InputDecoration(labelText: 'عنوان القصيدة (اختياري)')),
@@ -1662,7 +1662,7 @@ class _MemberScreenState extends State<MemberScreen> {
             ]),
             body: loading
                 ? const Center(child: CircularProgressIndicator())
-                : ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 120), children: [
+                : ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(16, 0, 16, 120)), children: [
                     VaultBanner(uid: widget.uid),
                     _head(context),
                     const SizedBox(height: 14),
@@ -2325,7 +2325,7 @@ class _EditMemberScreenState extends State<EditMemberScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('حرّر صفحتك')),
-      body: ListView(padding: const EdgeInsets.fromLTRB(18, 4, 18, 60), children: [
+      body: ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(18, 4, 18, 60)), children: [
         Center(
           child: GestureDetector(
             onTap: !Vault.backgrounds
@@ -2432,7 +2432,7 @@ class _PoetPickerState extends State<_PoetPicker> {
     final list = Library.namedPoets.where((p) => n.isEmpty || Ar.norm(p.name).contains(n)).take(80).toList();
     return Scaffold(
       appBar: AppBar(title: const Text('اختر شاعراً')),
-      body: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 40), children: [
+      body: ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(16, 4, 16, 40)), children: [
         TextField(
           autofocus: true,
           decoration: const InputDecoration(hintText: 'ابحث باسم الشاعر', prefixIcon: Icon(Icons.search_rounded)),
@@ -2472,7 +2472,7 @@ class _VersePickerState extends State<_VersePicker> {
     }
     return Scaffold(
       appBar: AppBar(title: const Text('اختر بيتك المفضّل')),
-      body: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 40), children: [
+      body: ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(16, 4, 16, 40)), children: [
         TextField(
           autofocus: true,
           decoration: const InputDecoration(hintText: 'ابحث بكلمة من البيت أو باسم الشاعر', prefixIcon: Icon(Icons.search_rounded)),

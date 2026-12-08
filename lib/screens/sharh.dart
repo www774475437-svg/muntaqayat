@@ -133,7 +133,7 @@ class _PoemSharhScreenState extends State<PoemSharhScreen> {
             if (list.isEmpty) {
               return const EmptyNote(Icons.menu_book_outlined, 'لا شروح لهذا المقطع بعد. يكتبها من منحه المطوّر شارة «الشارح».');
             }
-            return ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 120), children: [for (final x in list) _SharhCard(x, reload: reload)]);
+            return ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(16, 8, 16, 120)), children: [for (final x in list) _SharhCard(x, reload: reload)]);
           },
         ),
       );
@@ -160,7 +160,7 @@ class _SharhListScreenState extends State<SharhListScreen> {
             if (snap.connectionState != ConnectionState.done) return const Center(child: CircularProgressIndicator());
             final list = snap.data ?? <Doc>[];
             if (list.isEmpty) return const EmptyNote(Icons.menu_book_outlined, 'لا شروح بعد. يُكتب الشرح من قائمة المقطع: «شروح القرّاء».');
-            return ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 120), children: [
+            return ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(16, 8, 16, 120)), children: [
               Text('${Ar.num(list.length)} شرحاً', style: TextStyle(color: C.muted(context))),
               const SizedBox(height: 8),
               for (final x in list) _SharhCard(x, reload: reload, showAuthor: false, openPoemOnTap: true),

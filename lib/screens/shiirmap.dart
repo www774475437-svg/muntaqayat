@@ -295,7 +295,7 @@ class _MapScreenState extends State<MapScreen> {
         expand: false,
         initialChildSize: sorted.length > 5 ? 0.6 : 0.42,
         maxChildSize: 0.9,
-        builder: (c, sc) => ListView(controller: sc, padding: const EdgeInsets.fromLTRB(16, 0, 16, 30), children: [
+        builder: (c, sc) => ListView(controller: sc, padding: pagePad(context, const EdgeInsets.fromLTRB(16, 0, 16, 30)), children: [
           Text(title, style: TextStyle(fontFamily: 'ReemKufi', fontSize: 22, fontWeight: FontWeight.w700, color: C.accent(c))),
           Text(note ?? '${Ar.num(sorted.length)} من الشعراء', style: TextStyle(fontSize: 14, color: C.muted(c), height: 1.6)),
           const SizedBox(height: 6),

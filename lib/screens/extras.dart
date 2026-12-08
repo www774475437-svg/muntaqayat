@@ -88,7 +88,7 @@ class _AmthalScreenState extends State<AmthalScreen> {
         ),
         Expanded(
           child: ListView.builder(
-            padding: const EdgeInsets.fromLTRB(14, 10, 14, 40),
+            padding: pagePad(context, const EdgeInsets.fromLTRB(14, 10, 14, 40)),
             itemCount: rows.length + 1,
             itemBuilder: (context, i) {
               if (i == 0) {
@@ -149,7 +149,7 @@ class _HikamScreenState extends State<HikamScreen> {
           actions: [IconButton(tooltip: 'غيّر الترتيب', onPressed: () => setState(() => items.shuffle()), icon: const Icon(Icons.shuffle_rounded))],
         ),
         body: ListView.builder(
-          padding: const EdgeInsets.fromLTRB(14, 0, 14, 40),
+          padding: pagePad(context, const EdgeInsets.fromLTRB(14, 0, 14, 40)),
           itemCount: items.length + 1,
           itemBuilder: (context, i) {
             if (i == 0) {
@@ -206,7 +206,7 @@ class ErasJourneyScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: const Text('رحلة العصور')),
-        body: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 40), children: [
+        body: ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(16, 0, 16, 40)), children: [
           for (final era in Library.eras)
             if (Library.namedPoets.any((p) => p.era == era)) ...[
               Padding(
@@ -302,7 +302,7 @@ class StoriesScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: const Text('قصائد لها قصة')),
-        body: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 40), children: [
+        body: ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(16, 0, 16, 40)), children: [
           for (final s in _stories)
             Padding(
               padding: const EdgeInsets.only(bottom: 12),
@@ -395,7 +395,7 @@ class _AnswersState extends State<AnswersScreen> {
     final pairs = d == null ? const [] : d['pairs'] as List;
     return Scaffold(
       appBar: AppBar(title: const Text('بيت وجوابه')),
-      body: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 40), children: [
+      body: ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(16, 0, 16, 40)), children: [
         Text('النقائض: قصيدة قالها شاعر، فنقضها آخر على وزنها وقافيتها.', style: TextStyle(color: C.muted(context), height: 1.6)),
         const SizedBox(height: 10),
         for (final raw in pairs)

@@ -5,6 +5,7 @@ import '../data.dart';
 import '../main.dart';
 import '../services/cloud.dart';
 import '../ui.dart';
+import 'cloud_ui.dart' show ago;
 import 'lists.dart';
 import 'recitals.dart';
 import 'shawahid.dart';
@@ -78,8 +79,9 @@ class _HiddenScreenState extends State<HiddenScreen> {
                 onTap: () => openPoem(context, p),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   VerseLines(p.lines[v - 1], size: 19),
+                  if (Store.i.developer) HiddenByLine(key) else if (s.modHidden.contains(key)) Text('أخفاه مشرف', style: TextStyle(fontSize: 12.5, color: C.muted(context))),
                   Row(children: [
-                    Expanded(child: Text('${p.poet} · ${p.chapterName}${s.modHidden.contains(key) ? ' · أخفاه مشرف' : ''}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: C.muted(context)))),
+                    Expanded(child: Text('${p.poet} · ${p.chapterName}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: C.muted(context)))),
                     if (canVerse) TextButton(onPressed: () => s.setHidden(key, false), child: const Text('أظهر')),
                     if (canVerse && p.lines.length > 1 && p.allGone)
                       TextButton(onPressed: () => s.setHiddenMany([for (var i = 1; i <= p.lines.length; i++) if (p.hiddenVerse(i)) 'p:${p.id}:$i'], false), child: const Text('أظهر القطعة كلها')),
@@ -160,7 +162,7 @@ class _HiddenScreenState extends State<HiddenScreen> {
               Expanded(
                 child: rows.isEmpty
                     ? const EmptyNote(Icons.visibility_off_outlined, 'لا شيء مخفي هنا.')
-                    : ListView.builder(padding: const EdgeInsets.fromLTRB(12, 8, 12, 40), itemCount: rows.length, itemBuilder: (_, i) => rows[i]),
+                    : ListView.builder(padding: pagePad(context, const EdgeInsets.fromLTRB(12, 8, 12, 40)), itemCount: rows.length, itemBuilder: (_, i) => rows[i]),
               ),
             ]),
           );
@@ -202,7 +204,7 @@ class OccasionsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: const Text('أبيات المناسبات')),
-        body: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 40), children: [
+        body: ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(16, 0, 16, 40)), children: [
           Text('اختر المناسبة، فتجد أبياتها من الكتاب جاهزة للنسخ والمشاركة.', style: TextStyle(height: 1.6, color: C.muted(context))),
           const SizedBox(height: 10),
           for (final (name, icon, chapters) in occasions)
@@ -249,7 +251,7 @@ class _OccasionScreenState extends State<_OccasionScreen> {
     if (sure) poems = [for (final p in poems) if (p.fromBook || p.anyVerified) p];
     return Scaffold(
       appBar: AppBar(title: Text(widget.name)),
-      body: ListView(padding: const EdgeInsets.only(bottom: 40), children: [
+      body: ListView(padding: pagePad(context, const EdgeInsets.only(bottom: 40)), children: [
         SwitchListTile(
           title: const Text('الموثّق فقط'),
           subtitle: const Text('ما في الكتاب أو عليه العلامة الزرقاء'),
@@ -301,7 +303,7 @@ class ReadLogScreen extends StatelessWidget {
             ]),
             body: poems.isEmpty
                 ? const EmptyNote(Icons.history_rounded, 'ما تفتحه من القصائد يظهر هنا لترجع إليه.')
-                : ListView(padding: const EdgeInsets.only(top: 4, bottom: 40), children: [
+                : ListView(padding: pagePad(context, const EdgeInsets.only(top: 4, bottom: 40)), children: [
                     Padding(
                       padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
                       child: Text('آخر ${Ar.num(poems.length)} قصيدة فتحتَها، والأحدث أولاً. محفوظ في هاتفك وحده.', style: TextStyle(color: C.muted(context))),
@@ -335,7 +337,7 @@ class _BigVerseScreenState extends State<BigVerseScreen> {
               onTap: () => Navigator.pop(context),
               child: Center(
                 child: SingleChildScrollView(
-                  padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 70),
+                  padding: pagePad(context, const EdgeInsets.symmetric(horizontal: 22, vertical: 70)),
                   child: Column(mainAxisSize: MainAxisSize.min, children: [
                     for (final l in widget.lines)
                       for (final h in l)
@@ -365,4 +367,193 @@ class _BigVerseScreenState extends State<BigVerseScreen> {
           ]),
         ),
       );
+}
+
+// ------------------------------------------------------------ the marks of a piece
+
+const _red = Color(0xFFB3261E);
+
+/// The marks under a piece's name: «من الكتاب» and «من خارج الكتاب» (the developer's eyes only), «موثّق»,
+/// the attribution mark, and the red marks («حرف ناقص»…). Whoever may change a mark taps it.
+class PieceMarks extends StatelessWidget {
+  final Poem p;
+
+  /// On cards: the red marks alone.
+  final bool redOnly;
+  const PieceMarks(this.p, {super.key, this.redOnly = false});
+  @override
+  Widget build(BuildContext context) {
+    final k = Cloud.i;
+    final flags = p.flags;
+    final kids = <Widget>[
+      if (!redOnly && p.fromBook) const MarkBadge.book(),
+      if (!redOnly && p.anyVerified) const MarkBadge.verified(),
+      if (!redOnly && p.status.isNotEmpty) GestureDetector(onTap: k.canStatus ? () => statusSheet(context, p) : null, child: StatusBadge(p.status)),
+      if (!redOnly && p.status.isEmpty && k.canStatus) ActionChip(visualDensity: VisualDensity.compact, avatar: const Icon(Icons.add_rounded, size: 16), label: const Text('علامة النسبة'), onPressed: () => statusSheet(context, p)),
+      if (!redOnly && p.src == 'add' && Store.i.developer) const Tag('من خارج الكتاب'),
+      for (final m in flags) GestureDetector(onTap: k.canTag ? () => tagsSheet(context, p) : null, child: MarkChips([m], big: !redOnly)),
+      if (!redOnly && k.canTag) ActionChip(visualDensity: VisualDensity.compact, avatar: const Icon(Icons.edit_rounded, size: 15, color: _red), label: Text(flags.isEmpty ? 'أضف علامة' : 'عدّل العلامات'), onPressed: () => tagsSheet(context, p)),
+    ];
+    if (kids.isEmpty) return const SizedBox.shrink();
+    return Wrap(spacing: 6, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: kids);
+  }
+}
+
+String _title(Poem p) => '${p.poet}: ${p.firstVerse.first}';
+
+/// The red marks of one piece: ready ones, or any word; shown to every reader the moment they are saved.
+Future<void> tagsSheet(BuildContext context, Poem p) => showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (_) => _TagsSheet(
+        title: 'علامات هذا المقطع',
+        hint: 'ما تختاره يظهر بالأحمر عند كل القرّاء فوراً. احذف العلامة حين يُصلَح ما تدلّ عليه.',
+        now: p.flags,
+        ready: const ['حرف ناقص', 'بلا تشكيل', 'تشكيل ناقص', 'يحتاج مقابلة بالديوان', 'فيه سقط', 'كلمة مشكوك فيها', 'وزن مختلّ', 'يحتاج مراجعة'],
+        edited: p.flagsEdited,
+        save: (v) => Cloud.i.setTags(p.tagKey, _title(p), v, before: p.flags),
+      ),
+    );
+
+/// The attribution mark of one piece.
+Future<void> statusSheet(BuildContext context, Poem p) => showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (_) => _TagsSheet(
+        title: 'علامة النسبة',
+        hint: 'اختر واحدة، أو اكتب ما تراه. تتغيّر عند كل القرّاء فوراً.',
+        now: [if (p.status.isNotEmpty) p.status],
+        ready: const ['ثابت', 'يُنسب', 'مختلَف في نسبتها', 'مشكوك في نسبتها', 'بلا نسبة'],
+        edited: p.statusEdited,
+        one: true,
+        save: (v) => Cloud.i.setTags(p.statusKey, _title(p), v, before: [p.status]),
+      ),
+    );
+
+class _TagsSheet extends StatefulWidget {
+  final String title, hint;
+  final List<String> now, ready;
+  final bool edited, one;
+  final Future<bool> Function(List<String>?) save;
+  const _TagsSheet({required this.title, required this.hint, required this.now, required this.ready, required this.edited, required this.save, this.one = false});
+  @override
+  State<_TagsSheet> createState() => _TagsSheetState();
+}
+
+class _TagsSheetState extends State<_TagsSheet> {
+  late final List<String> tags = [...widget.now];
+  final t = TextEditingController();
+  bool busy = false;
+
+  void _add(String v) {
+    if (v.isEmpty || tags.contains(v)) return;
+    setState(() {
+      if (widget.one) tags.clear();
+      tags.add(v);
+      t.clear();
+    });
+  }
+
+  Future<void> _save(List<String>? v) async {
+    setState(() => busy = true);
+    final ok = await widget.save(v);
+    if (!mounted) return;
+    Navigator.pop(context);
+    toast(context, ok ? 'حُفظ، ويظهر للجميع الآن' : 'تعذّر الحفظ، تحقّق من الإنترنت');
+  }
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: EdgeInsets.fromLTRB(18, 0, 18, 18 + MediaQuery.of(context).viewInsets.bottom),
+        child: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(widget.title, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: C.ink(context))),
+            const SizedBox(height: 4),
+            Text(widget.hint, style: TextStyle(color: C.muted(context), height: 1.6)),
+            const SizedBox(height: 12),
+            if (tags.isEmpty) Text('لا علامة الآن.', style: TextStyle(color: C.muted(context))),
+            Wrap(spacing: 6, runSpacing: 6, children: [
+              for (final x in tags) InputChip(label: Text(x == 'ثابت' ? 'ثابت النسبة' : x), onDeleted: () => setState(() => tags.remove(x)), deleteIconColor: _red),
+            ]),
+            const SizedBox(height: 14),
+            Text('جاهزة', style: TextStyle(fontWeight: FontWeight.w700, color: C.accent(context))),
+            const SizedBox(height: 6),
+            Wrap(spacing: 6, runSpacing: 6, children: [
+              for (final x in widget.ready)
+                if (!tags.contains(x)) ActionChip(label: Text(x == 'ثابت' ? 'ثابت النسبة' : x), onPressed: () => _add(x)),
+            ]),
+            const SizedBox(height: 14),
+            Row(children: [
+              Expanded(child: TextField(controller: t, maxLength: 30, decoration: const InputDecoration(hintText: 'أو اكتب من عندك', counterText: ''))),
+              const SizedBox(width: 8),
+              FilledButton.tonal(onPressed: () => _add(t.text.trim()), child: const Text('أضف')),
+            ]),
+            const SizedBox(height: 16),
+            Row(children: [
+              Expanded(child: FilledButton(onPressed: busy ? null : () => _save(tags), child: const Text('حفظ'))),
+              if (widget.edited) ...[
+                const SizedBox(width: 8),
+                OutlinedButton(onPressed: busy ? null : () => _save(null), child: const Text('أعدها كما كانت')),
+              ],
+            ]),
+          ]),
+        ),
+      );
+}
+
+/// A small pencil beside a name at the top of a page, for whoever may edit it.
+class EditPencil extends StatelessWidget {
+  final VoidCallback onTap;
+  final bool edited;
+  const EditPencil({super.key, required this.onTap, this.edited = false});
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsetsDirectional.only(start: 8),
+        child: Material(
+          color: C.soft(context),
+          shape: const CircleBorder(),
+          child: InkWell(
+            customBorder: const CircleBorder(),
+            onTap: onTap,
+            child: Tooltip(
+              message: edited ? 'تحرير (معدَّل)' : 'تحرير: النص والتشكيل واسم الشاعر',
+              child: Padding(padding: const EdgeInsets.all(8), child: Icon(Icons.edit_rounded, size: 19, color: edited ? _red : C.accent(context))),
+            ),
+          ),
+        ),
+      );
+}
+
+/// A line no one can remove, at the top of a page where messages are read by others.
+class RedLine extends StatelessWidget {
+  final String text;
+  const RedLine(this.text, {super.key});
+  @override
+  Widget build(BuildContext context) => Container(
+        width: double.infinity,
+        margin: const EdgeInsets.fromLTRB(12, 4, 12, 6),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        decoration: BoxDecoration(color: const Color(0x14B3261E), borderRadius: BorderRadius.circular(14), border: Border.all(color: _red.withValues(alpha: 0.6))),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Padding(padding: EdgeInsets.only(top: 2), child: Icon(Icons.visibility_rounded, size: 17, color: _red)),
+          const SizedBox(width: 8),
+          Expanded(child: Text(text, style: const TextStyle(fontSize: 13.5, height: 1.6, color: _red, fontWeight: FontWeight.w700))),
+        ]),
+      );
+}
+
+/// Under a hidden verse, for the developer alone: who hid it and when.
+class HiddenByLine extends StatelessWidget {
+  final String keyName;
+  const HiddenByLine(this.keyName, {super.key});
+  @override
+  Widget build(BuildContext context) {
+    final (who, at) = Cloud.i.hiddenBy(keyName);
+    return Padding(
+      padding: const EdgeInsetsDirectional.only(start: 30, top: 2),
+      child: Text('أخفاه $who${at > 0 ? ' · ${ago(at)}' : ''}', style: const TextStyle(fontSize: 12.5, color: _red, fontWeight: FontWeight.w700)),
+    );
+  }
 }

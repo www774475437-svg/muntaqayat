@@ -146,7 +146,7 @@ class _SearchScreenState extends State<SearchScreen> {
 
   Widget _start(BuildContext context) {
     final recent = Store.i.recent;
-    return ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 40), children: [
+    return ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(16, 8, 16, 40)), children: [
       if (recent.isNotEmpty) ...[
         Row(children: [
           Expanded(child: Text('عمليات بحث سابقة', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: C.ink(context)))),
@@ -176,7 +176,7 @@ class _SearchScreenState extends State<SearchScreen> {
     if (chapters.isEmpty && poets.isEmpty && poems.isEmpty) {
       return const EmptyNote(Icons.search_off_rounded, 'لا نتائج. جرّب كلمة أخرى من البيت، أو اسم الشاعر، أو موضوعاً مثل «الصبر».');
     }
-    return ListView(padding: const EdgeInsets.only(bottom: 40), children: [
+    return ListView(padding: pagePad(context, const EdgeInsets.only(bottom: 40)), children: [
       if (chapters.isNotEmpty) ...[
         _head(context, 'الأبواب'),
         Padding(

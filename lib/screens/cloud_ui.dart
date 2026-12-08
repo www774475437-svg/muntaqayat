@@ -16,6 +16,7 @@ import 'khatma.dart' show UpcomingDaysScreen;
 import 'vault.dart';
 import 'voices.dart';
 import 'modchat.dart';
+import 'newstuff.dart' show RedLine;
 import 'recitals.dart';
 import 'majlis.dart';
 import 'majlis_plus.dart';
@@ -236,7 +237,7 @@ class ReadingMapScreen extends StatelessWidget {
           }
           return Scaffold(
             appBar: AppBar(title: const Text('خريطة قراءتي')),
-            body: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 40), children: [
+            body: ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(16, 0, 16, 40)), children: [
               SoftCard(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                   Text('قرأت ${Ar.num(done)} من ${Ar.num(all)} مقطعاً', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: C.ink(context))),
@@ -309,7 +310,7 @@ class MyAccount extends StatelessWidget {
       if (Voices.available && Voices.reviewer) _row(context, Icons.mic_none_rounded, 'مراجعة الإلقاءات', 'ما أرسله القرّاء من إلقائهم وينتظر القبول', () => push(context, const VoiceReviewScreen())),
       if (Vault.backgrounds && Vault.reviewer) _row(context, Icons.image_search_outlined, 'مراجعة الصور', 'خلفيات القرّاء التي تنتظر القبول', () => push(context, const PendingBackgroundsScreen())),
       if (c.isStaff) _row(context, Icons.groups_2_outlined, 'رسائل المشرفين', 'حديث المطوّر والمشرفين فيما بينهم', () => push(context, const ModChatScreen())),
-      _row(context, Icons.mark_email_unread_outlined, 'راسل المطوّر', '', () => push(context, const MessageDevScreen())),
+      _row(context, Icons.mark_email_unread_outlined, 'راسلنا', '', () => push(context, const MessageDevScreen())),
       Wrap(spacing: 6, runSpacing: 6, children: [
         if (c.isDev) const Tag('حساب المطوّر'),
         if (c.plus) const Tag('مشترك'),
@@ -406,7 +407,7 @@ class _FollowingScreenState extends State<FollowingScreen> {
           final f = Cloud.i.following;
           return Scaffold(
             appBar: AppBar(title: const Text('من أتابعهم')),
-            body: ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 40), children: [
+            body: ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(16, 8, 16, 40)), children: [
               Row(children: [
                 Expanded(
                   child: TextField(
@@ -711,7 +712,7 @@ class _UserScreenState extends State<UserScreen> {
         if (widget.admin) {
           return Scaffold(
             appBar: AppBar(title: Text('إدارة: $name')),
-            body: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 140), children: [
+            body: ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(16, 0, 16, 140)), children: [
               Text('رقمه: $id', style: TextStyle(color: C.muted(context))),
               const SizedBox(height: 8),
               _moderation(context),
@@ -736,7 +737,7 @@ class _UserScreenState extends State<UserScreen> {
                 },
               ),
           ]),
-          body: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 40), children: [
+          body: ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(16, 0, 16, 40)), children: [
             SoftCard(
               child: Column(children: [
                 Container(
@@ -789,6 +790,9 @@ class _UserScreenState extends State<UserScreen> {
                     following
                         ? OutlinedButton(onPressed: () => c.follow(id, name, false, ofUid: uid), child: const Text('ألغِ المتابعة'))
                         : FilledButton(onPressed: () => c.follow(id, name, true, ofUid: uid), child: const Text('تابعه')),
+                    // on the developer's own page: what is written from here reaches him alone
+                    if (uid == c.devUid && c.devUid.isNotEmpty && !c.isDev)
+                      FilledButton.tonalIcon(onPressed: () => push(context, const MessageDevScreen(private: true)), icon: const Icon(Icons.lock_person_outlined, size: 18), label: const Text('راسله شخصياً')),
                     if (Store.i.feature('duel'))
                       OutlinedButton.icon(
                         onPressed: () async {
@@ -838,7 +842,7 @@ class FollowListScreen extends StatelessWidget {
             if (snap.connectionState != ConnectionState.done) return const Center(child: CircularProgressIndicator());
             final list = snap.data ?? [];
             if (list.isEmpty) return const EmptyNote(Icons.people_outline_rounded, 'لا أحد هنا بعد.');
-            return ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 40), children: [
+            return ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(16, 0, 16, 40)), children: [
               for (final u in list)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 8),
@@ -874,7 +878,7 @@ class MyPoetsScreen extends StatelessWidget {
       appBar: AppBar(title: const Text('شعرائي')),
       body: names.isEmpty
           ? const EmptyNote(Icons.person_search_outlined, 'لم تتابع شاعراً بعد. افتح صفحة أي شاعر واضغط «متابعة».')
-          : ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 40), children: [
+          : ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(16, 0, 16, 40)), children: [
               for (final n in names) _row(context, Icons.history_edu_rounded, n, '', () => push(context, PoetScreen(name: n))),
             ]),
     );
@@ -984,7 +988,7 @@ class _DuelsScreenState extends State<DuelsScreen> {
                     _countWins(list);
                     _publish(list);
                   });
-                  return ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 40), children: [
+                  return ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(16, 0, 16, 40)), children: [
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 20),
                       decoration: BoxDecoration(
@@ -1208,7 +1212,7 @@ class _DuelPersonScreenState extends State<DuelPersonScreen> {
             }
             final pending = <Doc>[for (final d in between) if (d['teacher'] != me && (d['results'] as Map? ?? {})[me] == null) d];
             final following = Cloud.i.following.containsKey(widget.publicId);
-            return ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 40), children: [
+            return ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(16, 8, 16, 40)), children: [
               SoftCard(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text(title, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: C.ink(context))),
@@ -1317,7 +1321,7 @@ class _QuotesScreenState extends State<QuotesScreen> {
           icon: const Icon(Icons.add_rounded),
           label: const Text('انشر اقتباساً'),
         ),
-        body: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 100), children: [
+        body: ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(16, 0, 16, 100)), children: [
           if (widget.of == null)
             Text('أبيات ينشرها القرّاء، يُعجب بها الناس ويشاركونها. اضغط اسم صاحبها لترى اقتباساته.', style: TextStyle(color: C.muted(context), height: 1.6)),
           const SizedBox(height: 12),
@@ -1450,7 +1454,7 @@ class _QuotePickerScreenState extends State<QuotePickerScreen> {
         : Library.poems.where((p) => Ar.norm(p.poet).contains(n) || p.lines.any((l) => Ar.norm(l.join(' ')).contains(n))).take(60).toList();
     return Scaffold(
       appBar: AppBar(title: const Text('اختر بيتاً لتنشره')),
-      body: ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 40), children: [
+      body: ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(16, 8, 16, 40)), children: [
         TextField(
           decoration: const InputDecoration(hintText: 'ابحث بكلمة من البيت أو باسم الشاعر', prefixIcon: Icon(Icons.search_rounded)),
           onChanged: (v) => setState(() => q = v),
@@ -1504,7 +1508,7 @@ class _StudentTestsScreenState extends State<StudentTestsScreen> {
             appBar: AppBar(title: const Text('اختباراتي'), actions: [
               IconButton(tooltip: 'تحديث', onPressed: () => setState(() => job = c.myTests()), icon: const Icon(Icons.refresh_rounded)),
             ]),
-            body: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 40), children: [
+            body: ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(16, 0, 16, 40)), children: [
               if (!c.signedIn)
                 SoftCard(
                   child: Column(children: [
@@ -1605,7 +1609,7 @@ class _SentTestsScreenState extends State<SentTestsScreen> {
             if (snap.connectionState != ConnectionState.done) return const Center(child: CircularProgressIndicator());
             final list = snap.data ?? [];
             if (list.isEmpty) return const EmptyNote(Icons.assignment_outlined, 'لم ترسل اختباراً بالأرقام بعد.');
-            return ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 40), children: [
+            return ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(16, 0, 16, 40)), children: [
               for (final t in list)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 10),
@@ -1638,61 +1642,154 @@ class _SentTestsScreenState extends State<SentTestsScreen> {
 
 // ------------------------------------------------------------ messages to the developer
 
-/// One conversation as bubbles: (from the developer?, text, time).
-List<(bool, String, int)> _thread(List<Doc> msgs, [List inbox = const []]) {
-  final out = <(bool, String, int)>[
+/// One line of a conversation.
+class _Msg {
+  final bool staff;
+  final String text, re, role, by;
+  final int at;
+  const _Msg(this.staff, this.text, this.at, {this.re = '', this.role = 'dev', this.by = ''});
+}
+
+/// One conversation as bubbles, oldest first.
+List<_Msg> _thread(List<Doc> msgs, [List inbox = const []]) {
+  final out = <_Msg>[
     // What the developer wrote first (and his warnings).
-    for (final x in inbox) (true, '${(x as Map)['text']}', _n(x['at']))
+    for (final x in inbox) _Msg(true, '${(x as Map)['text']}', _n(x['at']))
   ];
   for (final m in msgs) {
-    out.add((false, '${m['text']}', _n(m['at'])));
+    out.add(_Msg(false, '${m['text']}', _n(m['at']), re: '${m['re'] ?? ''}'));
     final r = m['replies'];
     if (r is List && r.isNotEmpty) {
       for (final x in r) {
-        out.add((true, '${(x as Map)['text']}', _n(x['at'])));
+        out.add(_Msg(true, '${(x as Map)['text']}', _n(x['at']), re: '${x['re'] ?? ''}', role: '${x['r'] ?? 'dev'}', by: '${x['u'] ?? ''}'));
       }
     } else if ('${m['reply'] ?? ''}'.isNotEmpty) {
-      out.add((true, '${m['reply']}', _n(m['replyAt'])));
+      out.add(_Msg(true, '${m['reply']}', _n(m['replyAt'])));
     }
   }
-  out.sort((a, b) => a.$3.compareTo(b.$3));
+  out.sort((a, b) => a.at.compareTo(b.at));
   return out;
 }
 
-class _Bubbles extends StatelessWidget {
-  final List<(bool, String, int)> items;
+String _short(String t) {
+  final x = Pics.idIn(t) != null ? 'صورة' : t.replaceAll('\n', ' ').trim();
+  return x.length > 90 ? '${x.substring(0, 90)}…' : x;
+}
 
-  /// True when the developer is the one looking.
+class _Bubbles extends StatefulWidget {
+  final List<_Msg> items;
+
+  /// True when the developer or a supervisor is the one looking.
   final bool dev;
-  const _Bubbles(this.items, {this.dev = false});
+
+  /// «ردّ» under a message: the writer answers that very message.
+  final void Function(String quoted)? onReply;
+  const _Bubbles(this.items, {this.dev = false, this.onReply});
   @override
-  Widget build(BuildContext context) => ListView(
-        reverse: true,
-        padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
-        children: [
-          for (final (fromDev, text, at) in items.reversed)
-            Align(
-              alignment: fromDev == dev ? AlignmentDirectional.centerStart : AlignmentDirectional.centerEnd,
-              child: Container(
-                constraints: const BoxConstraints(maxWidth: 420),
-                margin: const EdgeInsets.only(bottom: 8),
-                padding: const EdgeInsets.fromLTRB(14, 10, 14, 8),
-                decoration: BoxDecoration(
-                  color: fromDev == dev ? C.accent(context) : C.card(context),
-                  border: fromDev == dev ? null : Border.all(color: C.line(context)),
-                  borderRadius: BorderRadius.circular(18),
+  State<_Bubbles> createState() => _BubblesState();
+}
+
+class _BubblesState extends State<_Bubbles> {
+  final _keys = <int, GlobalKey>{};
+  int? _lit;
+
+  /// Tapping a quoted message goes to the message itself and lights it for a moment.
+  void _jump(String quoted) {
+    final i = widget.items.indexWhere((m) => _short(m.text) == quoted);
+    final ctx = i < 0 ? null : _keys[i]?.currentContext;
+    if (ctx == null) return;
+    Scrollable.ensureVisible(ctx, duration: const Duration(milliseconds: 350), alignment: 0.3);
+    setState(() => _lit = i);
+    Future.delayed(const Duration(milliseconds: 1400), () {
+      if (mounted) setState(() => _lit = null);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final dev = widget.dev;
+    return SingleChildScrollView(
+      reverse: true,
+      padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+      child: Column(children: [
+        for (var i = 0; i < widget.items.length; i++)
+          () {
+            final m = widget.items[i];
+            final mine = m.staff == dev;
+            // The reader sees who answered by his place only; the supervisor's name is the developer's to see.
+            final who = !m.staff
+                ? ''
+                : dev
+                    ? (m.role == 'mod' ? (Cloud.i.isDev ? 'المشرف ${ModsScreen.nameOf(m.by)}' : 'مشرف') : 'المطوّر')
+                    : (m.role == 'mod' ? 'المشرف' : 'المطوّر');
+            return Align(
+              key: _keys.putIfAbsent(i, () => GlobalKey()),
+              alignment: mine ? AlignmentDirectional.centerStart : AlignmentDirectional.centerEnd,
+              child: Column(crossAxisAlignment: mine ? CrossAxisAlignment.start : CrossAxisAlignment.end, mainAxisSize: MainAxisSize.min, children: [
+                AnimatedContainer(
+                  duration: const Duration(milliseconds: 250),
+                  constraints: const BoxConstraints(maxWidth: 420),
+                  padding: const EdgeInsets.fromLTRB(14, 10, 14, 8),
+                  decoration: BoxDecoration(
+                    color: mine ? C.accent(context) : C.card(context),
+                    border: _lit == i ? Border.all(color: const Color(0xFFB8860B), width: 2.4) : (mine ? null : Border.all(color: C.line(context))),
+                    borderRadius: BorderRadius.circular(18),
+                  ),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                    if (who.isNotEmpty && (!mine || m.role == 'mod')) Text(who, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: mine ? Colors.white70 : (m.role == 'mod' ? const Color(0xFF2E8B57) : C.accent(context)))),
+                    if (m.re.isNotEmpty)
+                      GestureDetector(
+                        onTap: () => _jump(m.re),
+                        child: Container(
+                          margin: const EdgeInsets.only(bottom: 6, top: 2),
+                          padding: const EdgeInsets.fromLTRB(8, 4, 8, 4),
+                          decoration: BoxDecoration(
+                            color: (mine ? Colors.white : C.accent(context)).withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(8),
+                            border: BorderDirectional(start: BorderSide(color: mine ? Colors.white : C.accent(context), width: 3)),
+                          ),
+                          child: Text(m.re, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, height: 1.5, color: mine ? Colors.white : C.muted(context))),
+                        ),
+                      ),
+                    if (Pics.idIn(m.text) != null)
+                      SizedBox(width: 240, child: PicView(Pics.idIn(m.text)!))
+                    else
+                      SelectableText(m.text, style: TextStyle(fontSize: 16.5, height: 1.6, color: mine ? Colors.white : C.ink(context))),
+                    Text(ago(m.at), style: TextStyle(fontSize: 11, color: mine ? Colors.white70 : C.muted(context))),
+                  ]),
                 ),
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                  if (fromDev && !dev) Text('المطوّر', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: C.accent(context))),
-                  if (Pics.idIn(text) != null)
-                    SizedBox(width: 240, child: PicView(Pics.idIn(text)!))
-                  else
-                    SelectableText(text, style: TextStyle(fontSize: 16.5, height: 1.6, color: fromDev == dev ? Colors.white : C.ink(context))),
-                  Text(ago(at), style: TextStyle(fontSize: 11, color: fromDev == dev ? Colors.white70 : C.muted(context))),
-                ]),
-              ),
-            ),
-        ],
+                if (widget.onReply != null)
+                  InkWell(
+                    borderRadius: BorderRadius.circular(10),
+                    onTap: () => widget.onReply!(_short(m.text)),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      child: Text('ردّ', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: C.accent(context))),
+                    ),
+                  ),
+                const SizedBox(height: 6),
+              ]),
+            );
+          }(),
+      ]),
+    );
+  }
+}
+
+/// The message being answered, shown over the writing line until sent or dropped.
+class _ReplyingTo extends StatelessWidget {
+  final String text;
+  final VoidCallback onDrop;
+  const _ReplyingTo(this.text, this.onDrop);
+  @override
+  Widget build(BuildContext context) => Container(
+        margin: const EdgeInsets.fromLTRB(12, 0, 12, 0),
+        padding: const EdgeInsetsDirectional.fromSTEB(10, 4, 0, 4),
+        decoration: BoxDecoration(color: C.soft(context), borderRadius: BorderRadius.circular(12), border: BorderDirectional(start: BorderSide(color: C.accent(context), width: 3))),
+        child: Row(children: [
+          Expanded(child: Text('ردّاً على: $text', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: C.muted(context)))),
+          IconButton(visualDensity: VisualDensity.compact, onPressed: onDrop, icon: const Icon(Icons.close_rounded, size: 18)),
+        ]),
       );
 }
 
@@ -1852,7 +1949,9 @@ class QuickReplies extends StatelessWidget {
 
 /// The reader's conversation with the developer.
 class MessageDevScreen extends StatefulWidget {
-  const MessageDevScreen({super.key});
+  /// True for «راسل مطوّر التطبيق شخصياً»: what is written here reaches the developer alone.
+  final bool private;
+  const MessageDevScreen({super.key, this.private = false});
   @override
   State<MessageDevScreen> createState() => _MessageDevScreenState();
 }
@@ -1861,6 +1960,8 @@ class _MessageDevScreenState extends State<MessageDevScreen> {
   final c = TextEditingController();
   List<Doc>? msgs;
   bool busy = false;
+  String re = '';
+  bool get pv => widget.private;
 
   @override
   void initState() {
@@ -1870,16 +1971,17 @@ class _MessageDevScreenState extends State<MessageDevScreen> {
 
   Future<void> _load() async {
     await Cloud.i.refreshProfile();
-    final m = await Cloud.i.myMessages();
+    final m = await Cloud.i.myMessages(private: pv);
     if (mounted) setState(() => msgs = m);
   }
 
   Future<void> _send() async {
-    if (!await needAccount(context, 'لتصلك ردود المطوّر في حسابك.')) return;
+    if (!await needAccount(context, 'لتصلك الردود في حسابك.')) return;
     setState(() => busy = true);
-    final err = await Cloud.i.sendMessage(c.text);
+    final err = await Cloud.i.sendMessage(c.text, private: pv, re: re);
     if (err == null) {
       c.clear();
+      re = '';
       await _load();
     }
     if (!mounted) return;
@@ -1898,7 +2000,7 @@ class _MessageDevScreenState extends State<MessageDevScreen> {
     final id = await Pics.pickAndUploadDm(context, k.uid);
     String? err;
     if (id != null) {
-      err = await k.sendMessage(Pics.mark(id), kind: 'pic');
+      err = await k.sendMessage(Pics.mark(id), kind: 'pic', private: pv);
       if (err == null) {
         await _load();
       } else {
@@ -1916,11 +2018,25 @@ class _MessageDevScreenState extends State<MessageDevScreen> {
         builder: (context, _) {
           final k = Cloud.i;
           final left = k.messagesLeft < 0 ? 0 : k.messagesLeft;
+          final inbox = pv ? const [] : (k.grants['inbox'] as List? ?? []);
           return Scaffold(
-            appBar: AppBar(title: const Text('راسل المطوّر'), actions: [
+            appBar: AppBar(title: Text(pv ? 'راسل المطوّر شخصياً' : 'راسلنا'), actions: [
               IconButton(tooltip: 'تحديث', onPressed: _load, icon: const Icon(Icons.refresh_rounded)),
+              if (!pv)
+                PopupMenuButton<int>(
+                  tooltip: 'المزيد',
+                  icon: const Icon(Icons.menu_rounded),
+                  onSelected: (_) => push(context, const MessageDevScreen(private: true)),
+                  itemBuilder: (_) => const [
+                    PopupMenuItem(value: 1, child: Row(children: [Icon(Icons.lock_person_outlined, size: 20), SizedBox(width: 10), Text('راسل مطوّر التطبيق شخصياً')])),
+                  ],
+                ),
             ]),
             body: Column(children: [
+              // stays at the top, whatever is written or deleted below it
+              RedLine(pv
+                  ? 'هذه المحادثة بينك وبين مطوّر التطبيق وحده، لا يقرؤها أحد من المشرفين.'
+                  : 'يقرأ هذه الرسائل المطوّر والمشرفون ويردّون عليها، فالتزم الأدب وعدم المخالفة. ولمراسلة المطوّر وحده اضغط ☰ في الأعلى.'),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 child: Text(
@@ -1939,11 +2055,12 @@ class _MessageDevScreenState extends State<MessageDevScreen> {
                     ? const EmptyNote(Icons.forum_outlined, 'اكتب رسالتك في الأسفل. سنطلب منك الدخول بحسابك ليصلك الرد.')
                     : msgs == null
                         ? const Center(child: CircularProgressIndicator())
-                        : msgs!.isEmpty && (k.grants['inbox'] as List? ?? []).isEmpty
+                        : msgs!.isEmpty && inbox.isEmpty
                             ? const EmptyNote(Icons.forum_outlined, 'لا رسائل بعد. اكتب رسالتك في الأسفل.')
-                            : _Bubbles(_thread(msgs!, k.grants['inbox'] as List? ?? [])),
+                            : _Bubbles(_thread(msgs!, inbox), onReply: (q) => setState(() => re = q)),
               ),
-              _ChatInput(ctl: c, busy: busy, hint: 'اكتب رسالتك', onSend: _send, onPic: k.signedIn && !k.isDev ? _sendPic : null),
+              if (re.isNotEmpty) _ReplyingTo(re, () => setState(() => re = '')),
+              _ChatInput(ctl: c, busy: busy, hint: pv ? 'اكتب رسالتك للمطوّر' : 'اكتب رسالتك', onSend: _send, onPic: k.signedIn && !k.isDev ? _sendPic : null),
             ]),
           );
         },
@@ -1961,7 +2078,7 @@ class TestErrorsScreen extends StatelessWidget {
     final errors = [for (final e in result['errors'] as List? ?? const []) if (e is Map) e];
     return Scaffold(
       appBar: AppBar(title: Text('فحص اختبار ${result['name'] ?? ''}')),
-      body: ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 40), children: [
+      body: ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(16, 8, 16, 40)), children: [
         SoftCard(
           padding: const EdgeInsets.all(14),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -2025,7 +2142,7 @@ class _DevListState extends State<_DevList> {
                   if (snap.connectionState != ConnectionState.done) return const Center(child: CircularProgressIndicator());
                   final list = snap.data ?? [];
                   if (list.isEmpty) return EmptyNote(widget.icon, widget.empty);
-                  return ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 40), children: [for (final x in list) widget.item(context, x, reload)]);
+                  return ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(16, 0, 16, 40)), children: [for (final x in list) widget.item(context, x, reload)]);
                 },
               ),
       );
@@ -2059,6 +2176,8 @@ class _DevMessagesScreenState extends State<DevMessagesScreen> {
 
   Future<void> _load() async {
     final m = _full ? await Cloud.i.allMessages() : await Cloud.i.fixMessages();
+    // what readers wrote to the developer himself: one more read, his alone
+    if (Cloud.i.isDev) m.addAll(await Cloud.i.privateMessages());
     if (_full) Cloud.i.cleanDmPics();
     if (mounted) setState(() => all = m);
   }
@@ -2067,17 +2186,44 @@ class _DevMessagesScreenState extends State<DevMessagesScreen> {
   Widget build(BuildContext context) {
     final by = <String, List<Doc>>{};
     for (final m in all ?? <Doc>[]) {
-      by.putIfAbsent('${m['uid']}', () => []).add(m);
+      by.putIfAbsent('${m['uid']}${m['pv'] == true ? ':pv' : ''}', () => []).add(m);
     }
+    for (final l in by.values) {
+      l.sort((a, b) => _n(b['at']).compareTo(_n(a['at'])));
+    }
+    final me = Cloud.i.myModKey;
+    // a conversation the developer handed to a supervisor: to whom, with what word, and whether he answered
+    Map? fwOf(List<Doc> c) {
+      for (final m in c) {
+        if (m['fw'] is Map) return m['fw'] as Map;
+      }
+      return null;
+    }
+
+    bool fwAnswered(List<Doc> c) {
+      final f = fwOf(c);
+      if (f == null) return false;
+      return c.any((m) => (m['replies'] as List? ?? const []).any((r) => r is Map && r['u'] == f['to'] && _n(r['at']) >= _n(f['at'])));
+    }
+
+    bool fwMine(List<Doc> c) => fwOf(c)?['to'] == me;
     // Each list is newest first, as the server returned it.
     final chats = by.values.toList()..sort((a, b) => _n(b.first['at']).compareTo(_n(a.first['at'])));
-    bool waiting(List<Doc> c) => _thread(c).last.$1 == false;
+    bool waiting(List<Doc> c) => _thread(c).last.staff == false;
     final nWait = chats.where(waiting).length;
-    bool inTab(List<Doc> c, String tab) => tab == 'الكل' || (tab == 'ينتظر ردّي' ? waiting(c) : c.any((m) => m['kind'] == _kinds[tab]));
+    bool inTab(List<Doc> c, String tab) =>
+        tab == 'الكل' ||
+        (tab == 'ينتظر ردّي'
+            ? waiting(c)
+            : tab == 'شخصية'
+                ? c.first['pv'] == true
+                : tab == 'المحوَّلة'
+                    ? (Cloud.i.isDev ? fwOf(c) != null : fwMine(c))
+                    : c.any((m) => m['kind'] == _kinds[tab]));
     final shown = [for (final c in chats) if (inTab(c, _tab)) c];
-    final tabs = _full ? ['الكل', 'ينتظر ردّي', ..._kinds.keys] : ['التصحيح', 'ينتظر ردّي'];
+    final tabs = _full ? ['الكل', 'ينتظر ردّي', if (Cloud.i.isDev) 'شخصية', 'المحوَّلة', ..._kinds.keys] : ['التصحيح', 'ينتظر ردّي'];
     String last(List<Doc> c) {
-      final t = _thread(c).last.$2;
+      final t = _thread(c).last.text;
       return Pics.idIn(t) != null ? 'صورة' : t;
     }
 
@@ -2089,7 +2235,7 @@ class _DevMessagesScreenState extends State<DevMessagesScreen> {
               ? const Center(child: CircularProgressIndicator())
               : chats.isEmpty
                   ? const EmptyNote(Icons.mark_email_unread_outlined, 'لا رسائل بعد.')
-                  : ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 40), children: [
+                  : ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(16, 0, 16, 40)), children: [
                       Text('${Ar.num(chats.length)} محادثة · ${Ar.num(nWait)} تنتظر ردّك', style: TextStyle(color: C.muted(context))),
                       const SizedBox(height: 8),
                       SingleChildScrollView(
@@ -2136,6 +2282,16 @@ class _DevMessagesScreenState extends State<DevMessagesScreen> {
                                   ]),
                                   Text(last(c), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: C.muted(context))),
                                   Text('رقمه: ${c.first['publicId']} · ${Ar.num(c.length)} رسالة', style: TextStyle(fontSize: 12, color: C.muted(context))),
+                                  if (c.first['pv'] == true) const Text('شخصية: لك وحدك', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Color(0xFF1D7BD8))),
+                                  if (fwOf(c) != null && (Cloud.i.isDev || fwMine(c)))
+                                    Text(
+                                      Cloud.i.isDev
+                                          ? 'حُوّلت إلى ${fwOf(c)!['toName']} · ${fwAnswered(c) ? 'ردّ عليها' : 'لم يردّ بعد'}'
+                                          : 'محوَّلة إليك${'${fwOf(c)!['note'] ?? ''}'.isEmpty ? '' : ': ${fwOf(c)!['note']}'}',
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: fwAnswered(c) ? const Color(0xFF2E8B57) : const Color(0xFFD9541E)),
+                                    ),
                                 ]),
                               ),
                               if (waiting(c)) ...[const SizedBox(width: 8), const Tag('ينتظر ردّك')],
@@ -2164,6 +2320,57 @@ class _DevChatScreenState extends State<DevChatScreen> {
   late Doc? user = widget.user;
   late List inbox = [...((widget.user?['grants'] as Map?)?['inbox'] as List? ?? [])];
   late List<Doc> msgs = widget.msgs;
+  String re = '';
+
+  /// A conversation the reader opened with the developer himself.
+  bool get pv => msgs.isNotEmpty && msgs.first['pv'] == true;
+  Map? get _fw {
+    for (final m in msgs) {
+      if (m['fw'] is Map) return m['fw'] as Map;
+    }
+    return null;
+  }
+
+  /// The developer hands this conversation to one supervisor of «رسائل», with a word on what to do.
+  Future<void> _forward() async {
+    final k = Cloud.i;
+    final list = [for (final key in k.mods.keys) if (k.permsOf(key).contains('رسائل')) key];
+    if (list.isEmpty) {
+      toast(context, 'لا مشرف عنده صلاحية «رسائل» بعد');
+      return;
+    }
+    String? to;
+    final note = TextEditingController(text: 'تصرّف معه');
+    const ready = ['تصرّف معه', 'تحدّث معه', 'أجبه عن سؤاله', 'تحقّق من كلامه وأخبرني'];
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (d) => StatefulBuilder(
+        builder: (d, set) => AlertDialog(
+          title: const Text('حوِّل المحادثة إلى مشرف'),
+          content: SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              for (final key in list)
+                RadioListTile<String>(dense: true, contentPadding: EdgeInsets.zero, value: key, groupValue: to, onChanged: (v) => set(() => to = v), title: Text(ModsScreen.nameOf(key))),
+              const SizedBox(height: 6),
+              Wrap(spacing: 6, runSpacing: 6, children: [for (final r in ready) ActionChip(label: Text(r), onPressed: () => set(() => note.text = r))]),
+              const SizedBox(height: 8),
+              TextField(controller: note, maxLength: 120, decoration: const InputDecoration(labelText: 'ما تقوله للمشرف', counterText: '')),
+            ]),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('إلغاء')),
+            FilledButton(onPressed: to == null ? null : () => Navigator.pop(d, true), child: const Text('حوِّل')),
+          ],
+        ),
+      ),
+    );
+    if (ok != true || to == null || !mounted) return;
+    final done = await k.forwardChat(msgs.first, to!, ModsScreen.nameOf(to!), note.text);
+    if (!mounted) return;
+    setState(() {});
+    toast(context, done ? 'حُوّلت إلى ${ModsScreen.nameOf(to!)}، وتظهر عنده «محوَّلة إليك»' : 'تعذّر التحويل');
+  }
+
   String get name => '${user?['name'] ?? (msgs.isEmpty ? 'قارئ' : msgs.first['name'])}';
   String get publicId => '${user?['publicId'] ?? (msgs.isEmpty ? '' : msgs.first['publicId'])}';
 
@@ -2294,11 +2501,11 @@ class _DevChatScreenState extends State<DevChatScreen> {
     if (msgs.isNotEmpty) {
       // The reply hangs on the reader's latest message (the list is newest first).
       final last = msgs.first;
-      ok = await Cloud.i.reply('${last['id']}', text);
+      ok = await Cloud.i.reply('${last['id']}', text, private: pv, re: ready == null ? re : '', to: name);
       if (ok) {
         last['replies'] = [
           ...(last['replies'] as List? ?? []),
-          {'text': text, 'at': now}
+          {'text': text, 'at': now, 'r': Cloud.i.isDev ? 'dev' : 'mod', if (!Cloud.i.isDev) 'u': Cloud.i.myModKey, if (ready == null && re.isNotEmpty) 're': re}
         ];
       }
     } else {
@@ -2308,7 +2515,10 @@ class _DevChatScreenState extends State<DevChatScreen> {
     if (!mounted) return;
     setState(() {
       busy = false;
-      if (ok && ready == null) c.clear();
+      if (ok && ready == null) {
+        c.clear();
+        re = '';
+      }
     });
     if (!ok) toast(context, 'تعذّر الإرسال');
   }
@@ -2446,6 +2656,7 @@ class _DevChatScreenState extends State<DevChatScreen> {
             Text('رقمه: $publicId', style: TextStyle(fontSize: 12.5, color: C.muted(context))),
           ]),
           actions: [
+            if (Cloud.i.isDev && msgs.isNotEmpty && !pv) IconButton(tooltip: 'حوِّل إلى مشرف', onPressed: _forward, icon: const Icon(Icons.forward_to_inbox_outlined)),
             if (Cloud.i.isDev && (user != null || msgs.isNotEmpty))
               IconButton(
                 tooltip: 'ملاحظتي الخاصة عنه',
@@ -2479,7 +2690,7 @@ class _DevChatScreenState extends State<DevChatScreen> {
                         onPressed: () async {
                           Navigator.pop(d);
                           for (final m in msgs) {
-                            await Cloud.i.deleteMessage('${m['id']}');
+                            await Cloud.i.deleteMessage('${m['id']}', private: m['pv'] == true);
                           }
                           if (context.mounted) Navigator.pop(context);
                         },
@@ -2492,11 +2703,25 @@ class _DevChatScreenState extends State<DevChatScreen> {
           ],
         ),
         body: Column(children: [
+          if (pv) const RedLine('محادثة شخصية: كتبها لك وحدك، ولا يراها أحد من المشرفين.'),
+          if (!Cloud.i.isDev) const RedLine('المطوّر يرى هذه المحادثة وكل ما تكتبه فيها. والقارئ يرى ردّك باسم «المشرف» لا باسمك.'),
+          if (_fw != null && (Cloud.i.isDev || _fw!['to'] == Cloud.i.myModKey))
+            Container(
+              width: double.infinity,
+              margin: const EdgeInsets.fromLTRB(12, 0, 12, 6),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(color: const Color(0x14D9541E), borderRadius: BorderRadius.circular(14), border: Border.all(color: const Color(0xFFD9541E))),
+              child: Text(
+                Cloud.i.isDev ? 'حوّلتَها إلى ${_fw!['toName']} · ${ago(_fw!['at'])}${'${_fw!['note'] ?? ''}'.isEmpty ? '' : '\nقلت له: ${_fw!['note']}'}' : 'حوّلها المطوّر إليك · ${ago(_fw!['at'])}${'${_fw!['note'] ?? ''}'.isEmpty ? '' : '\nيقول لك: ${_fw!['note']}'}',
+                style: const TextStyle(fontSize: 13.5, height: 1.6, fontWeight: FontWeight.w700, color: Color(0xFFD9541E)),
+              ),
+            ),
           Expanded(
             child: msgs.isEmpty && inbox.isEmpty
-                ? const EmptyNote(Icons.forum_outlined, 'اكتب له أول رسالة. تصله في «راسل المطوّر».')
-                : _Bubbles(_thread(msgs, inbox), dev: true),
+                ? const EmptyNote(Icons.forum_outlined, 'اكتب له أول رسالة. تصله في «راسلنا».')
+                : _Bubbles(_thread(msgs, inbox), dev: true, onReply: msgs.isEmpty ? null : (q) => setState(() => re = q)),
           ),
+          if (re.isNotEmpty) _ReplyingTo(re, () => setState(() => re = '')),
           if (Cloud.i.isDev && _suggestion != null) _suggestBar(context),
           if (_fix != null) _fixBar(context),
           if (Cloud.i.isDev && _askedTests) _testBar(context),
@@ -2547,7 +2772,7 @@ class _ModerationScreenState extends State<ModerationScreen> {
                       if (snap.connectionState != ConnectionState.done) return const Center(child: CircularProgressIndicator());
                       final list = snap.data ?? [];
                       if (list.isEmpty) return const EmptyNote(Icons.verified_user_outlined, 'لا أحد في هذه القائمة.');
-                      return ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 40), children: [
+                      return ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(16, 8, 16, 40)), children: [
                         for (final u in list)
                           _row(
                             context,
@@ -2572,7 +2797,7 @@ class _ModerationScreenState extends State<ModerationScreen> {
 /// The developer adds supervisors by email or number, and opens each to choose what he may do.
 class ModsScreen extends StatelessWidget {
   const ModsScreen({super.key});
-  static const perms = ['حظر', 'إيقاف', 'بلاغات', 'رسائل', 'تصحيح', 'مراجعة', 'صور', 'منع من الخلفيات', 'حذف خلفية', 'توقيت', 'توقيت موثّق', 'إلقاء', 'توثيق', 'تحرير', 'تحرير المختارات', 'تحرير الشواهد', 'متون', 'إخفاء', 'تعديل الاقتباسات', 'إخفاء الاقتباسات', 'شارات', 'سجلّ المشرفين', 'القرّاء', 'أشهر الأبيات'];
+  static const perms = ['حظر', 'إيقاف', 'بلاغات', 'رسائل', 'تصحيح', 'مراجعة', 'صور', 'منع من الخلفيات', 'حذف خلفية', 'توقيت', 'توقيت موثّق', 'إلقاء', 'توثيق', 'تحرير', 'تحرير المختارات', 'تحرير الشواهد', 'متون', 'إخفاء', 'تعديل الاقتباسات', 'إخفاء الاقتباسات', 'شارات', 'سجلّ المشرفين', 'القرّاء', 'أشهر الأبيات', 'علامات الأبيات', 'علامة النسبة'];
 
   /// Every power a supervisor can be given.
   static List<String> get allPerms => [...perms, 'شواهد', for (final s in Library.shawahidScholars) 'شواهد: $s', 'كتب الشعر', 'منتدى'];
@@ -2606,6 +2831,8 @@ class ModsScreen extends StatelessWidget {
     'سجلّ المشرفين': 'يرى ما صنعه المشرفون كلهم',
     'القرّاء': 'يُظهر تسجيلات القرّاء ويخفيها',
     'أشهر الأبيات': 'يضع علامة «أشهر أبياته» على بيت الشاعر وينزعها',
+    'علامات الأبيات': 'يضيف العلامات الحمراء («حرف ناقص»، «بلا تشكيل»…) ويعدّلها ويحذفها',
+    'علامة النسبة': 'يغيّر علامة النسبة («ثابت النسبة»، «يُنسب»…) أو يحذفها',
   };
 
   static String nameOf(String key) => key.contains('@') ? key : '${Cloud.i.modNames[key] ?? 'مشرف من صفحته'}';
@@ -2671,7 +2898,7 @@ class ModsScreen extends StatelessWidget {
           return Scaffold(
             appBar: AppBar(title: const Text('المشرفون')),
             floatingActionButton: FloatingActionButton.extended(onPressed: () => _add(context), icon: const Icon(Icons.person_add_alt_rounded), label: const Text('أضف مشرفاً')),
-            body: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 100), children: [
+            body: ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(16, 0, 16, 100)), children: [
               const ModsStopCard(),
               const SizedBox(height: 10),
               Row(children: [
@@ -2806,7 +3033,7 @@ class ModTemplatesScreen extends StatelessWidget {
               icon: const Icon(Icons.add_rounded),
               label: const Text('قالب جديد'),
             ),
-            body: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 100), children: [
+            body: ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(16, 0, 16, 100)), children: [
               Text('القالب مجموعة صلاحيات باسم. أعطه لأي مشرف من صفحته، ومعه صلاحيات أخرى إن شئت. وإذا عدّلت القالب تغيّر عند كل من يحمله.',
                   style: TextStyle(color: C.muted(context), height: 1.6)),
               const SizedBox(height: 10),
@@ -2876,7 +3103,7 @@ class ModTemplateScreen extends StatelessWidget {
                 icon: const Icon(Icons.delete_outline_rounded),
               ),
             ]),
-            body: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 40), children: [
+            body: ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(16, 0, 16, 40)), children: [
               for (final p in ModsScreen.allPerms)
                 SwitchListTile(
                   contentPadding: const EdgeInsets.symmetric(horizontal: 4),
@@ -2935,7 +3162,7 @@ class ModPermsScreen extends StatelessWidget {
 
           return Scaffold(
             appBar: AppBar(title: const Text('المشرف')),
-            body: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 40), children: [
+            body: ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(16, 0, 16, 40)), children: [
               Text(name, textDirection: name.contains('@') ? TextDirection.ltr : null, style: TextStyle(fontSize: 21, fontWeight: FontWeight.w700, color: C.ink(context))),
               const SizedBox(height: 4),
               Text(isMod ? ModsScreen.stateOf(key) : 'ليس مشرفاً بعد. اختر قالباً أو صلاحية ليصير مشرفاً.', style: TextStyle(color: C.muted(context), height: 1.6)),
@@ -3143,7 +3370,7 @@ class _ModLogScreenState extends State<ModLogScreen> {
       builder: (sheet) => DraggableScrollableSheet(
         expand: false,
         initialChildSize: 0.75,
-        builder: (context, sc) => ListView(controller: sc, padding: const EdgeInsets.fromLTRB(18, 18, 18, 30), children: [
+        builder: (context, sc) => ListView(controller: sc, padding: pagePad(context, const EdgeInsets.fromLTRB(18, 18, 18, 30)), children: [
           Text('${_name(x)} — ${x['what']}', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: Cloud.logDanger(x) ? red : C.ink(context))),
           Text(ago(x['at']), style: TextStyle(color: C.muted(context))),
           if ('${x['target'] ?? ''}'.isNotEmpty) Text('على: ${x['target']}', style: TextStyle(color: C.ink(context))),
@@ -3261,7 +3488,7 @@ class _ModLogScreenState extends State<ModLogScreen> {
                   final start = DateTime(today.year, today.month, today.day).millisecondsSinceEpoch;
                   final todayN = all.where((x) => ((x['at'] ?? 0) as num) >= start).length;
                   final dangerN = all.where((x) => ((x['at'] ?? 0) as num) >= start && Cloud.logDanger(x)).length;
-                  return ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 40), children: [
+                  return ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(16, 0, 16, 40)), children: [
                     if (widget.who != null && Cloud.i.isDev)
                       Padding(
                         padding: const EdgeInsets.only(bottom: 8),
@@ -3773,7 +4000,7 @@ class _BadgeHoldersScreenState extends State<BadgeHoldersScreen> {
   @override
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: const Text('الشارات وأصحابها')),
-        body: ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 40), children: [
+        body: ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(16, 8, 16, 40)), children: [
           Text('تمنح الشارة من صفحة القارئ: افتح صفحته ثم «الشارات».', style: TextStyle(height: 1.7, color: C.muted(context))),
           const SizedBox(height: 10),
           Wrap(spacing: 8, runSpacing: 8, children: [
@@ -3895,7 +4122,7 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
           ? const EmptyNote(Icons.lock_outline_rounded, 'ادخل بحساب المطوّر من «صفحتك الشخصية» لتظهر القائمة.')
           : now == null
               ? const Center(child: CircularProgressIndicator())
-              : ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 40), children: [
+              : ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(16, 0, 16, 40)), children: [
                   SoftCard(
                     child: Row(children: [
                       stat(Ar.num(all.length), 'كل المشتركين'),
@@ -3995,7 +4222,7 @@ class _StatsScreenState extends State<StatsScreen> {
     }
     setState(() => _welcomed = {..._welcomed, id});
     (await SharedPreferences.getInstance()).setStringList('welcomed', _welcomed.toList());
-    if (mounted) toast(context, 'وصله ترحيبك في «راسل المطوّر»');
+    if (mounted) toast(context, 'وصله ترحيبك في «راسلنا»');
   }
 
   Future<void> _load() async {
@@ -4037,7 +4264,7 @@ class _StatsScreenState extends State<StatsScreen> {
     final list = people;
     return Scaffold(
       appBar: AppBar(title: const Text('الإحصائيات'), actions: [IconButton(onPressed: _load, icon: const Icon(Icons.refresh_rounded))]),
-      body: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 140), children: [
+      body: ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(16, 0, 16, 140)), children: [
         FutureBuilder<(int, int, int)?>(
           future: Device.downloads(),
           builder: (context, snap) {
@@ -4177,7 +4404,7 @@ class BlockedUsersScreen extends StatelessWidget {
             appBar: AppBar(title: const Text('المحجوبون')),
             body: b.isEmpty
                 ? const EmptyNote(Icons.block_rounded, 'لم تحجب أحداً.')
-                : ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 140), children: [
+                : ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(16, 0, 16, 140)), children: [
                     Text('لا ترى رسائلهم في المنتدى ولا اقتباساتهم ولا قصائدهم. ارفع الحجب لتراها من جديد.', style: TextStyle(color: C.muted(context), height: 1.6)),
                     const SizedBox(height: 10),
                     for (final e in b.entries)

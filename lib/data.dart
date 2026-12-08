@@ -20,10 +20,37 @@ class Poem {
   String death;
   final String poetNote;
   final String rhyme;
-  final List<String> flags;
+  /// The marks the gathering left on this piece («حرف ناقص»…), as the app shipped them.
+  final List<String> origFlags;
+  final String origStatus;
 
-  /// «ثابت» or «يُنسب» (empty for verses without a poet).
-  final String status;
+  /// Where this piece's marks are kept when the developer or a supervisor rewrote them.
+  String get tagKey => fromShahid ? 'st:$shahidId' : 'pt:$id';
+  String get statusKey => fromShahid ? 'sa:$shahidId' : 'pa:$id';
+  static List<String>? _list(String key) {
+    final x = Store.i.edits[key];
+    if (x == null) return null;
+    try {
+      return [for (final t in jsonDecode('${x['poet']}') as List) '$t'];
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// The text itself tells when it has no harakat at all.
+  bool get noHarakat => !RegExp('[\u064B-\u0652]').hasMatch(lines.expand((l) => l).join(' '));
+
+  /// The red marks readers see: what was written for this piece, else what the gathering and the text tell.
+  List<String> get flags => _list(tagKey) ?? [if (noHarakat) 'بلا تشكيل', ...origFlags];
+  bool get flagsEdited => Store.i.edits.containsKey(tagKey);
+
+  /// «ثابت», «يُنسب», or what was written for it («مختلَف في نسبتها»…); empty for none.
+  String get status {
+    final l = _list(statusKey);
+    return l == null ? origStatus : (l.isEmpty ? '' : l.first);
+  }
+
+  bool get statusEdited => Store.i.edits.containsKey(statusKey);
 
   /// 'book' = from the book; 'add' = added from outside the book.
   final String src;
@@ -73,8 +100,8 @@ class Poem {
         death = (j['death'] as String?) ?? '',
         poetNote = (j['pnote'] as String?) ?? '',
         rhyme = (j['rhyme'] as String?) ?? '',
-        flags = [for (final f in (j['flags'] as List)) f as String],
-        status = (j['status'] as String?) ?? '',
+        origFlags = [for (final f in (j['flags'] as List)) f as String],
+        origStatus = (j['status'] as String?) ?? '',
         src = (j['src'] as String?) ?? 'book',
         cite = (j['cite'] as String?) ?? '',
         citeScholar = (j['citeScholar'] as String?) ?? '',
@@ -630,7 +657,7 @@ class Library {
 
   /// The pieces the verse of the day walks through. Pieces separated or added after that order
   /// was fixed (number 436 and everything after 490) stay out of it, so no day's verse moves or repeats.
-  static bool inDailyOrder(Poem p) => p.lines.isNotEmpty && p.lines.first.length == 2 && p.flags.isEmpty && p.id <= 490 && p.id != 436;
+  static bool inDailyOrder(Poem p) => p.lines.isNotEmpty && p.lines.first.length == 2 && p.origFlags.isEmpty && p.id <= 490 && p.id != 436;
 
   static int chapterNamed(String name) => chapters.indexWhere((c) => c.name == name);
 

@@ -559,7 +559,7 @@ class _MyBackgroundScreenState extends State<MyBackgroundScreen> {
       appBar: AppBar(title: const Text('صورتي')),
       body: !c.signedIn
           ? const EmptyNote(Icons.lock_outline_rounded, 'ادخل بحسابك لتضيف صورتك.')
-          : ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 140), children: [
+          : ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(16, 4, 16, 140)), children: [
               SoftCard(
                 padding: const EdgeInsets.all(16),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -746,7 +746,7 @@ class _PendingBackgroundsScreenState extends State<PendingBackgroundsScreen> {
               ? const Center(child: CircularProgressIndicator())
               : l.isEmpty
                   ? const EmptyNote(Icons.image_outlined, 'لا صور تنتظر المراجعة.')
-                  : ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 140), children: [
+                  : ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(16, 4, 16, 140)), children: [
                       Text('الخلفيات التي أرسلها القرّاء. لا تظهر صورة لأحد حتى تُقبل هنا.', style: TextStyle(color: C.muted(context), height: 1.6)),
                       const SizedBox(height: 10),
                       for (final x in l)

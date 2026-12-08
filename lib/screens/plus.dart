@@ -63,14 +63,14 @@ class _PlusScreenState extends State<PlusScreen> {
       (Icons.manage_search_rounded, 'من قائل هذا البيت؟', 'الصق بيتاً أو قصيدة فيُعرف قائلها بدقة مع المصدر'),
       (Icons.menu_book_rounded, 'الشروح الكاملة', 'شرح الأبيات من كتب الشُّرّاح ومعاجم اللغة، مع المصدر والصفحة'),
       (Icons.school_outlined, 'اختبارات بلا حد للمعلّم', 'اختبر طلابك كل يوم ما شئت، والمجاني اختبار واحد في اليوم'),
-      (Icons.mark_email_unread_outlined, 'راسل المطوّر', 'عشرون رسالة في اليوم، والمجاني ثلاث رسائل'),
+      (Icons.mark_email_unread_outlined, 'راسلنا', 'عشرون رسالة في اليوم، والمجاني ثلاث رسائل'),
       (Icons.palette_outlined, 'ألوان حصرية لبطاقات الأبيات', 'ليل، وزمرد، وعقيق، وألوان أخرى'),
       (Icons.folder_copy_outlined, 'مجموعات بلا حد', 'أنشئ من المجموعات ما تشاء'),
       (Icons.favorite_rounded, 'إثراء الديوان', 'اشتراكك يدعم توثيق النصوص وتصحيح نسبتها وإضافة شعراء جدد'),
     ];
     return Scaffold(
       appBar: AppBar(),
-      body: ListView(padding: const EdgeInsets.fromLTRB(20, 0, 20, 40), children: [
+      body: ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(20, 0, 20, 40)), children: [
         Icon(Icons.workspace_premium_rounded, size: 46, color: C.accent(context)),
         Center(child: Text('منتقيات+', style: TextStyle(fontFamily: verseFont, fontSize: 44, fontWeight: FontWeight.w700, color: C.ink(context)))),
         const SizedBox(height: 14),
@@ -201,7 +201,7 @@ class DesignPreviewScreen extends StatelessWidget {
     ];
     return Scaffold(
       appBar: AppBar(title: const Text('معاينة تصميم الكتاب')),
-      body: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 40), children: [
+      body: ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(16, 0, 16, 40)), children: [
         if (fromPay)
           Container(
             margin: const EdgeInsets.only(bottom: 12),

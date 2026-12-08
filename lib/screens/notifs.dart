@@ -199,7 +199,7 @@ class _NotifsScreenState extends State<NotifsScreen> {
               builder: (context, snap) {
                 if (snap.connectionState != ConnectionState.done) return const Center(child: CircularProgressIndicator());
                 final nothingNew = nf + nl + nt + nr.length + nw.length + Notifs.forumNew == 0;
-                return ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 40), children: [
+                return ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(16, 0, 16, 40)), children: [
                   Row(children: [
                     Expanded(child: _count(context, Icons.people_outline_rounded, 'المتابعون', Notifs.followers, nf, () => push(context, FollowListScreen(title: 'المتابِعون', load: () => c.followers(c.uid))))),
                     const SizedBox(width: 10),

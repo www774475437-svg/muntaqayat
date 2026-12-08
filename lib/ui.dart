@@ -2,6 +2,8 @@ import 'package:flutter/cupertino.dart' show CupertinoPageTransitionsBuilder;
 import 'package:flutter/material.dart';
 
 import 'data.dart';
+import 'screens/newstuff.dart' show tagsSheet;
+import 'services/cloud.dart';
 
 /// Colours of «منتقيات الشعر»: warm paper with a terracotta ink.
 /// A colour set chosen in the settings. The first one is the app as it has always been;
@@ -71,6 +73,11 @@ ThemeData buildTheme(Brightness b) {
     ),
   );
 }
+
+/// A page's own padding plus the room the floating bar needs under its last item,
+/// so pages run under the bar and nothing at their end is cut or hidden by it.
+EdgeInsetsGeometry pagePad(BuildContext context, EdgeInsetsGeometry base) =>
+    base.add(EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom));
 
 void toast(BuildContext context, String text) {
   ScaffoldMessenger.of(context)
@@ -194,22 +201,19 @@ class VerseLines extends StatelessWidget {
 
 /// The card used in lists and grids: first verse + poet + details.
 /// The red marks shown at the bottom of cards: «بلا تشكيل» when the text has no harakat, plus the poem's own flags.
-List<String> cardMarks(Poem p) {
-  final text = p.lines.expand((l) => l).join(' ');
-  final noHarakat = !RegExp('[\u064B-\u0652]').hasMatch(text);
-  return [if (noHarakat) 'بلا تشكيل', ...p.flags];
-}
+List<String> cardMarks(Poem p) => p.flags;
 
 class MarkChips extends StatelessWidget {
   final List<String> marks;
-  const MarkChips(this.marks, {super.key});
+  final bool big;
+  const MarkChips(this.marks, {super.key, this.big = false});
   @override
   Widget build(BuildContext context) => Wrap(spacing: 6, runSpacing: 6, children: [
         for (final m in marks)
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+            padding: EdgeInsets.symmetric(horizontal: big ? 10 : 8, vertical: big ? 4 : 2),
             decoration: BoxDecoration(color: const Color(0x1AB3261E), borderRadius: BorderRadius.circular(20), border: Border.all(color: const Color(0xFFB3261E))),
-            child: Text(m, style: const TextStyle(fontSize: 12, color: Color(0xFFB3261E), fontWeight: FontWeight.w700)),
+            child: Text(m, style: TextStyle(fontSize: big ? 13 : 12, color: const Color(0xFFB3261E), fontWeight: FontWeight.w700)),
           ),
       ]);
 }
@@ -260,7 +264,8 @@ class PoemCard extends StatelessWidget {
               maxLines: 1, overflow: TextOverflow.ellipsis),
           if (cardMarks(poem).isNotEmpty) ...[
             const SizedBox(height: 8),
-            MarkChips(cardMarks(poem)),
+            // whoever may change the marks taps them, here as inside the piece
+            GestureDetector(onTap: Cloud.i.canTag ? () => tagsSheet(context, poem) : null, child: MarkChips(cardMarks(poem))),
           ],
         ]),
       ),
@@ -390,7 +395,7 @@ class StatusBadge extends StatelessWidget {
   const StatusBadge(this.status, {super.key});
   @override
   Widget build(BuildContext context) {
-    final ok = status == 'ثابت';
+    final ok = status == 'ثابت' || status == 'ثابت النسبة';
     final c = ok ? const Color(0xFF2F6B4F) : const Color(0xFFB7791F);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
@@ -398,7 +403,7 @@ class StatusBadge extends StatelessWidget {
       child: Row(mainAxisSize: MainAxisSize.min, children: [
         Icon(ok ? Icons.verified_rounded : Icons.help_outline_rounded, size: 15, color: c),
         const SizedBox(width: 4),
-        Text(ok ? 'ثابت النسبة' : 'يُنسب', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: c)),
+        Text(ok ? 'ثابت النسبة' : status, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: c)),
       ]),
     );
   }

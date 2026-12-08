@@ -25,7 +25,7 @@ class FirebaseUsageScreen extends StatelessWidget {
       appBar: AppBar(title: const Text('استهلاك Firebase')),
       body: !Cloud.i.isDev
           ? const EmptyNote(Icons.lock_outline_rounded, 'هذه الصفحة للمطوّر.')
-          : ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 140), children: [
+          : ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(16, 0, 16, 140)), children: [
               SoftCard(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text('المجاني في اليوم', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: C.ink(context))),

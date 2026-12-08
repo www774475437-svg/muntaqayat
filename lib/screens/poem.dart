@@ -153,7 +153,7 @@ Future<void> quoteSheet(BuildContext context, Poem p, int verse) async {
               ),
               Flexible(
                 child: SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
+                  padding: pagePad(context, const EdgeInsets.fromLTRB(14, 0, 14, 8)),
                   child: Column(children: [
                     for (final i in shown)
                       Padding(
@@ -240,7 +240,8 @@ class _PoemScreenState extends State<PoemScreen> {
     LikeCounts.i.watch('${p.id}');
     return ListenableBuilder(listenable: Listenable.merge([Store.i, LikeCounts.i]), builder: (context, _) => Scaffold(
       body: SafeArea(
-        child: ListView(padding: const EdgeInsets.only(bottom: 60), children: [
+        bottom: false,
+        child: ListView(padding: pagePad(context, const EdgeInsets.only(bottom: 60)), children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(14, 8, 14, 6),
             child: Row(children: [
@@ -278,17 +279,23 @@ class _PoemScreenState extends State<PoemScreen> {
             padding: const EdgeInsets.fromLTRB(22, 18, 22, 0),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               ListenBar(poem: p),
-              InkWell(
-                onTap: () => openPoet(context, p.poet),
-                child: Text(p.poet,
-                    style: TextStyle(
-                      fontSize: 20,
-                      color: C.accent(context),
-                      decoration: TextDecoration.underline,
-                      decorationStyle: TextDecorationStyle.dashed,
-                      decorationColor: C.accent(context).withValues(alpha: 0.5),
-                    )),
-              ),
+              Row(children: [
+                Flexible(
+                  child: InkWell(
+                    onTap: () => openPoet(context, p.poet),
+                    child: Text(p.poet,
+                        style: TextStyle(
+                          fontSize: 20,
+                          color: C.accent(context),
+                          decoration: TextDecoration.underline,
+                          decorationStyle: TextDecorationStyle.dashed,
+                          decorationColor: C.accent(context).withValues(alpha: 0.5),
+                        )),
+                  ),
+                ),
+                // «تحرير» beside the name, for the developer and the editing supervisors
+                if (Cloud.i.canEditPoems) EditPencil(edited: Store.i.edits.containsKey('p:${p.id}'), onTap: () => push(context, EditPieceScreen.poem(p))),
+              ]),
               const SizedBox(height: 6),
               Text(Ar.verses(p.verseCount), style: TextStyle(fontSize: 15.5, color: C.muted(context))),
               const SizedBox(height: 4),
@@ -296,12 +303,7 @@ class _PoemScreenState extends State<PoemScreen> {
 
                 Padding(
                   padding: const EdgeInsets.only(top: 8),
-                  child: Wrap(spacing: 6, runSpacing: 6, children: [
-                    if (p.fromBook) const MarkBadge.book(),
-                    if (p.anyVerified) const MarkBadge.verified(),
-                    if (p.status.isNotEmpty) StatusBadge(p.status),
-                    if (p.src == 'add') const Tag('من خارج الكتاب'),
-                  ]),
+                  child: PieceMarks(p),
                 ),
               if (p.poetNote.isNotEmpty)
                 Padding(
@@ -339,7 +341,12 @@ class _PoemScreenState extends State<PoemScreen> {
                         padding: const EdgeInsets.fromLTRB(18, 10, 6, 14),
                         child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                           if (_sel.contains(i)) Padding(padding: const EdgeInsetsDirectional.only(end: 6, top: 6), child: Icon(Icons.check_circle_rounded, color: C.accent(context), size: 20)),
-                          Expanded(child: VerseLines(p.lines[i], size: 27, number: p.lines.length > 1 ? i + 1 : null)),
+                          Expanded(
+                            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                              VerseLines(p.lines[i], size: 27, number: p.lines.length > 1 ? i + 1 : null),
+                              if (Store.i.developer && p.hiddenVerse(i + 1)) HiddenByLine('p:${p.id}:${i + 1}'),
+                            ]),
+                          ),
                           if (!Store.i.developer && p.verifiedVerse(i + 1))
                             const Padding(
                               padding: EdgeInsets.only(top: 10),
@@ -667,7 +674,7 @@ class _PoemScreenState extends State<PoemScreen> {
                     child: ConstrainedBox(
                       constraints: const BoxConstraints(maxWidth: 330),
                       child: SingleChildScrollView(
-                        padding: const EdgeInsets.symmetric(vertical: 10),
+                        padding: pagePad(context, const EdgeInsets.symmetric(vertical: 10)),
                         child: Column(mainAxisSize: MainAxisSize.min, children: [
                           row(Icons.copy_all_rounded, 'نسخ المقطع كاملاً', () => copySheet(context, p.shown, of: p)),
                           row(Icons.check_circle_outline_rounded, 'تحديد الأبيات', () => toast(context, 'اضغط مطوّلاً على كل بيت تريده، ثم زر المشاركة أسفل الشاشة')),
@@ -1100,7 +1107,7 @@ class _ShareCardScreenState extends State<ShareCardScreen> {
     final verses = <Widget>[];
     for (var vi = 0; vi <= lastVerse; vi++) {
       final line = widget.lines[vi];
-      verses.add(Column(crossAxisAlignment: CrossAxisAlignment.end, mainAxisSize: MainAxisSize.min, children: [
+      verses.add(Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
         for (var hi = 0; hi < line.length; hi++)
           Padding(
             padding: EdgeInsetsDirectional.only(start: hi == 1 ? size * 2 : 0, top: 4, bottom: 4),
@@ -1116,7 +1123,7 @@ class _ShareCardScreenState extends State<ShareCardScreen> {
     }
     return Scaffold(
       appBar: AppBar(title: const Text('مشاركة صورة')),
-      body: ListView(padding: const EdgeInsets.all(18), children: [
+      body: ListView(padding: pagePad(context, const EdgeInsets.all(18)), children: [
         Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 420),
@@ -1138,7 +1145,8 @@ class _ShareCardScreenState extends State<ShareCardScreen> {
                         padding: const EdgeInsets.all(14),
                         decoration: BoxDecoration(color: s.bg, borderRadius: BorderRadius.circular(24)),
                         child: Container(
-                          clipBehavior: Clip.hardEdge,
+                          // a clip needs a decoration to follow: without the frame there is none to clip to
+                          clipBehavior: frame ? Clip.hardEdge : Clip.none,
                           decoration: frame
                               ? BoxDecoration(border: Border.all(color: s.mark, width: 1.4), borderRadius: BorderRadius.circular(18))
                               : null,
@@ -1283,7 +1291,7 @@ class _MemorizeScreenState extends State<MemorizeScreen> {
     final lines = widget.poem.lines;
     return Scaffold(
       appBar: AppBar(title: const Text('وضع الحفظ')),
-      body: ListView(padding: const EdgeInsets.fromLTRB(18, 0, 18, 40), children: [
+      body: ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(18, 0, 18, 40)), children: [
         Text('اقرأ الشطر الأول وحاول تذكّر الثاني، ثم اضغط عليه لتراه.', style: TextStyle(fontSize: 15, color: C.muted(context), height: 1.6)),
         const SizedBox(height: 14),
         for (var i = 0; i < lines.length; i++)
@@ -1334,7 +1342,7 @@ class RemoveMarkScreen extends StatelessWidget {
         final plus = Cloud.i.plus;
         return Scaffold(
           appBar: AppBar(title: const Text('إزالة الإضافات')),
-          body: ListView(padding: const EdgeInsets.all(16), children: [
+          body: ListView(padding: pagePad(context, const EdgeInsets.all(16)), children: [
             Text('عند النسخ تُضاف الفاصلة والنقطة والريشة في آخر النص، كما في المثال.',
                 style: TextStyle(fontSize: 15, color: C.ink(context))),
             const SizedBox(height: 12),

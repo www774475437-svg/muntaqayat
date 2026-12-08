@@ -144,14 +144,14 @@ class _MarksScreenState extends State<MarksScreen> {
                     ? (dups.isEmpty
                         ? const EmptyNote(Icons.inbox_outlined, 'لا مكررات.')
                         : ListView.builder(
-                            padding: const EdgeInsets.fromLTRB(12, 8, 12, 40),
+                            padding: pagePad(context, const EdgeInsets.fromLTRB(12, 8, 12, 40)),
                             itemCount: dups.length,
                             itemBuilder: (context, i) => _dupCard(context, dups[i]),
                           ))
                     : rows.isEmpty
                     ? const EmptyNote(Icons.inbox_outlined, 'لا شيء هنا.')
                     : ListView.builder(
-                        padding: const EdgeInsets.fromLTRB(12, 8, 12, 40),
+                        padding: pagePad(context, const EdgeInsets.fromLTRB(12, 8, 12, 40)),
                         itemCount: rows.length,
                         itemBuilder: (context, i) {
                           final (p, v) = rows[i];

@@ -27,7 +27,7 @@ class PoemListScreen extends StatelessWidget {
       appBar: AppBar(title: Text(title)),
       body: poems.isEmpty
           ? const EmptyNote(Icons.menu_book_outlined, 'لا يوجد شيء هنا بعد.')
-          : ListView(padding: const EdgeInsets.only(bottom: 40), children: [
+          : ListView(padding: pagePad(context, const EdgeInsets.only(bottom: 40)), children: [
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 0, 20, 14),
                 child: Text(subtitle ?? Ar.selections(poems.length), style: TextStyle(fontSize: 15, color: C.muted(context))),
@@ -81,7 +81,7 @@ class _PoetScreenState extends State<PoetScreen> {
     final chapters = <String>{for (final p in poems) p.chapterName};
     return Scaffold(
       appBar: AppBar(),
-      body: ListView(padding: const EdgeInsets.only(bottom: 40), children: [
+      body: ListView(padding: pagePad(context, const EdgeInsets.only(bottom: 40)), children: [
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 20),
           child: Row(children: [
@@ -260,7 +260,7 @@ class _CountListBodyState extends State<_CountListBody> {
     final rows = q.isEmpty ? widget.rows : widget.rows.where((r) => Ar.norm(r.$1).contains(Ar.norm(q))).toList();
     return Scaffold(
       appBar: AppBar(title: Text(widget.title)),
-      body: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 40), children: [
+      body: ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(16, 0, 16, 40)), children: [
         if (widget.intro != null)
           Padding(
             padding: const EdgeInsets.fromLTRB(4, 0, 4, 14),
@@ -335,7 +335,7 @@ Widget rhymesScreen(BuildContext context) {
   final keys = counts.keys.toList()..sort((a, b) => order.indexOf(a).compareTo(order.indexOf(b)));
   return Scaffold(
     appBar: AppBar(title: const Text('القوافي')),
-    body: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 40), children: [
+    body: ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(16, 0, 16, 40)), children: [
       Padding(
         padding: const EdgeInsets.fromLTRB(4, 0, 4, 16),
         child: Text('على حرف الرويّ في آخر البيت (تقريبي).', style: TextStyle(fontSize: 15, color: C.muted(context))),
@@ -373,7 +373,7 @@ class ChaptersScreen extends StatelessWidget {
     }
     return Scaffold(
       appBar: AppBar(title: Text(section == null ? 'الأبواب' : Library.sections[section!])),
-      body: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 40), children: [
+      body: ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(16, 0, 16, 40)), children: [
         for (var s = 0; s < Library.sections.length; s++)
           if (section == null || section == s) ...[
             Padding(
@@ -488,7 +488,7 @@ class DiwanScreen extends StatelessWidget {
           final chapters = Library.chapters.where((c) => c.section == 2).toList();
           return Scaffold(
             appBar: AppBar(title: const Text('ديوان العلماء والصحابة')),
-            body: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 40), children: [
+            body: ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(16, 0, 16, 40)), children: [
               if (dev)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 14),
@@ -620,7 +620,7 @@ class _DiwanPickState extends State<DiwanPickScreen> {
                 child: list.isEmpty
                     ? Center(child: Text('لا يوجد هذا الاسم في التطبيق', style: TextStyle(color: C.muted(context))))
                     : ListView.builder(
-                        padding: const EdgeInsets.only(bottom: 40),
+                        padding: pagePad(context, const EdgeInsets.only(bottom: 40)),
                         itemCount: list.length,
                         itemBuilder: (context, i) {
                           final part = Store.i.diwanOf(list[i]);

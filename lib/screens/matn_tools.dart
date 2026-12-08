@@ -36,7 +36,7 @@ class MemoryMapScreen extends StatelessWidget {
           }
           return Scaffold(
             appBar: AppBar(title: const Text('خريطة الحفظ')),
-            body: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 40), children: [
+            body: ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(16, 0, 16, 40)), children: [
               Text(matn.title, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: C.accent(context))),
               const SizedBox(height: 10),
               Wrap(spacing: 14, runSpacing: 6, children: [
@@ -166,7 +166,7 @@ class _ListenScreenState extends State<ListenScreen> {
     final n = m.lines.length.toDouble();
     return Scaffold(
       appBar: AppBar(title: const Text('استمع وردّد')),
-      body: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 40), children: [
+      body: ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(16, 0, 16, 40)), children: [
         Text('يقرأ الجوال كل بيت مرات تختارها وأنت تردّد معه، ويُضاء البيت الذي يُقرأ. وحين تُضاف التسجيلات الصوتية بالقراءة الصحيحة تحلّ محلّ صوت الجوال.',
             style: TextStyle(color: C.muted(context), height: 1.6)),
         const SizedBox(height: 12),
@@ -403,7 +403,7 @@ class _CertificateScreenState extends State<CertificateScreen> {
     final score = Store.i.best[m.id] ?? 0;
     return Scaffold(
       appBar: AppBar(title: const Text('شهادة إتمام الحفظ')),
-      body: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 40), children: [
+      body: ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(16, 0, 16, 40)), children: [
         if (!ready)
           Container(
             margin: const EdgeInsets.only(bottom: 12),

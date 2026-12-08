@@ -134,7 +134,7 @@ class _ProverbQuizScreenState extends State<ProverbQuizScreen> {
       ]),
       body: qs == null
           ? const Center(child: CircularProgressIndicator())
-          : ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 120), children: [
+          : ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(16, 8, 16, 120)), children: [
               Text('ثلاثة أسئلة كل يوم من «مجمع الأمثال» للميداني، ولكل سؤال محاولتان. ثم المثل وشرحه وقصته من الكتاب.', style: TextStyle(fontSize: 15, height: 1.7, color: C.muted(context))),
               const SizedBox(height: 14),
               for (var i = 0; i < qs.length; i++) ...[
@@ -290,7 +290,7 @@ class MathalScreen extends StatelessWidget {
           ),
           IconButton(tooltip: 'مشاركة', icon: const Icon(Icons.ios_share_rounded), onPressed: () => Share.share(_shareText)),
         ]),
-        body: ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 120), children: [
+        body: ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(16, 8, 16, 120)), children: [
           SoftCard(padding: const EdgeInsets.all(18), child: MathalBody(m)),
         ]),
       );
@@ -356,7 +356,7 @@ class _MajmaScreenState extends State<MajmaScreen> {
                 child: shown.isEmpty
                     ? const EmptyNote(Icons.search_off_rounded, 'لا مثل بهذا اللفظ.')
                     : ListView.builder(
-                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 120),
+                        padding: pagePad(context, const EdgeInsets.fromLTRB(16, 0, 16, 120)),
                         itemCount: shown.length,
                         itemBuilder: (context, i) {
                           final m = shown[i];

@@ -112,7 +112,7 @@ class _KhatmaScreenState extends State<KhatmaScreen> {
       for (final r in Recitals.i.shown)
         if (linesOf(r).length >= 4 && (key.isEmpty || Ar.norm('${r.title} ${r.poet}').contains(key))) r
     ];
-    return ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 140), children: [
+    return ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(16, 0, 16, 140)), children: [
       SoftCard(
         child: Text(
           'اختر قصيدة مسموعة، فيقسمها التطبيق على سبعة أيام: كل يوم مقطع تسمعه وتكرّره حتى تحفظه. إذا أتممت السبعة كُتبت القصيدة في ختماتك.',
@@ -165,7 +165,7 @@ class _KhatmaScreenState extends State<KhatmaScreen> {
     final parts = lines.length < 7 ? lines.length : 7;
     final per = (lines.length / parts).ceil();
     final day = (Khatma.today - k.startDay).clamp(0, parts - 1);
-    return ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 140), children: [
+    return ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(16, 0, 16, 140)), children: [
       SoftCard(
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(r.title, style: TextStyle(fontFamily: verseFont, fontSize: 21, height: 1.6, color: C.ink(context))),
@@ -320,7 +320,7 @@ class _VoteScreenState extends State<VoteScreen> {
       appBar: AppBar(title: const Text('قصيدة الغد')),
       body: ListenableBuilder(
         listenable: LikeCounts.i,
-        builder: (context, _) => ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 140), children: [
+        builder: (context, _) => ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(16, 0, 16, 140)), children: [
           Text('اختيار القرّاء اليوم', style: TextStyle(fontWeight: FontWeight.w800, color: C.ink(context))),
           const SizedBox(height: 8),
           SoftCard(
@@ -443,7 +443,7 @@ class UpcomingDaysScreen extends StatelessWidget {
             final now = DateTime.now();
             final skip = Store.i.daySkip;
             return ListView.builder(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 140),
+              padding: pagePad(context, const EdgeInsets.fromLTRB(16, 0, 16, 140)),
               itemCount: 201 + (skip.isEmpty ? 0 : 1),
               itemBuilder: (context, i) {
                 if (i == 0) {

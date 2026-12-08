@@ -13,6 +13,7 @@ import '../services/cloud.dart';
 import '../ui.dart';
 import 'cloud_ui.dart';
 import 'lists.dart';
+import 'newstuff.dart' show RedLine;
 import 'pics.dart';
 import 'qawafi.dart' show MiniTitles, Monogram;
 
@@ -1134,6 +1135,8 @@ class _ForumScreenState extends State<ForumScreen> {
               ];
               _shown = list;
               return Column(children: [
+                // stays at the top for everyone; no one can remove it
+                const RedLine('الرسائل هنا معروضة للجميع، ويراها المطوّر والمشرفون، فالتزموا الأدب وعدم المخالفة.'),
                 if (searching)
                   Padding(
                     padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
@@ -1661,7 +1664,7 @@ class ForumStaffScreen extends StatelessWidget {
         final left = f.open && f.state['auto'] != false ? Forum._n(f.state['openUntil']) - Forum._now : 0;
         return Scaffold(
           appBar: AppBar(title: const Text('إشراف المنتدى')),
-          body: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 40), children: [
+          body: ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(16, 0, 16, 40)), children: [
             const SectionTitle('المراجعة'),
             _row(context, Icons.hourglass_top_rounded, 'بانتظار الموافقة', 'رسائل من وُضعوا تحت المراقبة', () => push(context, const ForumListScreen(id: 'pending', title: 'بانتظار الموافقة'))),
             _row(context, Icons.help_outline_rounded, 'مشكوك فيها', 'أُرسلت، وفيها رقم طويل أو كلمة من القائمة', () => push(context, const ForumListScreen(id: 'sus', title: 'مشكوك فيها'))),
@@ -1796,7 +1799,7 @@ class _ForumListScreenState extends State<ForumListScreen> {
           if (snap.connectionState != ConnectionState.done) return const Center(child: CircularProgressIndicator());
           final list = snap.data ?? [];
           if (list.isEmpty) return Center(child: Text('لا شيء هنا.', style: TextStyle(color: C.muted(context))));
-          return ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 40), children: [
+          return ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(16, 0, 16, 40)), children: [
             for (final m in list)
               Padding(
                 padding: const EdgeInsets.only(bottom: 10),

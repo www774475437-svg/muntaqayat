@@ -19,7 +19,7 @@ class MutunScreen extends StatelessWidget {
           final due = Store.i.dueAll;
           return Scaffold(
             appBar: AppBar(title: const Text('متون طالب العلم وقصائده')),
-            body: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 40), children: [
+            body: ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(16, 0, 16, 40)), children: [
               Text('منظومات علماء السنة للحفظ والمراجعة: احفظ وِردك كل يوم، وراجع ما حفظت، واختبر نفسك كتابةً.',
                   style: TextStyle(fontSize: 15, color: C.muted(context), height: 1.6)),
               if (due > 0)
@@ -411,7 +411,7 @@ class _WirdScreenState extends State<WirdScreen> {
       appBar: AppBar(title: Text(widget.review ? 'مراجعة ما حفظت' : 'وِرد اليوم')),
       body: items.isEmpty
           ? const EmptyNote(Icons.celebration_rounded, 'أتممتَ حفظ المنظومة كلها، بارك الله فيك! راجعها واختبر نفسك.')
-          : ListView(padding: const EdgeInsets.fromLTRB(18, 0, 18, 40), children: [
+          : ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(18, 0, 18, 40)), children: [
               if (!widget.review)
                 Row(children: [
                   Expanded(child: Text('عدد أبيات الوِرد:', style: TextStyle(color: C.muted(context)))),
@@ -540,7 +540,7 @@ class _TestSetupScreenState extends State<TestSetupScreen> {
     final n = widget.matn.lines.length.toDouble();
     return Scaffold(
       appBar: AppBar(title: const Text('اختبار كتابة')),
-      body: ListView(padding: const EdgeInsets.fromLTRB(18, 0, 18, 40), children: [
+      body: ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(18, 0, 18, 40)), children: [
         Text('طريقة الاختبار', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: C.ink(context))),
         RadioListTile(value: TestMode.half, groupValue: mode, onChanged: (v) => setState(() => mode = v!), title: const Text('شطر ظاهر وشطر مخفي')),
         RadioListTile(value: TestMode.alternate, groupValue: mode, onChanged: (v) => setState(() => mode = v!), title: const Text('بيت ظاهر وبيت مخفي')),
@@ -683,7 +683,7 @@ class _WritingTestScreenState extends State<WritingTestScreen> {
     final (r, t) = checked ? _score : (0, 0);
     return Scaffold(
       appBar: AppBar(title: Text('اختبار: ${widget.matn.title}')),
-      body: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 40), children: [
+      body: ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(16, 0, 16, 40)), children: [
         if (checked)
           SoftCard(
             margin: const EdgeInsets.only(bottom: 14),

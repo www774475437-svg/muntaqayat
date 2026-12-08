@@ -43,7 +43,7 @@ class _BoardsScreenState extends State<BoardsScreen> {
     final r = sections[section].$2[choice];
     return Scaffold(
       appBar: AppBar(title: const Text('المتصدرون')),
-      body: ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 40), children: [
+      body: ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(16, 8, 16, 40)), children: [
         Text('تُقرأ الصدارة مرة في اليوم.', style: TextStyle(height: 1.7, color: C.muted(context))),
         const SizedBox(height: 12),
         SegmentedButton<int>(
@@ -140,7 +140,7 @@ class FieldBoardScreen extends StatelessWidget {
           builder: (context, snap) {
             if (snap.connectionState != ConnectionState.done) return const Center(child: CircularProgressIndicator());
             final list = snap.data ?? <Doc>[];
-            return ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 40), children: [
+            return ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(16, 8, 16, 40)), children: [
               Text('تُقرأ الصدارة مرة في اليوم.', style: TextStyle(color: C.muted(context))),
               const SizedBox(height: 10),
               if (list.isEmpty) const EmptyNote(Icons.emoji_events_outlined, 'لا نتائج بعد في هذه الصدارة.'),

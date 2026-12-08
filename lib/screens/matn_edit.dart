@@ -240,7 +240,7 @@ class _MatnEditState extends State<MatnEditScreen> {
     final r = await Navigator.of(context).push<List<List<String>>>(MaterialPageRoute(
       builder: (_) => Scaffold(
         appBar: AppBar(title: Text(replace ? 'استبدال النص كله' : 'إضافة أبيات')),
-        body: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 30), children: [
+        body: ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(16, 0, 16, 30)), children: [
           Text(
             replace
                 ? 'الصق هنا المنظومة كلها (مشكولة مثلاً) بالهيئة نفسها التي ينسخها زر «انسخ النص كله»: كل بيت في سطرين (الصدر ثم العجز)، وبين كل بيتين سطر فارغ. إن طابق عدد الأبيات عددها الآن بقي كل بيت في مكانه.'
