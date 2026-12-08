@@ -74,6 +74,17 @@ unless proj.targets.any? { |t| t.name == 'VerseWidget' }
   # there to see that the phone app has a watch companion and build it for the watch.
   a = proj.new_target(:application, 'MuntaqayatWatch', :watchos, '9.0')
   add_sources(proj, a, 'MuntaqayatWatch', ['MuntaqayatWatchApp.swift', 'Info.plist', 'Amiri-Regular.ttf'])
+  # the watch's icon, from the app's own (the App Store refuses a watch app without one)
+  assets = File.join(ios, 'MuntaqayatWatch/Assets.xcassets')
+  FileUtils.mkdir_p("#{assets}/AppIcon.appiconset")
+  File.write("#{assets}/Contents.json", '{"info":{"author":"xcode","version":1}}')
+  File.write("#{assets}/AppIcon.appiconset/Contents.json",
+             '{"images":[{"filename":"icon.png","idiom":"universal","platform":"watchos","size":"1024x1024"}],"info":{"author":"xcode","version":1}}')
+  src = File.join(ios, 'Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-1024x1024@1x.png')
+  src = File.join(root, 'tool/launcher/main_icon.png') unless File.exist?(src)
+  system('sips', '-s', 'format', 'png', '-z', '1024', '1024', src, '--out', "#{assets}/AppIcon.appiconset/icon.png") || raise('watch icon not made')
+  wg = proj.main_group.find_subpath('MuntaqayatWatch', false)
+  a.add_resources([wg.new_reference('Assets.xcassets')])
   settings(a, gen, {
     'PRODUCT_BUNDLE_IDENTIFIER' => "#{BUNDLE}.watchkitapp",
     'PRODUCT_NAME' => 'MuntaqayatWatch',
@@ -84,7 +95,8 @@ unless proj.targets.any? { |t| t.name == 'VerseWidget' }
     'WATCHOS_DEPLOYMENT_TARGET' => '9.0',
     'TARGETED_DEVICE_FAMILY' => '4',
     'SKIP_INSTALL' => 'YES',
-    'ASSETCATALOG_COMPILER_APPICON_NAME' => '',
+    'ASSETCATALOG_COMPILER_APPICON_NAME' => 'AppIcon',
+    'ALLOW_TARGET_PLATFORM_SPECIALIZATION' => 'NO',
     'LD_RUNPATH_SEARCH_PATHS' => '$(inherited) @executable_path/Frameworks',
   }.merge(SIGN ? {'PROVISIONING_PROFILE_SPECIFIER' => 'Muntaqayat Watch', 'CODE_SIGN_IDENTITY' => 'Apple Distribution'} : {}))
 
@@ -119,6 +131,14 @@ e['com.apple.security.application-groups'] = ["group.#{BUNDLE}"]
 Xcodeproj::Plist.write_to_path(e, ent)
 
 proj.save
+
+# the App Store file carries the three profiles
+if SIGN
+  Xcodeproj::Plist.write_to_path({
+    'method' => 'app-store-connect', 'teamID' => TEAM, 'signingStyle' => 'manual', 'uploadSymbols' => true,
+    'provisioningProfiles' => {BUNDLE => 'Muntaqayat App Store', "#{BUNDLE}.VerseWidget" => 'Muntaqayat Widget', "#{BUNDLE}.watchkitapp" => 'Muntaqayat Watch'},
+  }, File.join(ios, 'ExportOptions.plist'))
+end
 
 # start the bridge to the watch when the app starts
 d = File.join(ios, 'Runner/AppDelegate.swift')

@@ -122,9 +122,14 @@ jobs:
           k = os.environ
           json.dump({"key_id": k["ASC_KEY_ID"], "issuer_id": k["ASC_ISSUER_ID"], "key": open(os.path.expanduser(f"~/.appstoreconnect/private_keys/AuthKey_{k['ASC_KEY_ID']}.p8")).read(), "in_house": False}, open(os.path.join(k["RUNNER_TEMP"], "asc.json"), "w"))
           PY
-            fastlane sigh --api_key_path "$RUNNER_TEMP/asc.json" --app_identifier com.muntaqayat.muntaqayat --provisioning_name "Muntaqayat App Store" --readonly true --output_path "$RUNNER_TEMP/pp" --filename appstore.mobileprovision
+            # the app, its widgets and its watch app: each its App Store profile, made again when its rights changed
             mkdir -p ~/Library/MobileDevice/Provisioning\ Profiles
-            cp "$RUNNER_TEMP/pp/appstore.mobileprovision" ~/Library/MobileDevice/Provisioning\ Profiles/
+            for pair in "com.muntaqayat.muntaqayat:Muntaqayat App Store" "com.muntaqayat.muntaqayat.VerseWidget:Muntaqayat Widget" "com.muntaqayat.muntaqayat.watchkitapp:Muntaqayat Watch"; do
+              BID="${pair%%:*}"; NAME="${pair#*:}"; F="$(echo "$BID" | tr . _).mobileprovision"
+              fastlane sigh --api_key_path "$RUNNER_TEMP/asc.json" --app_identifier "$BID" --provisioning_name "$NAME" --force --output_path "$RUNNER_TEMP/pp" --filename "$F"
+              UUID=$(/usr/libexec/PlistBuddy -c "Print :UUID" /dev/stdin <<< "$(security cms -D -i "$RUNNER_TEMP/pp/$F")")
+              cp "$RUNNER_TEMP/pp/$F" ~/Library/MobileDevice/Provisioning\ Profiles/$UUID.mobileprovision
+            done
             rm -f "$RUNNER_TEMP/asc.json"
             echo "on=1" >> "$GITHUB_OUTPUT"
             echo "Signing for the App Store"
@@ -142,6 +147,11 @@ jobs:
 
       - name: App icon
         run: dart run flutter_launcher_icons -f tool/launcher/ios_icons.yaml
+
+      - name: Widgets and the Apple Watch app
+        env:
+          SIGN: ${{ steps.sign.outputs.on }}
+        run: ruby tool/ios/add_targets.rb
 
       - name: Build (unsigned check)
         if: steps.sign.outputs.on != '1'
