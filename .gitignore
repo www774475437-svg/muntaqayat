@@ -3,5 +3,5 @@ build/
 .flutter-plugins
 .flutter-plugins-dependencies
 android/
-ios/
+/ios/
 tool/review_report.txt
