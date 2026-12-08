@@ -62,7 +62,8 @@ ver = vs["data"][0]["id"]
 print("version", VERSION, ver, vs["data"][0]["attributes"]["appStoreState"])
 
 # the Apple Watch screenshots (the build carries a watch app)
-TYPES = {(410, 502): "APP_WATCH_ULTRA", (396, 484): "APP_WATCH_SERIES_7", (312, 390): "APP_WATCH_SERIES_3"}
+# one Apple Watch size only: the store makes the others from it
+TYPES = {(410, 502): "APP_WATCH_ULTRA"}
 locs = api("GET", f"/v1/appStoreVersions/{ver}/appStoreVersionLocalizations")["data"]
 for loc in locs:
     sets = api("GET", f"/v1/appStoreVersionLocalizations/{loc['id']}/appScreenshotSets")["data"]
