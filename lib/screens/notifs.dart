@@ -267,7 +267,7 @@ class _NotifsScreenState extends State<NotifsScreen> {
                   if (nothingNew) Padding(padding: const EdgeInsets.symmetric(vertical: 10), child: Text('لا جديد منذ آخر مرة.', style: TextStyle(color: C.muted(context), fontSize: 15))),
                   if (nf > 0) _line(context, Icons.person_add_alt_1_outlined, 'تابعك ${Ar.num(nf)} منذ آخر مرة', () => push(context, FollowListScreen(title: 'المتابِعون', load: () => c.followers(c.uid)))),
                   if (nl > 0) _line(context, Icons.thumb_up_alt_outlined, 'نالت منشوراتك ${Ar.num(nl)} إعجاباً جديداً', () => push(context, QuotesScreen(of: c.uid, title: 'اقتباساتي'))),
-                  for (final m in nr) _line(context, Icons.mark_chat_read_outlined, 'ردّ عليك المطوّر: ${m['reply']}', () => push(context, const MessageDevScreen())),
+                  for (final m in nr) _line(context, Icons.mark_chat_read_outlined, 'وصلك ردّ في «راسلنا»: ${m['reply']}', () => push(context, const MessageDevScreen())),
                   if (nt > 0) _line(context, Icons.assignment_outlined, 'وصلك ${Ar.num(nt)} اختباراً جديداً', () => push(context, const StudentTestsScreen())),
                   for (final w in nw) _line(context, Icons.warning_amber_rounded, 'إنذار: ${w['text']}', null),
                   if (Forum.i.visible) ...[
