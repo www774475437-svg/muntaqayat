@@ -520,7 +520,7 @@ class BrowseEditScreen extends StatelessWidget {
               ),
               Expanded(
                 child: ReorderableListView(
-                  padding: pagePad(context, const EdgeInsets.only(bottom: 40)),
+                  padding: const EdgeInsets.only(bottom: 140),
                   onReorder: (from, to) {
                     final ids = [for (final x in list) x.id];
                     if (to > from) to--;
