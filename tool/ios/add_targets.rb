@@ -12,7 +12,7 @@ proj = Xcodeproj::Project.open(File.join(ios, 'Runner.xcodeproj'))
 runner = proj.targets.find { |t| t.name == 'Runner' }
 
 # the sources, beside Runner
-%w[VerseWidget Watch].each do |d|
+%w[VerseWidget MuntaqayatWatch].each do |d|
   FileUtils.mkdir_p(File.join(ios, d))
   Dir[File.join(__dir__, d, '*')].each { |f| FileUtils.cp(f, File.join(ios, d)) }
   FileUtils.cp(File.join(root, 'assets/fonts/Amiri-Regular.ttf'), File.join(ios, d))
@@ -70,13 +70,15 @@ unless proj.targets.any? { |t| t.name == 'VerseWidget' }
     'APPLICATION_EXTENSION_API_ONLY' => 'YES',
   }.merge(SIGN ? {'PROVISIONING_PROFILE_SPECIFIER' => 'Muntaqayat Widget', 'CODE_SIGN_IDENTITY' => 'Apple Distribution'} : {}))
 
-  # --- the watch app (one target, watchOS 9 and later)
+  # --- the watch app (one target, watchOS 9 and later). Its folder bears its name: Flutter looks for it
+  # there to see that the phone app has a watch companion and build it for the watch.
   a = proj.new_target(:application, 'MuntaqayatWatch', :watchos, '9.0')
-  add_sources(proj, a, 'Watch', ['MuntaqayatWatchApp.swift', 'Info.plist', 'Amiri-Regular.ttf'])
+  add_sources(proj, a, 'MuntaqayatWatch', ['MuntaqayatWatchApp.swift', 'Info.plist', 'Amiri-Regular.ttf'])
   settings(a, gen, {
     'PRODUCT_BUNDLE_IDENTIFIER' => "#{BUNDLE}.watchkitapp",
     'PRODUCT_NAME' => 'MuntaqayatWatch',
-    'INFOPLIST_FILE' => 'Watch/Info.plist',
+    'INFOPLIST_FILE' => 'MuntaqayatWatch/Info.plist',
+    'INFOPLIST_KEY_WKCompanionAppBundleIdentifier' => BUNDLE,
     'SDKROOT' => 'watchos',
     'WATCHOS_DEPLOYMENT_TARGET' => '9.0',
     'TARGETED_DEVICE_FAMILY' => '4',
