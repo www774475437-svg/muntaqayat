@@ -14,7 +14,7 @@ on:
 
 jobs:
   submit:
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - name: Subscriptions
@@ -23,7 +23,7 @@ jobs:
           ASC_ISSUER_ID: cdd9bda3-fcc0-46af-904a-266cb39164c7
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
         run: |
-          pip3 install --break-system-packages pyjwt cryptography requests >/dev/null 2>&1 || pip3 install pyjwt cryptography requests
+          pip3 install pyjwt cryptography requests >/dev/null
           python3 tool/asc_submit.py
       - name: The version to App Review
         env:
@@ -36,6 +36,7 @@ jobs:
           k = os.environ
           json.dump({"key_id": k["ASC_KEY_ID"], "issuer_id": k["ASC_ISSUER_ID"], "key": k["ASC_KEY_P8"], "in_house": False}, open(os.path.join(k["RUNNER_TEMP"], "asc.json"), "w"))
           PY
+          sudo gem install fastlane --no-document >/dev/null
           echo "# options come from the command line" > Deliverfile
           fastlane deliver --api_key_path "$RUNNER_TEMP/asc.json" --app_identifier com.muntaqayat.muntaqayat --platform ios \
             --app_version "${{ inputs.version }}" --build_number "${{ inputs.build }}" --skip_binary_upload true --skip_screenshots true \
