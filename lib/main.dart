@@ -9,6 +9,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'data.dart';
 import 'services/likes.dart';
 import 'services/review.dart';
+import 'services/pay.dart';
 import 'screens/about.dart' show AppGate;
 import 'screens/account.dart';
 import 'screens/browse.dart';
@@ -42,6 +43,8 @@ Future<void> main() async {
   // a background picture waiting on this phone leaves once its batch time has come
   Future.delayed(const Duration(seconds: 20), Vault.tick);
   Future.delayed(const Duration(seconds: 6), Recitals.i.load);
+  // the store's word on a subscription (a renewal, or a payment finished while the app was closed)
+  Future.delayed(const Duration(seconds: 8), Pay.i.start);
   // accepted recitations of readers (from the storage repository), and one of mine waiting to leave
   Future.delayed(const Duration(seconds: 9), Voices.i.load);
   Future.delayed(const Duration(seconds: 25), Voices.tick);

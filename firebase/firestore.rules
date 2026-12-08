@@ -128,7 +128,7 @@ service cloud.firestore {
     // المنتدى: رسائل كل يوم في سجلّ واحد. يكتب فيه من يُسمح له الآن، والمشرفون («منتدى») يديرونه.
     function fState() { return get(/databases/$(database)/documents/forum/state).data; }
     function fMod() { return can('منتدى'); }
-    function fPlus() { return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('plus', false) == true; }
+    function fPlus() { return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('plus', false) == true || get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('paid', {}).get('until', 0) > request.time.toMillis(); }
     function fMaySend() {
       return signedIn() && request.time.toMillis() < fState().get('openUntil', 0)
         && !(request.auth.uid in fState().get('banned', []))

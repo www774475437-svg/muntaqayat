@@ -58,7 +58,7 @@ String flagOf(String country) => countries.where((c) => c.$2 == country).map((c)
 String markOf(Map u) {
   final g = u['grants'];
   if (g is Map && g['dev'] == true) return 'gold';
-  return u['plus'] == true ? 'blue' : '';
+  return Cloud.isPlus(u) ? 'blue' : '';
 }
 
 List<String> titlesOf(Map u) {
@@ -1778,7 +1778,7 @@ class _MemberScreenState extends State<MemberScreen> {
       const SizedBox(height: 10),
       Wrap(alignment: WrapAlignment.center, crossAxisAlignment: WrapCrossAlignment.center, spacing: 8, runSpacing: 6, children: [
         if (posts.any((p) => p['kind'] == 'own')) _badge(context, Icons.history_edu_rounded, 'شاعر', const Color(0xFFB08A3E)),
-        if (u['plus'] == true) _badge(context, Icons.workspace_premium_outlined, 'مشترك', const Color(0xFF2F6B4F)),
+        if (Cloud.isPlus(u)) _badge(context, Icons.workspace_premium_outlined, 'مشترك', const Color(0xFF2F6B4F)),
         if (u['points'] != null) RankBadge(_n(u['points']), small: true),
         if (joined is num)
           Text('عضو منذ ${_since(joined.toInt())}', style: TextStyle(fontSize: 13.5, color: C.muted(context))),

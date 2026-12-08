@@ -771,7 +771,8 @@ class Store extends ChangeNotifier {
   /// switch is on, or he is a subscriber already. Off means no locks, no «للمشتركين» anywhere.
   /// On iPhone nothing is sold yet (Apple allows payment only through the App Store), so the
   /// subscription stays out of sight there whatever the switch says.
-  bool get plusVisible => (plusOn && (kIsWeb || defaultTargetPlatform != TargetPlatform.iOS)) || plusUser;
+  // shown when the developer turns it on, on every phone (the payment is the store's own); subscribers always see it
+  bool get plusVisible => plusOn || plusUser;
 
   /// «مسودّاتي»: the reader's own poems kept on the phone before he publishes them.
   List<Map<String, dynamic>> drafts = [];

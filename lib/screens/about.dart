@@ -14,7 +14,7 @@ import '../ui.dart';
 import 'today.dart' show apkUrl;
 
 /// The version name of this build; kept the same as the one in pubspec.yaml.
-const appVersion = '1.7.8';
+const appVersion = '1.7.9';
 
 /// The app's number in Apple's store.
 const appStoreId = '6840247268';

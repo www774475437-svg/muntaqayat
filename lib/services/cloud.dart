@@ -649,7 +649,25 @@ class Cloud extends ChangeNotifier {
   int _count(String k) => _p.getInt(_dayKey(k)) ?? 0;
   void _bump(String k) => _p.setInt(_dayKey(k), _count(k) + 1);
   int get quotesLeft => 10 - _count('q');
-  bool get plus => profile['plus'] == true;
+  bool get plus => isPlus(profile);
+
+  /// A subscriber: given it by the developer, or paid in the store and still running.
+  static bool isPlus(Map u) => u['plus'] == true || (u['paid'] is Map && (((u['paid'] as Map)['until'] as num?) ?? 0) > DateTime.now().millisecondsSinceEpoch);
+
+  /// What the store said of this reader's subscription: kept on his own record (the server rules let him write
+  /// only this), never shortened by an older report.
+  Future<void> setPaid(String store, String id, int until, {bool fresh = false}) async {
+    if (!signedIn) return;
+    final was = profile['paid'] is Map ? (((profile['paid'] as Map)['until'] as num?) ?? 0).toInt() : 0;
+    if (until <= was && !fresh) return;
+    final paid = {'store': store, 'id': id, 'until': until > was ? until : was, 'at': _now, if (fresh) 'since': _now};
+    try {
+      await _db.collection('users').doc(uid).update({'paid': paid});
+      profile['paid'] = paid;
+      _cacheProfile();
+      notifyListeners();
+    } catch (_) {}
+  }
 
   /// Subscribers may remove the closing mark «،.🪶» when copying. Stored on the account.
   bool get noMark => plus && profile['noMark'] == true;
@@ -1304,7 +1322,7 @@ class Cloud extends ChangeNotifier {
 
   /// Tests by personal numbers a teacher may send each day: one for the free account, unless the
   /// developer gave him more.
-  int get testLimit => grants['testLimit'] is num ? (grants['testLimit'] as num).toInt() : (profile['plus'] == true ? 1000 : 1);
+  int get testLimit => grants['testLimit'] is num ? (grants['testLimit'] as num).toInt() : (plus ? 1000 : 1);
   bool get testSentToday => _count('test') >= testLimit;
 
   /// How many tests by numbers one reader may send each day (null: back to the usual).

@@ -1,7 +1,7 @@
 name: muntaqayat
 description: "منتقيات الشعر — مختارات من عيون الشعر العربي مرتبة على الأبواب والعصور والشعراء"
 publish_to: 'none'
-version: 1.7.8+1
+version: 1.7.9+1
 
 environment:
   sdk: '>=3.3.0 <4.0.0'
@@ -32,6 +32,7 @@ dependencies:
   record: ^6.0.0
   path_provider: ^2.1.0
   in_app_review: ^2.0.9
+  in_app_purchase: ^3.2.0
 
 dev_dependencies:
   flutter_launcher_icons: ^0.14.1

@@ -4,6 +4,8 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../data.dart';
 import '../services/cloud.dart';
+import '../services/pay.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, TargetPlatform;
 import 'cloud_ui.dart';
 import '../ui.dart';
 
@@ -58,6 +60,18 @@ class _PlusScreenState extends State<PlusScreen> {
   int plan = 1;
 
   @override
+  void initState() {
+    super.initState();
+    Pay.i.start();
+  }
+
+  Future<void> _buy() async {
+    if (!await needAccount(context, 'ليُحفظ اشتراكك في حسابك، فيبقى لك على كل جوال.')) return;
+    final err = await Pay.i.buy(plan == 0 ? Pay.monthly : Pay.yearly);
+    if (err != null && mounted) toast(context, err);
+  }
+
+  @override
   Widget build(BuildContext context) {
     final features = [
       (Icons.manage_search_rounded, 'من قائل هذا البيت؟', 'الصق بيتاً أو قصيدة فيُعرف قائلها بدقة مع المصدر'),
@@ -68,7 +82,7 @@ class _PlusScreenState extends State<PlusScreen> {
       (Icons.folder_copy_outlined, 'مجموعات بلا حد', 'أنشئ من المجموعات ما تشاء'),
       (Icons.favorite_rounded, 'إثراء الديوان', 'اشتراكك يدعم توثيق النصوص وتصحيح نسبتها وإضافة شعراء جدد'),
     ];
-    return Scaffold(
+    return ListenableBuilder(listenable: Listenable.merge([Pay.i, Cloud.i]), builder: (context, _) => Scaffold(
       appBar: AppBar(),
       body: ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(20, 0, 20, 40)), children: [
         Icon(Icons.workspace_premium_rounded, size: 46, color: C.accent(context)),
@@ -89,22 +103,53 @@ class _PlusScreenState extends State<PlusScreen> {
             ]),
           ),
         const SizedBox(height: 8),
+        if (Cloud.i.plus)
+          Container(
+            padding: const EdgeInsets.all(14),
+            margin: const EdgeInsets.only(bottom: 12),
+            decoration: BoxDecoration(color: const Color(0x1A2F6B4F), borderRadius: BorderRadius.circular(18), border: Border.all(color: const Color(0xFF2F6B4F))),
+            child: Text(_until(), style: const TextStyle(fontSize: 16, height: 1.6, fontWeight: FontWeight.w700, color: Color(0xFF2F6B4F))),
+          ),
         Row(children: [
-          _plan(context, 0, 'شهري', 'قريباً', 'في الشهر'),
+          _plan(context, 0, 'شهري', Pay.i.priceOf(Pay.monthly).isEmpty ? '١٫٩٩ \$' : Pay.i.priceOf(Pay.monthly), 'في الشهر'),
           const SizedBox(width: 12),
-          _plan(context, 1, 'سنوي', 'قريباً', 'في السنة'),
+          _plan(context, 1, 'سنوي', Pay.i.priceOf(Pay.yearly).isEmpty ? '١٢ \$' : Pay.i.priceOf(Pay.yearly), 'في السنة: أوفر من الشهري'),
         ]),
         const SizedBox(height: 12),
-        const BookDesignCard(),
-        const SizedBox(height: 20),
+        // a service done by hand outside the app: paid by its own link, not offered in the iPhone version
+        if (defaultTargetPlatform != TargetPlatform.iOS) ...[const BookDesignCard(), const SizedBox(height: 8)],
+        const SizedBox(height: 12),
         FilledButton(
           style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 16)),
-          onPressed: () => soonSheet(context, 'قريباً بإذن الله', 'الاشتراك والدفع من داخل المتجر يُفتحان في تحديث قادم. شكراً لدعمك.\n\nلا إعلانات في التطبيق أبداً.'),
-          child: const Text('اشترك', style: TextStyle(fontSize: 18)),
+          onPressed: Pay.i.busy ? null : _buy,
+          child: Pay.i.busy
+              ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.4, color: Colors.white))
+              : Text(Cloud.i.plus ? 'جدّد أو غيّر خطتك' : 'اشترك', style: const TextStyle(fontSize: 18)),
         ),
+        if (Pay.i.error.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: Text(Pay.i.error, textAlign: TextAlign.center, style: const TextStyle(color: Color(0xFFB3261E)))),
+        const SizedBox(height: 10),
+        Text(
+          defaultTargetPlatform == TargetPlatform.iOS
+              ? 'يُدفع من حسابك في أبل، ويتجدّد تلقائياً كل شهر أو كل سنة حتى تلغيه من إعدادات حسابك في أبل قبل نهاية المدة بيوم على الأقل. لا إعلانات في التطبيق أبداً.'
+              : 'يُدفع من حسابك في جوجل بلاي، ويتجدّد تلقائياً كل شهر أو كل سنة حتى تلغيه من «الاشتراكات» في متجر جوجل بلاي. لا إعلانات في التطبيق أبداً.',
+          textAlign: TextAlign.center,
+          style: TextStyle(fontSize: 13, height: 1.7, color: C.muted(context)),
+        ),
+        Wrap(alignment: WrapAlignment.center, children: [
+          TextButton(onPressed: Pay.i.busy ? null : Pay.i.restore, child: const Text('استعادة الاشتراك')),
+          TextButton(onPressed: () => launchUrl(Uri.parse('https://muntaqayat.com/privacy.html'), mode: LaunchMode.externalApplication), child: const Text('سياسة الخصوصية')),
+          TextButton(onPressed: () => launchUrl(Uri.parse('https://www.apple.com/legal/internet-services/itunes/dev/stdeula/'), mode: LaunchMode.externalApplication), child: const Text('شروط الاستخدام')),
+        ]),
         TextButton(onPressed: () => Navigator.pop(context), child: const Text('ليس الآن', style: TextStyle(fontSize: 16))),
       ]),
-    );
+    ));
+  }
+
+  String _until() {
+    final p = Cloud.i.profile['paid'];
+    if (Cloud.i.profile['plus'] == true || p is! Map) return 'أنت مشترك في «منتقيات+»، جزاك الله خيراً.';
+    final d = DateTime.fromMillisecondsSinceEpoch(((p['until'] as num?) ?? 0).toInt());
+    return 'أنت مشترك في «منتقيات+». يتجدّد اشتراكك تلقائياً، وآخر ما وصلنا من المتجر يمتدّ إلى ${Ar.num(d.day)}/${Ar.num(d.month)}/${Ar.num(d.year)}.';
   }
 
   Widget _plan(BuildContext context, int i, String name, String price, String per) {

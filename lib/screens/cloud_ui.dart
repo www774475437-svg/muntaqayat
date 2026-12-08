@@ -686,9 +686,9 @@ class _UserScreenState extends State<UserScreen> {
               if (context.mounted) toast(context, !ok ? 'تعذّر' : (on ? 'مُنع من الخلفيات' : 'سُمح له بالخلفيات'));
             }),
           if (c.isDev) ...[
-            if (user['plus'] == true && user['plusKind'] == 'مدفوع')
+            if ((user['plusKind'] == 'مدفوع' || user['paid'] is Map) && Cloud.isPlus(user))
               const Padding(padding: EdgeInsets.symmetric(vertical: 10), child: Text('اشتراكه مدفوع: لا يُلغى.'))
-            else if (user['plus'] == true)
+            else if (Cloud.isPlus(user))
               b('ألغِ اشتراك الهدية', () => _plus(false, ''))
             else ...[
               b('اشتراك هدية منّي', () => _plus(true, 'هدية')),
@@ -751,7 +751,7 @@ class _UserScreenState extends State<UserScreen> {
                 const SizedBox(height: 6),
                 Wrap(spacing: 6, runSpacing: 6, alignment: WrapAlignment.center, children: [
                   RankBadge(_n(user['points'])),
-                  if (user['plus'] == true) Tag('مشترك${c.isDev ? ' · ${user['plusKind'] ?? 'هدية'}' : ''}'),
+                  if (Cloud.isPlus(user)) Tag('مشترك${c.isDev ? ' · ${user['plusKind'] ?? 'هدية'}' : ''}'),
                   if (user['banned'] == true) const Tag('محظور عن النشر'),
                 ]),
                 const SizedBox(height: 12),
@@ -2396,7 +2396,7 @@ class _DevChatScreenState extends State<DevChatScreen> {
   }
 
   int? get _limit => ((user?['grants'] as Map?)?['msgLimit'] as num?)?.toInt();
-  int get _shownLimit => _limit ?? (user?['plus'] == true ? 20 : 3);
+  int get _shownLimit => _limit ?? (Cloud.isPlus(user ?? const {}) ? 20 : 3);
   int get _testLimit => ((user?['grants'] as Map?)?['testLimit'] as num?)?.toInt() ?? 1;
   int get _picLimit => ((user?['grants'] as Map?)?['picLimit'] as num?)?.toInt() ?? 1;
 
@@ -4366,7 +4366,7 @@ class _StatsScreenState extends State<StatsScreen> {
               _member(
                 context,
                 list[i],
-                tab == 2 && i < 10 && _n(list[i]['points']) > 0 ? Icons.military_tech_rounded : (list[i]['plus'] == true ? Icons.workspace_premium_outlined : Icons.person_outline_rounded),
+                tab == 2 && i < 10 && _n(list[i]['points']) > 0 ? Icons.military_tech_rounded : (Cloud.isPlus(list[i]) ? Icons.workspace_premium_outlined : Icons.person_outline_rounded),
                 '${tab == 2 ? '${Ar.num(i + 1)}. ' : ''}${list[i]['name'] ?? ''} · ${list[i]['publicId'] ?? ''}${tab == 2 && i < 10 && _n(list[i]['points']) > 0 ? ' · متميز' : ''}',
                 _why(list[i]),
                 () async {
