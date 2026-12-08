@@ -72,6 +72,17 @@ class Device {
   /// morning notifications (each day with that day's verse).
   static const _widgets = ['VerseWidgetProvider', 'VerseSmallWidget', 'VerseLargeWidget', 'PicksWidget', 'QawafiWidget'];
 
+  /// On the iPhone the widgets and the watch read what the app writes from one shared box.
+  static const appGroup = 'group.com.muntaqayat.muntaqayat';
+  static bool _group = false;
+  static Future<void> _ios() async {
+    if (_group || !Platform.isIOS) return;
+    _group = true;
+    try {
+      await HomeWidget.setAppGroupId(appGroup);
+    } catch (_) {}
+  }
+
   /// «قوافي» on the home screen: the newest quotes the reader already saw in the app (nothing more is read),
   /// for the widget whose arrows turn them one by one.
   static Future<void> saveQawafi(List<Map<String, dynamic>> quotes) async {
@@ -81,8 +92,9 @@ class Device {
           if ('${q['a'] ?? ''}'.isNotEmpty) {'a': '${q['a']}', 'b': '${q['b'] ?? ''}', 'p': '${q['poet'] ?? ''}', 'n': '${q['name'] ?? ''}'}
       ];
       if (l.isEmpty) return;
+      await _ios();
       await HomeWidget.saveWidgetData<String>('qawafi', jsonEncode(l));
-      await HomeWidget.updateWidget(androidName: 'QawafiWidget');
+      await HomeWidget.updateWidget(androidName: 'QawafiWidget', iOSName: 'QawafiWidget');
     } catch (_) {}
   }
 
@@ -99,6 +111,7 @@ class Device {
 
   static Future<void> refresh() async {
     try {
+      await _ios();
       final p = Library.poemOfDay();
       final shown = p.shown.isEmpty ? p.lines : p.shown;
       String h(List<String> l, int i) => i < l.length ? l[i] : '';
@@ -114,8 +127,13 @@ class Device {
         for (final x in Library.dailyPicks(30, salt: 3))
           {'a': x.firstVerse.isNotEmpty ? x.firstVerse[0] : '', 'b': x.firstVerse.length > 1 ? x.firstVerse[1] : '', 'p': x.poet, 'id': x.id}
       ]));
-      for (final w in _widgets) {
-        await HomeWidget.updateWidget(androidName: w);
+      if (Platform.isIOS) {
+        await HomeWidget.updateWidget(iOSName: 'VerseWidget');
+        await HomeWidget.updateWidget(iOSName: 'PicksWidget');
+      } else {
+        for (final w in _widgets) {
+          await HomeWidget.updateWidget(androidName: w);
+        }
       }
     } catch (_) {}
     if (!_ready) return;

@@ -40,3 +40,22 @@ jobs:
       - run: flutter pub get
       - name: Build APK (kept here only, not published)
         run: flutter build apk --debug --target-platform android-arm64
+
+  ios:
+    needs: check
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Create iOS platform files
+        run: flutter create --org com.muntaqayat --project-name muntaqayat --platforms ios .
+      - name: Patch iOS
+        run: python3 tool/patch_ios.py
+      - run: flutter pub get
+      - name: Widgets and the watch app
+        run: ruby tool/ios/add_targets.rb
+      - name: Build (unsigned, only to check it builds)
+        run: flutter build ios --release --no-codesign
