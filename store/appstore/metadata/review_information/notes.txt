@@ -4,4 +4,6 @@ Signing in is optional (Sign in with Apple or Google) and is only needed to post
 
 User-generated content: members can post verses. Each post and each member page has a Report action (… menu), a member's posts can be hidden, and moderators can remove content and ban accounts. Account deletion is in the app: the reader's personal page > «حسابي» > «احذف حسابي».
 
-The app has no purchases and no ads.
+The app has no ads. It offers one auto-renewable subscription group, «منتقيات+» (monthly $1.99 / yearly $11.99), sold with Apple In-App Purchase only.
+Where to find it: the «منتقيات+» button at the top of the «اليوم» (Today) tab, and the «منتقيات+» row in the «حسابك» (Account) tab. The subscription screen shows both plans, the auto-renewal terms, «استعادة الاشتراك» (Restore Purchases), the Privacy Policy and the Terms of Use (Apple standard EULA).
+Subscribers get: verse-author search, full commentaries, unlimited quizzes for teachers, 20 messages a day to the team, exclusive card colours and unlimited collections.
