@@ -74,35 +74,55 @@ class _PlusScreenState extends State<PlusScreen> {
   @override
   Widget build(BuildContext context) {
     final features = [
-      (Icons.manage_search_rounded, 'من قائل هذا البيت؟', 'الصق بيتاً أو قصيدة فيُعرف قائلها بدقة مع المصدر'),
-      (Icons.menu_book_rounded, 'الشروح الكاملة', 'شرح الأبيات من كتب الشُّرّاح ومعاجم اللغة، مع المصدر والصفحة'),
-      (Icons.school_outlined, 'اختبارات بلا حد للمعلّم', 'اختبر طلابك كل يوم ما شئت، والمجاني اختبار واحد في اليوم'),
-      (Icons.mark_email_unread_outlined, 'راسلنا', 'عشرون رسالة في اليوم، والمجاني ثلاث رسائل'),
-      (Icons.palette_outlined, 'ألوان حصرية لبطاقات الأبيات', 'ليل، وزمرد، وعقيق، وألوان أخرى'),
-      (Icons.folder_copy_outlined, 'مجموعات بلا حد', 'أنشئ من المجموعات ما تشاء'),
-      (Icons.favorite_rounded, 'إثراء الديوان', 'اشتراكك يدعم توثيق النصوص وتصحيح نسبتها وإضافة شعراء جدد'),
+      (Icons.manage_search_rounded, 'من قائل هذا البيت؟', 'قائله بدقة مع المصدر'),
+      (Icons.menu_book_rounded, 'الشروح الكاملة', 'من كتب الشُّرّاح والمعاجم'),
+      (Icons.school_outlined, 'اختبارات بلا حد', 'للمعلّم كل يوم ما شاء'),
+      (Icons.mark_email_unread_outlined, 'راسلنا', 'عشرون رسالة في اليوم'),
+      (Icons.palette_outlined, 'ألوان حصرية', 'لبطاقات الأبيات'),
+      (Icons.folder_copy_outlined, 'مجموعات بلا حد', 'أنشئ منها ما تشاء'),
     ];
     return ListenableBuilder(listenable: Listenable.merge([Pay.i, Cloud.i]), builder: (context, _) => Scaffold(
       appBar: AppBar(),
-      body: ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(20, 0, 20, 40)), children: [
-        Icon(Icons.workspace_premium_rounded, size: 46, color: C.accent(context)),
-        Center(child: Text('منتقيات+', style: TextStyle(fontFamily: verseFont, fontSize: 44, fontWeight: FontWeight.w700, color: C.ink(context)))),
-        const SizedBox(height: 14),
-        for (final f in features)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 16),
-            child: Row(children: [
-              RoundIcon(f.$1, size: 56),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(f.$2, style: TextStyle(fontSize: 19, fontWeight: FontWeight.w700, color: C.ink(context))),
-                  Text(f.$3, style: TextStyle(fontSize: 14.5, color: C.muted(context), height: 1.5)),
+      body: ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(16, 0, 16, 16)), children: [
+        // all on one screen: the title, the features two by two, the plans and the button
+        Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+          Icon(Icons.workspace_premium_rounded, size: 30, color: C.accent(context)),
+          const SizedBox(width: 8),
+          Text('منتقيات+', style: TextStyle(fontFamily: verseFont, fontSize: 32, height: 1.3, fontWeight: FontWeight.w700, color: C.ink(context))),
+        ]),
+        const SizedBox(height: 8),
+        GridView.count(
+          crossAxisCount: 2,
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          mainAxisSpacing: 8,
+          crossAxisSpacing: 8,
+          childAspectRatio: 2.6,
+          children: [
+            for (final f in features)
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                decoration: BoxDecoration(color: C.card(context), borderRadius: BorderRadius.circular(16), border: Border.all(color: C.line(context))),
+                child: Row(children: [
+                  RoundIcon(f.$1, size: 34),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(f.$2, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: C.ink(context))),
+                      Text(f.$3, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11.5, color: C.muted(context))),
+                    ]),
+                  ),
                 ]),
               ),
-            ]),
-          ),
-        const SizedBox(height: 8),
+          ],
+        ),
+        const SizedBox(height: 6),
+        Row(children: [
+          Icon(Icons.favorite_rounded, size: 16, color: C.accent(context)),
+          const SizedBox(width: 6),
+          Expanded(child: Text('واشتراكك يدعم توثيق النصوص وتصحيح نسبتها وإضافة شعراء جدد', style: TextStyle(fontSize: 12.5, color: C.muted(context)))),
+        ]),
+        const SizedBox(height: 10),
         if (Cloud.i.plus)
           Container(
             padding: const EdgeInsets.all(14),
@@ -113,34 +133,33 @@ class _PlusScreenState extends State<PlusScreen> {
         Row(children: [
           _plan(context, 0, 'شهري', Pay.i.priceOf(Pay.monthly).isEmpty ? '١٫٩٩ \$' : Pay.i.priceOf(Pay.monthly), 'في الشهر'),
           const SizedBox(width: 12),
-          _plan(context, 1, 'سنوي', Pay.i.priceOf(Pay.yearly).isEmpty ? '١١٫٩٩ \$' : Pay.i.priceOf(Pay.yearly), 'في السنة: أوفر من الشهري'),
+          _plan(context, 1, 'سنوي', Pay.i.priceOf(Pay.yearly).isEmpty ? '١١٫٩٩ \$' : Pay.i.priceOf(Pay.yearly), 'في السنة: أوفر'),
         ]),
         const SizedBox(height: 12),
         // a service done by hand outside the app: paid by its own link, not offered in the iPhone version
         if (defaultTargetPlatform != TargetPlatform.iOS) ...[const BookDesignCard(), const SizedBox(height: 8)],
-        const SizedBox(height: 12),
+        const SizedBox(height: 4),
         FilledButton(
-          style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 16)),
+          style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 12)),
           onPressed: Pay.i.busy ? null : _buy,
           child: Pay.i.busy
               ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.4, color: Colors.white))
               : Text(Cloud.i.plus ? 'جدّد أو غيّر خطتك' : 'اشترك', style: const TextStyle(fontSize: 18)),
         ),
         if (Pay.i.error.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: Text(Pay.i.error, textAlign: TextAlign.center, style: const TextStyle(color: Color(0xFFB3261E)))),
-        const SizedBox(height: 10),
+        const SizedBox(height: 6),
         Text(
           defaultTargetPlatform == TargetPlatform.iOS
               ? 'يُدفع من حسابك في أبل، ويتجدّد تلقائياً كل شهر أو كل سنة حتى تلغيه من إعدادات حسابك في أبل قبل نهاية المدة بيوم على الأقل. لا إعلانات في التطبيق أبداً.'
               : 'يُدفع من حسابك في جوجل بلاي، ويتجدّد تلقائياً كل شهر أو كل سنة حتى تلغيه من «الاشتراكات» في متجر جوجل بلاي. لا إعلانات في التطبيق أبداً.',
           textAlign: TextAlign.center,
-          style: TextStyle(fontSize: 13, height: 1.7, color: C.muted(context)),
+          style: TextStyle(fontSize: 11.5, height: 1.5, color: C.muted(context)),
         ),
         Wrap(alignment: WrapAlignment.center, children: [
-          TextButton(onPressed: Pay.i.busy ? null : Pay.i.restore, child: const Text('استعادة الاشتراك')),
-          TextButton(onPressed: () => launchUrl(Uri.parse('https://muntaqayat.com/privacy.html'), mode: LaunchMode.externalApplication), child: const Text('سياسة الخصوصية')),
-          TextButton(onPressed: () => launchUrl(Uri.parse('https://www.apple.com/legal/internet-services/itunes/dev/stdeula/'), mode: LaunchMode.externalApplication), child: const Text('شروط الاستخدام')),
+          TextButton(style: TextButton.styleFrom(visualDensity: VisualDensity.compact, textStyle: const TextStyle(fontSize: 13)), onPressed: Pay.i.busy ? null : Pay.i.restore, child: const Text('استعادة الاشتراك')),
+          TextButton(style: TextButton.styleFrom(visualDensity: VisualDensity.compact, textStyle: const TextStyle(fontSize: 13)), onPressed: () => launchUrl(Uri.parse('https://muntaqayat.com/privacy.html'), mode: LaunchMode.externalApplication), child: const Text('سياسة الخصوصية')),
+          TextButton(style: TextButton.styleFrom(visualDensity: VisualDensity.compact, textStyle: const TextStyle(fontSize: 13)), onPressed: () => launchUrl(Uri.parse('https://www.apple.com/legal/internet-services/itunes/dev/stdeula/'), mode: LaunchMode.externalApplication), child: const Text('شروط الاستخدام')),
         ]),
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('ليس الآن', style: TextStyle(fontSize: 16))),
       ]),
     ));
   }
@@ -158,20 +177,21 @@ class _PlusScreenState extends State<PlusScreen> {
       child: GestureDetector(
         onTap: () => setState(() => plan = i),
         child: Container(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
           decoration: BoxDecoration(
             color: on ? C.soft(context) : C.card(context),
-            borderRadius: BorderRadius.circular(24),
+            borderRadius: BorderRadius.circular(18),
             border: Border.all(color: on ? C.accent(context) : C.line(context), width: on ? 2 : 1),
           ),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(name, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: C.ink(context))),
-            const SizedBox(height: 6),
-            Text(price, style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700, color: on ? C.accent(context) : C.ink(context))),
-            Text(per, style: TextStyle(fontSize: 14, color: C.muted(context))),
-            Align(
-              alignment: AlignmentDirectional.centerEnd,
-              child: Icon(on ? Icons.check_circle_rounded : Icons.radio_button_unchecked, color: on ? C.accent(context) : C.muted(context)),
+          child: Row(children: [
+            Icon(on ? Icons.check_circle_rounded : Icons.radio_button_unchecked, size: 20, color: on ? C.accent(context) : C.muted(context)),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(name, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: C.ink(context))),
+                FittedBox(fit: BoxFit.scaleDown, alignment: AlignmentDirectional.centerStart, child: Text(price, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: on ? C.accent(context) : C.ink(context)))),
+                Text(per, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11.5, color: C.muted(context))),
+              ]),
             ),
           ]),
         ),
