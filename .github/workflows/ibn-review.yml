@@ -1,0 +1,21 @@
+name: «ابن الشابرة» to App Review
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_version:
+        description: Build version (e.g. 4.13.0)
+        default: 4.13.0
+
+jobs:
+  submit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip3 install pyjwt cryptography requests >/dev/null
+      - env:
+          ASC_KEY_ID: 2HD57BJA65
+          ASC_ISSUER_ID: cdd9bda3-fcc0-46af-904a-266cb39164c7
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          BUILD_VERSION: ${{ inputs.build_version }}
+        run: python3 store/ibn/asc_ibn.py
