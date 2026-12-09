@@ -25,7 +25,7 @@ def api(method, path, body=None):
     return r.json() if r.text else {}
 
 
-subs = api("GET", f"/v1/apps/{APP}/reviewSubmissions?filter[platform]=IOS&filter[state]=WAITING_FOR_REVIEW,IN_REVIEW,READY_FOR_REVIEW,UNRESOLVED_ISSUES") or {"data": []}
+subs = (api("GET", f"/v1/apps/{APP}/reviewSubmissions?filter[platform]=IOS&filter[state]=WAITING_FOR_REVIEW,IN_REVIEW,READY_FOR_REVIEW,UNRESOLVED_ISSUES") if K.get("WITHDRAW") == "yes" else None) or {"data": []}
 for s in subs["data"]:
     print("submission", s["id"], s["attributes"]["state"])
     if s["attributes"]["state"] in ("WAITING_FOR_REVIEW", "IN_REVIEW"):
@@ -45,3 +45,19 @@ for v in vs["data"]:
     if a["versionString"] != VERSION and (a.get("appStoreState") in ("PREPARE_FOR_SUBMISSION", "DEVELOPER_REJECTED", "REJECTED", "METADATA_REJECTED")):
         r = api("PATCH", f"/v1/appStoreVersions/{v['id']}", {"data": {"type": "appStoreVersions", "id": v["id"], "attributes": {"versionString": VERSION}}})
         print("  renamed to", VERSION, bool(r))
+
+# The chosen build goes on the editable version (fastlane leaves the old one there).
+BUILD = K.get("BUILD", "")
+if BUILD:
+    for _ in range(20):
+        bl = api("GET", f"/v1/builds?filter[app]={APP}&filter[version]={BUILD}&filter[preReleaseVersion.version]={VERSION}") or {"data": []}
+        if bl["data"] and bl["data"][0]["attributes"].get("processingState") == "VALID":
+            break
+        print("waiting for build", BUILD)
+        time.sleep(30)
+    vs = api("GET", f"/v1/apps/{APP}/appStoreVersions?filter[versionString]={VERSION}&filter[platform]=IOS") or {"data": []}
+    if bl["data"] and vs["data"]:
+        r = api("PATCH", f"/v1/appStoreVersions/{vs['data'][0]['id']}/relationships/build", {"data": {"type": "builds", "id": bl["data"][0]["id"]}})
+        print("build", BUILD, "attached", r is not None)
+    else:
+        print("build", BUILD, "not found")
