@@ -3321,6 +3321,11 @@ class _ModLogScreenState extends State<ModLogScreen> {
         return k.length > 2 && k[2].isNotEmpty ? MemberScreen(uid: k[2], name: '') : null;
       case 'u':
         return MemberScreen(uid: k[1], name: '');
+      case 'msg':
+      case 'pm':
+        return _ThreadLoader(id: k[1], private: k[0] == 'pm');
+      case 'r':
+        return const DevReportsScreen();
     }
     return null;
   }
@@ -3388,7 +3393,7 @@ class _ModLogScreenState extends State<ModLogScreen> {
               FilledButton.tonalIcon(onPressed: () {
                 Navigator.pop(sheet);
                 push(this.context, t);
-              }, icon: const Icon(Icons.open_in_new_rounded), label: const Text('افتح ما عُدّل')),
+              }, icon: const Icon(Icons.open_in_new_rounded), label: Text('${x['key']}'.startsWith('msg:') || '${x['key']}'.startsWith('pm:') ? 'افتح المحادثة' : '${x['key']}'.startsWith('r:') ? 'افتح البلاغات' : 'افتح ما عُدّل')),
             if (!widget.mine && widget.who == null)
               OutlinedButton.icon(onPressed: () {
                 Navigator.pop(sheet);
@@ -4309,7 +4314,7 @@ class SubscribersScreen extends StatefulWidget {
 }
 
 class _SubscribersScreenState extends State<SubscribersScreen> {
-  List<Doc>? now, former;
+  List<Doc>? now, former, store;
   int tab = 0;
 
   @override
@@ -4319,11 +4324,12 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
   }
 
   Future<void> _load() async {
-    final a = await Cloud.i.subscribers(), b = await Cloud.i.formerSubscribers();
+    final a = await Cloud.i.subscribers(), b = await Cloud.i.formerSubscribers(), st = await Cloud.i.storeSubscribers();
     if (mounted) {
       setState(() {
         now = a;
         former = b;
+        store = st;
       });
     }
   }
@@ -4356,6 +4362,10 @@ class _SubscribersScreenState extends State<SubscribersScreen> {
                     ]),
                   ),
                   const SizedBox(height: 10),
+                  _StoreSubs(list: store ?? const []),
+                  const SizedBox(height: 14),
+                  Text('الهدايا والاشتراك اليدوي', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: C.accent(context))),
+                  const SizedBox(height: 6),
                   SingleChildScrollView(
                     scrollDirection: Axis.horizontal,
                     child: SegmentedButton<int>(
@@ -4668,4 +4678,141 @@ class BlockedScreen extends StatelessWidget {
           ),
         ),
       );
+}
+
+
+/// Opens the conversation a logged reply belongs to.
+class _ThreadLoader extends StatelessWidget {
+  final String id;
+  final bool private;
+  const _ThreadLoader({required this.id, this.private = false});
+  @override
+  Widget build(BuildContext context) => FutureBuilder<List<Doc>>(
+        future: Cloud.i.threadOf(id, private: private),
+        builder: (context, snap) {
+          if (snap.connectionState != ConnectionState.done) return const Scaffold(body: Center(child: CircularProgressIndicator()));
+          final l = snap.data ?? const <Doc>[];
+          if (l.isEmpty) {
+            return Scaffold(appBar: AppBar(), body: const EmptyNote(Icons.forum_outlined, 'لم أجد هذه المحادثة: لعلها حُذفت، أو ليست لك صلاحية رسائل القرّاء.'));
+          }
+          return DevChatScreen(msgs: l);
+        },
+      );
+}
+
+
+/// Subscribers through Apple and Google: who, monthly or yearly, since when, until when, still on or ended.
+class _StoreSubs extends StatefulWidget {
+  final List<Doc> list;
+  const _StoreSubs({required this.list});
+  @override
+  State<_StoreSubs> createState() => _StoreSubsState();
+}
+
+class _StoreSubsState extends State<_StoreSubs> {
+  int tab = 0; // 0 on now, 1 monthly, 2 yearly, 3 ended
+  static int _n(Object? v) => v is num ? v.toInt() : 0;
+  static Map _p(Doc u) => u['paid'] is Map ? u['paid'] as Map : const {};
+  static bool _year(Doc u) => '${_p(u)['plan'] ?? ''}'.contains('year') || _n(_p(u)['until']) - _n(_p(u)['at']) > 60 * 86400000;
+  static bool _ios(Doc u) => '${_p(u)['store'] ?? ''}' == 'apple' || '${_p(u)['store'] ?? ''}'.contains('ios');
+
+  @override
+  Widget build(BuildContext context) {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final all = widget.list;
+    final on = [for (final u in all) if (_n(_p(u)['until']) > now) u];
+    final off = [for (final u in all) if (_n(_p(u)['until']) <= now) u];
+    final monthly = [for (final u in on) if (!_year(u)) u];
+    final yearly = [for (final u in on) if (_year(u)) u];
+    final ios = on.where(_ios).length;
+    final week = all.where((u) => now - _n(_p(u)['since'] ?? _p(u)['at']) < 7 * 86400000).length;
+    // What the stores keep: 15% for small developers and for subscriptions; the rest reaches you.
+    final gross = monthly.length * 1.99 + yearly.length * 11.99 / 12;
+    final net = gross * 0.85;
+    final list = [on, monthly, yearly, off][tab];
+    Widget stat(String n, String label, [Color? c]) => Expanded(
+          child: Column(children: [
+            Text(n, style: TextStyle(fontSize: 21, fontWeight: FontWeight.w800, color: c ?? C.accent(context))),
+            Text(label, textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: C.muted(context))),
+          ]),
+        );
+    String day(Object? ms) {
+      if (ms is! num) return '—';
+      final d = DateTime.fromMillisecondsSinceEpoch(ms.toInt());
+      return '${Ar.num(d.year)}/${Ar.num(d.month)}/${Ar.num(d.day)}';
+    }
+
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Text('اشتراكات المتجر (أبل وجوجل)', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: C.accent(context))),
+      const SizedBox(height: 6),
+      SoftCard(
+        child: Column(children: [
+          Row(children: [
+            stat(Ar.num(on.length), 'مشترك الآن', const Color(0xFF2F6B4F)),
+            stat(Ar.num(monthly.length), 'شهري'),
+            stat(Ar.num(yearly.length), 'سنوي'),
+            stat(Ar.num(off.length), 'انتهى', const Color(0xFFB3261E)),
+          ]),
+          const SizedBox(height: 10),
+          Row(children: [
+            stat(Ar.num(ios), 'من الآيفون'),
+            stat(Ar.num(on.length - ios), 'من أندرويد'),
+            stat(Ar.num(week), 'جديد هذا الأسبوع'),
+            stat('${net.toStringAsFixed(2)} \$', 'يصلك في الشهر تقريباً', const Color(0xFF2F6B4F)),
+          ]),
+        ]),
+      ),
+      Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Text('الرقم الأخير تقدير بعد عمولة المتجر (١٥٪)، قبل الضرائب. والدقيق في App Store Connect وPlay Console.',
+            style: TextStyle(fontSize: 12.5, height: 1.5, color: C.muted(context))),
+      ),
+      SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: SegmentedButton<int>(
+          showSelectedIcon: false,
+          segments: [
+            ButtonSegment(value: 0, label: Text('الآن ${Ar.num(on.length)}')),
+            ButtonSegment(value: 1, label: Text('شهري ${Ar.num(monthly.length)}')),
+            ButtonSegment(value: 2, label: Text('سنوي ${Ar.num(yearly.length)}')),
+            ButtonSegment(value: 3, label: Text('انتهى ${Ar.num(off.length)}')),
+          ],
+          selected: {tab},
+          onSelectionChanged: (v) => setState(() => tab = v.first),
+        ),
+      ),
+      const SizedBox(height: 8),
+      if (list.isEmpty) Padding(padding: const EdgeInsets.all(20), child: Text('لا أحد هنا بعد.', textAlign: TextAlign.center, style: TextStyle(color: C.muted(context)))),
+      for (final u in list)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: SoftCard(
+            padding: const EdgeInsets.all(12),
+            onTap: () => push(context, UserScreen(user: u)),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                Icon(_ios(u) ? Icons.phone_iphone_rounded : Icons.android_rounded, color: C.accent(context)),
+                const SizedBox(width: 8),
+                Expanded(child: Text('${u['name'] ?? 'بلا اسم'}${'${u['publicId'] ?? ''}'.isEmpty ? '' : ' · ${u['publicId']}'}', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: C.ink(context)))),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+                  decoration: BoxDecoration(color: _year(u) ? const Color(0xFF8C4A2F) : const Color(0xFF2F6B4F), borderRadius: BorderRadius.circular(20)),
+                  child: Text(_year(u) ? 'سنوي' : 'شهري', style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: Colors.white)),
+                ),
+              ]),
+              const SizedBox(height: 6),
+              Text(
+                [
+                  'من ${_ios(u) ? 'متجر أبل' : 'متجر جوجل'} · ${_year(u) ? '١١٫٩٩ \$ في السنة' : '١٫٩٩ \$ في الشهر'}',
+                  'أول اشتراك: ${day(_p(u)['since'] ?? _p(u)['at'])} · آخر تجديد: ${day(_p(u)['at'])}',
+                  _n(_p(u)['until']) > now ? 'ينتهي أو يتجدد: ${day(_p(u)['until'])}' : 'انتهى: ${day(_p(u)['until'])}',
+                  if ('${u['email'] ?? ''}'.isNotEmpty) 'البريد: ${u['email']}',
+                ].join('\n'),
+                style: TextStyle(fontSize: 13.5, height: 1.6, color: C.muted(context)),
+              ),
+            ]),
+          ),
+        ),
+    ]);
+  }
 }

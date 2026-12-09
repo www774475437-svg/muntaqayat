@@ -656,11 +656,12 @@ class Cloud extends ChangeNotifier {
 
   /// What the store said of this reader's subscription: kept on his own record (the server rules let him write
   /// only this), never shortened by an older report.
-  Future<void> setPaid(String store, String id, int until, {bool fresh = false}) async {
+  Future<void> setPaid(String store, String id, int until, {bool fresh = false, String plan = ''}) async {
     if (!signedIn) return;
     final was = profile['paid'] is Map ? (((profile['paid'] as Map)['until'] as num?) ?? 0).toInt() : 0;
     if (until <= was && !fresh) return;
-    final paid = {'store': store, 'id': id, 'until': until > was ? until : was, 'at': _now, if (fresh) 'since': _now};
+    final old = profile['paid'] is Map ? profile['paid'] as Map : const {};
+    final paid = {'store': store, 'id': id, 'until': until > was ? until : was, 'at': _now, 'since': old['since'] ?? _now, if (plan.isNotEmpty) 'plan': plan else if (old['plan'] != null) 'plan': old['plan']};
     try {
       await _db.collection('users').doc(uid).update({'paid': paid});
       profile['paid'] = paid;
@@ -1194,6 +1195,20 @@ class Cloud extends ChangeNotifier {
     return [for (final m in all) if ('${m['uid']}' == uid) m];
   }
 
+  /// The whole conversation one message belongs to (for the supervisors' log: open what was replied to).
+  Future<List<Doc>> threadOf(String id, {bool private = false}) async {
+    try {
+      final d = await _db.collection(private ? _dm : 'messages').doc(id).get();
+      final u = '${d.data()?['uid'] ?? ''}';
+      if (u.isEmpty) return [];
+      if (private) return [for (final m in await privateMessages()) if ('${m['uid']}' == u) m];
+      final l = await messagesOf(u);
+      return l.isEmpty ? [{...d.data()!, 'id': d.id}] : l;
+    } catch (_) {
+      return [];
+    }
+  }
+
   Future<List<Doc>> myMessages({bool private = false}) async {
     if (!signedIn) return [];
     try {
@@ -1253,7 +1268,7 @@ class Cloud extends ChangeNotifier {
           {'text': text.trim(), 'at': _now, 'r': isDev ? 'dev' : 'mod', if (!isDev) 'u': myModKey, if (re.isNotEmpty) 're': re}
         ]),
       });
-      logMod('ردّ على رسالة', 'msg:$id', text.trim(), target: to);
+      logMod('ردّ على رسالة', '${private ? 'pm' : 'msg'}:$id', text.trim(), target: to);
       return true;
     } catch (_) {
       return false;
@@ -1451,6 +1466,20 @@ class Cloud extends ChangeNotifier {
       return [
         for (final d in q.docs) {...d.data(), 'uid': d.id}
       ];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  /// Everyone who ever paid through Apple or Google (their `paid`), newest renewal first.
+  Future<List<Doc>> storeSubscribers() async {
+    try {
+      final q = await _db.collection('users').where('paid.until', isGreaterThan: 0).limit(300).get();
+      final l = [
+        for (final d in q.docs) {...d.data(), 'uid': d.id}
+      ];
+      l.sort((a, b) => _n((b['paid'] as Map)['at']).compareTo(_n((a['paid'] as Map)['at'])));
+      return l;
     } catch (_) {
       return [];
     }

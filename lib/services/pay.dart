@@ -93,7 +93,7 @@ class Pay extends ChangeNotifier {
         final until = defaultTargetPlatform == TargetPlatform.iOS
             ? at + days * 86400000
             : (p.status == PurchaseStatus.purchased ? now + days * 86400000 : now + 4 * 86400000);
-        await Cloud.i.setPaid(defaultTargetPlatform == TargetPlatform.iOS ? 'apple' : 'google', p.purchaseID ?? '', until, fresh: p.status == PurchaseStatus.purchased);
+        await Cloud.i.setPaid(defaultTargetPlatform == TargetPlatform.iOS ? 'apple' : 'google', p.purchaseID ?? '', until, fresh: p.status == PurchaseStatus.purchased, plan: p.productID);
       } else if (p.status == PurchaseStatus.error) {
         error = p.error?.message ?? 'تعذّر الدفع';
       }
