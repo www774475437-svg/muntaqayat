@@ -136,8 +136,17 @@ Widget _tile(BuildContext context, IconData icon, String title, String trailing,
         child: Row(children: [
           RoundIcon(icon, size: 50),
           const SizedBox(width: 14),
-          Expanded(child: Text(title, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: C.ink(context)))),
-          if (trailing.isNotEmpty) Text(trailing, style: TextStyle(fontSize: 14, color: C.muted(context))),
+          // A long note goes under the title, so the title never breaks into a letter per line.
+          if (trailing.length > 14)
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(title, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: C.ink(context))),
+              const SizedBox(height: 2),
+              Text(trailing, style: TextStyle(fontSize: 13.5, height: 1.4, color: C.muted(context))),
+            ]))
+          else ...[
+            Expanded(child: Text(title, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: C.ink(context)))),
+            if (trailing.isNotEmpty) Text(trailing, style: TextStyle(fontSize: 14, color: C.muted(context))),
+          ],
           Icon(Icons.chevron_left_rounded, color: C.muted(context)),
         ]),
       ),

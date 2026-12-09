@@ -1085,6 +1085,20 @@ class Cloud extends ChangeNotifier {
     } catch (_) {}
   }
 
+  /// How a report was settled: «عولج» or «لا مخالفة», a note, and who did it. It goes to the archive.
+  Future<void> settleReport(String id, {String? verdict, String? note, bool close = true}) async {
+    try {
+      await _db.collection('reports').doc(id).update({
+        if (close) 'closed': true,
+        if (close) 'closedAt': _now,
+        if (verdict != null) 'verdict': verdict,
+        if (note != null) 'note': note,
+        'handledBy': name,
+        'handledAt': _now,
+      });
+    } catch (_) {}
+  }
+
   Future<void> deleteReport(String id) async {
     try {
       await _db.collection('reports').doc(id).delete();

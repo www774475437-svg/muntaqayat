@@ -3761,6 +3761,179 @@ class _DevReportsScreenState extends State<DevReportsScreen> {
     );
   }
 
+  Future<void> _settleAll(Doc r, String? verdict, {String? note, bool close = true}) async {
+    for (final id in (r['_ids'] as List? ?? ['${r['id']}'])) {
+      await Cloud.i.settleReport('$id', verdict: verdict, note: note, close: close);
+    }
+    Cloud.i.logMod('بلاغ: ${verdict ?? 'ملاحظة'}', 'r:${r['id']}', note ?? '${r['kind']}', target: '${r['text'] ?? ''}'.split('\n').first);
+  }
+
+  /// Every reader who reported this one thing.
+  List<String> _reporters(Doc r) => [
+        for (final x in (r['_by'] as List? ?? [r]).cast<Map>())
+          if ('${x['by'] ?? ''}'.isNotEmpty) '${x['by']}'
+      ];
+
+  Future<String?> _ask(BuildContext context, String title, {List<String> presets = const [], String hint = ''}) {
+    final ctl = TextEditingController();
+    return showDialog<String>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: Text(title),
+        content: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            if (presets.isNotEmpty)
+              Wrap(spacing: 6, runSpacing: 6, children: [
+                for (final p in presets) ActionChip(label: Text(p), onPressed: () => ctl.text = p),
+              ]),
+            const SizedBox(height: 8),
+            TextField(controller: ctl, minLines: 2, maxLines: 5, decoration: InputDecoration(hintText: hint.isEmpty ? 'اكتب هنا' : hint)),
+          ]),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(d), child: const Text('إلغاء')),
+          FilledButton(onPressed: () => Navigator.pop(d, ctl.text.trim()), child: const Text('تم')),
+        ],
+      ),
+    );
+  }
+
+  static const _reasons = ['ألفاظ لا تليق', 'سبّ أو تجريح', 'نشر روابط أو أرقام', 'كلام خارج موضوع الشعر', 'نسبة خاطئة متعمَّدة', 'تكرار وإزعاج', 'انتحال اسم غيره'];
+
+  /// «خيارات أكثر»: everything the developer and the report supervisors can do with one report.
+  void _more(BuildContext context, Doc r, int tab) {
+    final of = '${r['ofUid'] ?? ''}';
+    final owner = () {
+      final t = '${r['text'] ?? ''}';
+      final i = t.lastIndexOf('صاحبها:');
+      return i < 0 ? '' : t.substring(i + 'صاحبها:'.length).trim();
+    }();
+    final canBan = Cloud.i.can('حظر');
+    void done(String msg) {
+      reload();
+      if (context.mounted) toast(context, msg);
+    }
+
+    Widget head(BuildContext c, String t) => Padding(
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 4),
+          child: Text(t, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: C.accent(c))),
+        );
+    Widget row(BuildContext sheet, IconData icon, String t, Future<void> Function() go, {Color? color}) => ListTile(
+          leading: Icon(icon, color: color),
+          title: Text(t, style: TextStyle(color: color)),
+          onTap: () async {
+            Navigator.pop(sheet);
+            await go();
+          },
+        );
+
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (sheet) => DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: 0.7,
+        maxChildSize: 0.95,
+        builder: (c, scroll) => ListView(controller: scroll, padding: pagePad(c, EdgeInsets.zero), children: [
+          head(c, 'البلاغ نفسه'),
+          row(sheet, Icons.open_in_new_rounded, 'افتح ما بُلّغ عنه', () async => _openTarget(context, r)),
+          if (tab != 2) ...[
+            row(sheet, Icons.task_alt_rounded, 'عولج (إلى الأرشيف)', () async {
+              await _settleAll(r, 'عولج');
+              done('عولج');
+            }, color: const Color(0xFF2F6B4F)),
+            row(sheet, Icons.do_not_disturb_on_outlined, 'لا مخالفة فيه (إلى الأرشيف)', () async {
+              await _settleAll(r, 'لا مخالفة');
+              done('حُفظ: لا مخالفة');
+            }),
+            row(sheet, Icons.hourglass_top_rounded, 'قيد النظر (يبقى في القائمة)', () async {
+              await _settleAll(r, 'قيد النظر', close: false);
+              done('عُلّم: قيد النظر');
+            }),
+          ],
+          row(sheet, Icons.sticky_note_2_outlined, 'أضف ملاحظة للمشرفين', () async {
+            final n = await _ask(context, 'ملاحظة على البلاغ', hint: 'يراها المطوّر والمشرفون هنا');
+            if (n == null || n.isEmpty) return;
+            await _settleAll(r, null, note: n, close: false);
+            done('حُفظت الملاحظة');
+          }),
+          row(sheet, Icons.copy_rounded, 'انسخ نصّ البلاغ', () async {
+            await Clipboard.setData(ClipboardData(text: '${r['text'] ?? ''}'));
+            if (context.mounted) toast(context, 'نُسخ');
+          }),
+          if (of.isNotEmpty) ...[
+            head(c, owner.isEmpty ? 'صاحب ما بُلّغ عنه' : 'صاحبه: $owner'),
+            row(sheet, Icons.person_outline_rounded, 'افتح صفحته', () async => push(context, MemberScreen(uid: of, name: owner, publicId: ''))),
+            if (canBan)
+            row(sheet, Icons.mail_outline_rounded, 'راسله تنبيهاً لطيفاً', () async {
+              final t = await _ask(context, 'رسالة إلى صاحبه', presets: const ['نرجو مراعاة آداب المنتدى، بارك الله فيك.', 'حُذف ما كتبتَ لمخالفته شروط التطبيق.']);
+              if (t == null || t.isEmpty) return;
+              final ok = await Cloud.i.inboxSend(of, t);
+              done(ok ? 'وصلته الرسالة' : 'تعذّر');
+            }),
+            if (canBan) ...[
+              row(sheet, Icons.report_gmailerrorred_rounded, 'أنذره إنذاراً مكتوباً', () async {
+                final t = await _ask(context, 'سبب الإنذار', presets: _reasons);
+                if (t == null || t.isEmpty) return;
+                final ok = await Cloud.i.warnUser(of, t, name: owner);
+                if (ok) await _settleAll(r, 'أُنذر صاحبه', note: t);
+                done(ok ? 'أُنذر، وعولج البلاغ' : 'تعذّر');
+              }, color: const Color(0xFFD9541E)),
+              for (final d in const [1, 3, 7, 30])
+                row(sheet, Icons.timer_outlined, 'أوقفه ${d == 1 ? 'يوماً' : d == 7 ? 'أسبوعاً' : d == 30 ? 'شهراً' : '${Ar.num(d)} أيام'}', () async {
+                  final t = await _ask(context, 'سبب الإيقاف', presets: _reasons);
+                  if (t == null || t.isEmpty) return;
+                  final ok = await Cloud.i.suspendUser(of, d, t, name: owner);
+                  if (ok) await _settleAll(r, 'أوقف صاحبه $d يوم', note: t);
+                  done(ok ? 'أوقف، وعولج البلاغ' : 'تعذّر');
+                }, color: const Color(0xFFD9541E)),
+              row(sheet, Icons.block_rounded, 'احظره نهائياً', () async {
+                final t = await _ask(context, 'سبب الحظر', presets: _reasons);
+                if (t == null || t.isEmpty) return;
+                final ok = await Cloud.i.banUser(of, true, t, name: owner);
+                if (ok) await _settleAll(r, 'حُظر صاحبه', note: t);
+                done(ok ? 'حُظر، وعولج البلاغ' : 'تعذّر');
+              }, color: const Color(0xFFB3261E)),
+            ],
+          ],
+          if (canBan && _reporters(r).isNotEmpty) ...[
+            head(c, 'المبلِّغ'),
+            row(sheet, Icons.favorite_border_rounded, 'اشكره: عولج بلاغك', () async {
+              for (final u in _reporters(r)) {
+                await Cloud.i.inboxSend(u, 'جزاك الله خيراً على بلاغك، وقد عولج.');
+              }
+              done('وصلهم الشكر');
+            }, color: const Color(0xFF2F6B4F)),
+            row(sheet, Icons.info_outline_rounded, 'أخبره: لم نجد فيه مخالفة', () async {
+              for (final u in _reporters(r)) {
+                await Cloud.i.inboxSend(u, 'نظرنا في بلاغك فلم نجد فيه مخالفة، وجزاك الله خيراً على حرصك.');
+              }
+              await _settleAll(r, 'لا مخالفة');
+              done('أُخبر، ونُقل البلاغ إلى الأرشيف');
+            }),
+            row(sheet, Icons.mail_outline_rounded, 'راسله برسالة تكتبها', () async {
+              final t = await _ask(context, 'رسالة إلى المبلِّغ');
+              if (t == null || t.isEmpty) return;
+              for (final u in _reporters(r)) {
+                await Cloud.i.inboxSend(u, t);
+              }
+              done('وصلته الرسالة');
+            }),
+            if (canBan)
+              row(sheet, Icons.report_gmailerrorred_rounded, 'أنذره: بلاغات كاذبة', () async {
+                for (final u in _reporters(r)) {
+                  await Cloud.i.warnUser(u, 'كثرة البلاغات الكاذبة');
+                }
+                await _settleAll(r, 'بلاغ كاذب');
+                done('أُنذر المبلِّغ');
+              }, color: const Color(0xFFD9541E)),
+          ],
+        ]),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) => DefaultTabController(
         length: 3,
@@ -3806,6 +3979,31 @@ class _DevReportsScreenState extends State<DevReportsScreen> {
                               ),
                           ]),
                         ),
+                        if (tab == 0 && shown.length > 1)
+                          Align(
+                            alignment: AlignmentDirectional.centerEnd,
+                            child: TextButton.icon(
+                              onPressed: () async {
+                                final yes = await showDialog<bool>(
+                                  context: context,
+                                  builder: (d) => AlertDialog(
+                                    content: Text('أنقل ${Ar.num(shown.length)} بلاغاً${_branch == 'الكل' ? '' : ' من «$_branch»'} إلى الأرشيف؟'),
+                                    actions: [
+                                      TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('لا')),
+                                      FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('نعم')),
+                                    ],
+                                  ),
+                                );
+                                if (yes != true) return;
+                                for (final r in shown) {
+                                  await _closeAll(r);
+                                }
+                                reload();
+                              },
+                              icon: const Icon(Icons.archive_outlined, size: 18),
+                              label: const Text('أرشف كل ما هنا'),
+                            ),
+                          ),
                         const SizedBox(height: 10),
                         if (shown.isEmpty) Padding(padding: const EdgeInsets.only(top: 60), child: EmptyNote(Icons.flag_outlined, empty)),
                         for (final r in shown) _item(context, r, tab),
@@ -3909,6 +4107,18 @@ class _DevReportsScreenState extends State<DevReportsScreen> {
                 ),
               ),
           ]),
+          if ('${r['verdict'] ?? ''}'.isNotEmpty || '${r['note'] ?? ''}'.isNotEmpty)
+            Container(
+              width: double.infinity,
+              margin: const EdgeInsets.only(top: 8),
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(color: C.accent(context).withValues(alpha: 0.08), borderRadius: BorderRadius.circular(12)),
+              child: Text([
+                if ('${r['verdict'] ?? ''}'.isNotEmpty) 'الحكم: ${r['verdict']}',
+                if ('${r['note'] ?? ''}'.isNotEmpty) 'ملاحظة: ${r['note']}',
+                if ('${r['handledBy'] ?? ''}'.isNotEmpty) 'بيد: ${r['handledBy']} · ${ago(r['handledAt'])}',
+              ].join('\n'), style: TextStyle(fontSize: 14, height: 1.6, color: C.ink(context))),
+            ),
           Wrap(spacing: 4, children: [
             if (tab != 2 && r['kind'] == 'اقتباس')
               TextButton(
@@ -3953,7 +4163,15 @@ class _DevReportsScreenState extends State<DevReportsScreen> {
                 child: const Text('احظره نهائياً'),
               ),
             ],
-            if (tab != 2)
+            if (tab != 2) ...[
+              TextButton(
+                onPressed: () async {
+                  await _settleAll(r, 'عولج');
+                  reload();
+                  if (context.mounted) toast(context, 'عولج، ونُقل إلى الأرشيف');
+                },
+                child: const Text('عولج'),
+              ),
               TextButton(
                 onPressed: () async {
                   await _closeAll(r);
@@ -3961,6 +4179,12 @@ class _DevReportsScreenState extends State<DevReportsScreen> {
                 },
                 child: const Text('إلى الأرشيف'),
               ),
+            ],
+            TextButton.icon(
+              onPressed: () => _more(context, r, tab),
+              icon: const Icon(Icons.more_horiz_rounded, size: 18),
+              label: const Text('خيارات أكثر'),
+            ),
             if (tab == 2) ...[
               TextButton(
                 onPressed: () async {
