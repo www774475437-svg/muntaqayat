@@ -6,6 +6,7 @@ import jwt, requests
 K = os.environ
 APP = "6840542244"
 VERSION_BUILD = K.get("BUILD_VERSION", "4.13.0")
+PICS = K.get("PICS", "yes") == "yes"
 D = os.path.dirname(os.path.abspath(__file__))
 
 
@@ -77,6 +78,14 @@ else:
     print("countries: already set")
 
 
+# China mainland asks for a security assessment first; the app is offered everywhere else.
+av = api("GET", f"/v1/apps/{APP}/appAvailabilityV2", quiet=True)
+if av:
+    for ta in every(f"/v2/appAvailabilities/{av['data']['id']}/territoryAvailabilities?include=territory&limit=200"):
+        if ta["relationships"]["territory"]["data"]["id"] == "CHN" and ta["attributes"].get("available"):
+            r = api("PATCH", f"/v1/territoryAvailabilities/{ta['id']}", {"data": {"type": "territoryAvailabilities", "id": ta["id"], "attributes": {"available": False}}})
+            print("China mainland off:", r is not None)
+
 # ---------------------------------------------------------------- pictures and preview
 def upload(kind, set_type, set_id, path, mime=None):
     data = open(path, "rb").read()
@@ -96,7 +105,7 @@ def upload(kind, set_type, set_id, path, mime=None):
     return ok is not None
 
 
-for loc in api("GET", f"/v1/appStoreVersions/{V}/appStoreVersionLocalizations")["data"]:
+for loc in (api("GET", f"/v1/appStoreVersions/{V}/appStoreVersionLocalizations")["data"] if PICS else []):
     L = loc["id"]
     print("language", loc["attributes"]["locale"])
     sets = api("GET", f"/v1/appStoreVersionLocalizations/{L}/appScreenshotSets?include=appScreenshots&limit=50")

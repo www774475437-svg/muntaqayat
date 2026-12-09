@@ -6,6 +6,9 @@ on:
       build_version:
         description: Build version (e.g. 4.13.0)
         default: 4.13.0
+      pics:
+        description: Upload the pictures again (yes/no)
+        default: 'no'
 
 jobs:
   submit:
@@ -18,4 +21,5 @@ jobs:
           ASC_ISSUER_ID: cdd9bda3-fcc0-46af-904a-266cb39164c7
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
           BUILD_VERSION: ${{ inputs.build_version }}
+          PICS: ${{ inputs.pics }}
         run: python3 store/ibn/asc_ibn.py
