@@ -1478,7 +1478,8 @@ class Cloud extends ChangeNotifier {
       final l = [
         for (final d in q.docs) {...d.data(), 'uid': d.id}
       ];
-      l.sort((a, b) => _n((b['paid'] as Map)['at']).compareTo(_n((a['paid'] as Map)['at'])));
+      int n(Object? v) => v is num ? v.toInt() : 0;
+      l.sort((a, b) => n((b['paid'] as Map)['at']).compareTo(n((a['paid'] as Map)['at'])));
       return l;
     } catch (_) {
       return [];
