@@ -28,7 +28,7 @@ def api(method, path, body=None):
 subs = (api("GET", f"/v1/apps/{APP}/reviewSubmissions?filter[platform]=IOS&filter[state]=WAITING_FOR_REVIEW,IN_REVIEW,READY_FOR_REVIEW,UNRESOLVED_ISSUES") if K.get("WITHDRAW") == "yes" else None) or {"data": []}
 for s in subs["data"]:
     print("submission", s["id"], s["attributes"]["state"])
-    if s["attributes"]["state"] in ("WAITING_FOR_REVIEW", "IN_REVIEW"):
+    if s["attributes"]["state"] in ("WAITING_FOR_REVIEW", "IN_REVIEW", "UNRESOLVED_ISSUES"):
         api("PATCH", f"/v1/reviewSubmissions/{s['id']}", {"data": {"type": "reviewSubmissions", "id": s["id"], "attributes": {"canceled": True}}})
         for _ in range(40):
             st = (api("GET", f"/v1/reviewSubmissions/{s['id']}") or {}).get("data", {}).get("attributes", {}).get("state")
