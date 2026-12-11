@@ -328,6 +328,7 @@ class Cloud extends ChangeNotifier {
       'streak': _streak,
       'poets': s.followed.length,
       'device': deviceId,
+      if ((_p.getInt('msgSeen:$uid') ?? 0) > 0) 'msgSeen': _p.getInt('msgSeen:$uid'),
     };
     try {
       // The full copy (likes, collections, memorised verses, levels) in one private document.
@@ -1280,6 +1281,121 @@ class Cloud extends ChangeNotifier {
       await _db.collection(private ? _dm : 'messages').doc(id).delete();
     } catch (_) {}
   }
+
+  /// Who is acting on a message: the developer, a supervisor (by his key), or the reader who wrote it.
+  Doc get _actor => {'r': isDev ? 'dev' : (can('رسائل') || can('تصحيح') ? 'mod' : 'me'), if (!isDev) 'u': myModKey, 'at': _now};
+
+  /// Nothing is erased: the message (or one reply, by its time) is marked deleted. The developer still
+  /// reads it with a red line saying who deleted it; everyone else stops seeing it.
+  Future<bool> softDeleteMsg(Doc m, {int replyAt = 0, bool undo = false}) async {
+    try {
+      final f = replyAt > 0 ? 'rdel.$replyAt' : 'del';
+      await _db.collection(m['pv'] == true ? _dm : 'messages').doc('${m['id']}').update({f: undo ? FieldValue.delete() : _actor});
+      if (replyAt > 0) {
+        final x = Map<String, dynamic>.from(m['rdel'] as Map? ?? {});
+        undo ? x.remove('$replyAt') : x['$replyAt'] = _actor;
+        m['rdel'] = x;
+      } else {
+        undo ? m.remove('del') : m['del'] = _actor;
+      }
+      if (!undo && _actor['r'] == 'mod') logMod('حذف رسالة', '${m['pv'] == true ? 'pm' : 'msg'}:${m['id']}', '${m['text'] ?? ''}', target: '${m['name'] ?? ''}');
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Rewrites a message (or one reply). What it said before is kept for the developer.
+  Future<bool> editMsg(Doc m, String text, {int replyAt = 0}) async {
+    final t = text.trim();
+    if (t.isEmpty) return false;
+    try {
+      final ref = _db.collection(m['pv'] == true ? _dm : 'messages').doc('${m['id']}');
+      if (replyAt > 0) {
+        final list = [for (final x in (m['replies'] as List? ?? const [])) Map<String, dynamic>.from(x as Map)];
+        final i = list.indexWhere((x) => (x['at'] as num?)?.toInt() == replyAt);
+        if (i < 0) return false;
+        final was = '${list[i]['text']}';
+        list[i]['text'] = t;
+        final e = {..._actor, 'was': was};
+        await ref.update({'replies': list, 'red.$replyAt': e, if (i == list.length - 1) 'reply': t});
+        m['replies'] = list;
+        m['red'] = {...(m['red'] as Map? ?? {}), '$replyAt': e};
+        if (_actor['r'] == 'mod') logMod('تعديل رسالة', '${m['pv'] == true ? 'pm' : 'msg'}:${m['id']}', t, before: was, after: t, target: '${m['name'] ?? ''}');
+      } else {
+        final e = {..._actor, 'was': '${m['text']}'};
+        await ref.update({'text': t, 'ed': e});
+        if (_actor['r'] == 'mod') logMod('تعديل رسالة', '${m['pv'] == true ? 'pm' : 'msg'}:${m['id']}', t, before: '${m['text']}', after: t, target: '${m['name'] ?? ''}');
+        m['text'] = t;
+        m['ed'] = e;
+      }
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// A supervisor passes one message up to the developer, with a word of his own.
+  Future<bool> sendUpMsg(Doc m, String text, String note) async {
+    try {
+      final x = {'u': myModKey, 'at': _now, 'text': text, 'note': note.trim()};
+      await _db.collection('messages').doc('${m['id']}').update({'tod': FieldValue.arrayUnion([x])});
+      m['tod'] = [...(m['tod'] as List? ?? const []), x];
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// The developer's alone: the whole conversation goes to «المحذوفة», from which he can bring it back.
+  Future<void> trashChat(List<Doc> msgs, {bool undo = false}) async {
+    for (final m in msgs) {
+      try {
+        await _db.collection(m['pv'] == true ? _dm : 'messages').doc('${m['id']}').update({'gone': undo ? FieldValue.delete() : _actor});
+        undo ? m.remove('gone') : m['gone'] = _actor;
+      } catch (_) {}
+    }
+  }
+
+  Future<void> pinChat(Doc first, bool on) async {
+    try {
+      await _db.collection(first['pv'] == true ? _dm : 'messages').doc('${first['id']}').update({'pin': on ? _now : FieldValue.delete()});
+      on ? first['pin'] = _now : first.remove('pin');
+    } catch (_) {}
+  }
+
+  /// A mark on the conversation («تصحيح»، «اقتراح»، «شكوى»، «سؤال»), to sort the list by.
+  Future<void> tagChat(Doc first, String tag) async {
+    try {
+      await _db.collection(first['pv'] == true ? _dm : 'messages').doc('${first['id']}').update({'tag': tag.isEmpty ? FieldValue.delete() : tag});
+      tag.isEmpty ? first.remove('tag') : first['tag'] = tag;
+    } catch (_) {}
+  }
+
+  /// Notes the staff keep on a reader, over his conversation: he never sees them; each carries who wrote it.
+  Future<List<Doc>> staffNotes(String userUid) async {
+    try {
+      return [for (final x in ((await _db.collection('modnotes').doc(userUid).get()).data()?['l'] as List? ?? const [])) Map<String, dynamic>.from(x as Map)];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  Future<bool> addStaffNote(String userUid, String text, {Doc? remove}) async {
+    try {
+      await _db.collection('modnotes').doc(userUid).set({
+        'l': remove != null ? FieldValue.arrayRemove([remove]) : FieldValue.arrayUnion([
+          {'t': text.trim(), 'by': isDev ? 'المطوّر' : name, 'u': isDev ? 'dev' : myModKey, 'at': _now}
+        ])
+      }, SetOptions(merge: true));
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// When the reader last opened his messages: kept on the phone and sent with his usual upload.
+  void noteMsgSeen() => _p.setInt('msgSeen:$uid', _now);
 
   // ------------------------------------------------------------ people
 

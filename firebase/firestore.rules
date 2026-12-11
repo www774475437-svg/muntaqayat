@@ -78,7 +78,13 @@ service cloud.firestore {
     match /messages/{id} {
       allow create: if signedIn() && request.resource.data.uid == request.auth.uid;
       allow read: if can('رسائل') || (signedIn() && resource.data.uid == request.auth.uid);
-      allow update, delete: if can('رسائل');
+      allow update: if can('رسائل');
+      // حذف المحادثة نهائياً للمطوّر وحده.
+      allow delete: if isDev();
+      // القارئ يحذف رسالته أو يعدّلها خلال خمس دقائق من إرسالها (حذفاً ظاهرياً يبقى أثره عند المطوّر).
+      allow update: if signedIn() && resource.data.uid == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['del', 'ed', 'text'])
+        && request.time.toMillis() - resource.data.at < 330000;
       // مشرف المصحّحين: يقرأ اقتراحات التصحيح وحدها ويرد عليها.
       allow read, update: if can('تصحيح') && resource.data.kind == 'fix';
     }
@@ -87,7 +93,12 @@ service cloud.firestore {
       allow create: if signedIn() && request.resource.data.uid == request.auth.uid;
       allow read: if isDev() || (signedIn() && resource.data.uid == request.auth.uid);
       allow update, delete: if isDev();
+      allow update: if signedIn() && resource.data.uid == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['del', 'ed', 'text'])
+        && request.time.toMillis() - resource.data.at < 330000;
     }
+    // ملاحظات المشرفين والمطوّر عن القارئ فوق محادثته: لا يراها القارئ.
+    match /modnotes/{uid} { allow read, write: if can('رسائل') || can('تصحيح'); }
     // ملاحظات المطوّر الخاصة عن القرّاء: لا يقرؤها غيره.
     match /devnotes/{uid} { allow read, write: if isDev(); }
     match /orders/{id} {
@@ -138,7 +149,7 @@ service cloud.firestore {
     match /forum/{id} {
       allow read: if id == 'state' || id == 'recent' || fDay(id) || fMod();
       // الإعدادات التي للمطوّر وحده لا يغيّرها المشرف.
-      allow write: if isDev() || (fMod() && (id != 'state' || !request.resource.data.diff(resource.data).affectedKeys().hasAny(['who', 'openUntil', 'auto', 'gap', 'newbie'])));
+      allow write: if isDev() || (fMod() && (id != 'state' || !request.resource.data.diff(resource.data).affectedKeys().hasAny(['who', 'openUntil', 'auto', 'gap', 'newbie', 'newbieDays', 'roOn', 'roFrom', 'roTo', 'maint'])));
       allow create: if fDay(id) && fMaySend() && request.resource.data.msgs.size() == 1;
       // آخر الرسائل في سجلّ واحد: يُقرأ مرة عند فتح المنتدى. يضيف إليه المرسل رسالته، ويحذف صاحب الرسالة رسالته.
       allow create: if id == 'recent' && fMaySend() && request.resource.data.msgs.size() == 1;

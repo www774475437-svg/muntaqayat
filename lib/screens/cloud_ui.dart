@@ -27,7 +27,7 @@ import 'sharh.dart';
 import 'shawahid.dart' show ShahidPieceScreen;
 import 'pics.dart';
 import 'devplus.dart';
-import 'forum.dart' show ForumScreen;
+import 'forum.dart' show ForumScreen, Forum;
 
 // Screens that talk to the server: accounts, quotes, tests by number,
 // messages, reports, subscribers and statistics.
@@ -1647,21 +1647,51 @@ class _Msg {
   final bool staff;
   final String text, re, role, by;
   final int at;
-  const _Msg(this.staff, this.text, this.at, {this.re = '', this.role = 'dev', this.by = ''});
+
+  /// The stored message this bubble comes from, and (for a reply) the reply's own time inside it.
+  final Doc? doc;
+  final int replyAt;
+
+  /// Red lines the developer alone reads: who deleted it, who rewrote it and what it said.
+  final String delNote, edNote;
+  const _Msg(this.staff, this.text, this.at, {this.re = '', this.role = 'dev', this.by = '', this.doc, this.replyAt = 0, this.delNote = '', this.edNote = ''});
 }
 
-/// One conversation as bubbles, oldest first.
+String _whoDid(Map x) => x['r'] == 'dev' ? 'المطوّر' : x['r'] == 'me' ? 'المرسِل' : 'المشرف ${ModsScreen.nameOf('${x['u'] ?? ''}')}';
+
+/// One conversation as bubbles, oldest first. The developer sees deleted messages too, each with its red line;
+/// supervisors and the reader do not see them at all.
 List<_Msg> _thread(List<Doc> msgs, [List inbox = const []]) {
+  final all = Cloud.i.isDev;
   final out = <_Msg>[
     // What the developer wrote first (and his warnings).
     for (final x in inbox) _Msg(true, '${(x as Map)['text']}', _n(x['at']))
   ];
   for (final m in msgs) {
-    out.add(_Msg(false, '${m['text']}', _n(m['at']), re: '${m['re'] ?? ''}'));
+    if (m['gone'] is Map && !all) continue;
+    final del = m['del'], ed = m['ed'];
+    if (del is! Map || all) {
+      out.add(_Msg(false, '${m['text']}', _n(m['at']),
+          re: '${m['re'] ?? ''}',
+          doc: m,
+          delNote: del is Map ? 'حذفها ${_whoDid(del)} · ${ago(del['at'])}' : '',
+          edNote: ed is Map ? (all ? 'عدّلها ${_whoDid(ed)} · ${ago(ed['at'])}\nكانت: ${ed['was']}' : 'معدَّلة') : ''));
+    }
     final r = m['replies'];
+    final rdel = m['rdel'] as Map? ?? const {}, red = m['red'] as Map? ?? const {};
     if (r is List && r.isNotEmpty) {
       for (final x in r) {
-        out.add(_Msg(true, '${(x as Map)['text']}', _n(x['at']), re: '${x['re'] ?? ''}', role: '${x['r'] ?? 'dev'}', by: '${x['u'] ?? ''}'));
+        final at = _n((x as Map)['at']);
+        final d = rdel['$at'], e = red['$at'];
+        if (d is Map && !all) continue;
+        out.add(_Msg(true, '${x['text']}', at,
+            re: '${x['re'] ?? ''}',
+            role: '${x['r'] ?? 'dev'}',
+            by: '${x['u'] ?? ''}',
+            doc: m,
+            replyAt: at,
+            delNote: d is Map ? 'حذفها ${_whoDid(d)} · ${ago(d['at'])}' : '',
+            edNote: e is Map ? (all ? 'عدّلها ${_whoDid(e)} · ${ago(e['at'])}\nكانت: ${e['was']}' : 'معدَّلة') : ''));
       }
     } else if ('${m['reply'] ?? ''}'.isNotEmpty) {
       out.add(_Msg(true, '${m['reply']}', _n(m['replyAt'])));
@@ -1684,7 +1714,10 @@ class _Bubbles extends StatefulWidget {
 
   /// «ردّ» under a message: the writer answers that very message.
   final void Function(String quoted)? onReply;
-  const _Bubbles(this.items, {this.dev = false, this.onReply});
+
+  /// After a message was rewritten, deleted or passed on: the page draws itself again.
+  final VoidCallback? onChanged;
+  const _Bubbles(this.items, {this.dev = false, this.onReply, this.onChanged});
   @override
   State<_Bubbles> createState() => _BubblesState();
 }
@@ -1703,6 +1736,75 @@ class _BubblesState extends State<_Bubbles> {
     Future.delayed(const Duration(milliseconds: 1400), () {
       if (mounted) setState(() => _lit = null);
     });
+  }
+
+  /// What the one looking may do with this bubble.
+  /// The reader: his own message, for five minutes. A supervisor: any message. The developer: everything.
+  bool _canAct(_Msg m) {
+    if (m.doc == null) return false;
+    if (m.delNote.isNotEmpty) return Cloud.i.isDev;
+    if (widget.dev) return true;
+    return !m.staff && DateTime.now().millisecondsSinceEpoch - m.at < 5 * 60000;
+  }
+
+  Future<void> _menu(_Msg m) async {
+    final k = Cloud.i;
+    final deleted = m.delNote.isNotEmpty;
+    final pic = Pics.idIn(m.text) != null;
+    final act = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (c) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          if (deleted) ListTile(leading: const Icon(Icons.restore_rounded), title: const Text('أرجِع الرسالة'), onTap: () => Navigator.pop(c, 'undo')),
+          if (!deleted && !pic) ListTile(leading: const Icon(Icons.edit_outlined), title: const Text('تعديل'), onTap: () => Navigator.pop(c, 'edit')),
+          if (!deleted) ListTile(leading: const Icon(Icons.delete_outline_rounded, color: Color(0xFFB3261E)), title: const Text('حذف', style: TextStyle(color: Color(0xFFB3261E))), onTap: () => Navigator.pop(c, 'del')),
+          if (!deleted && widget.dev && !k.isDev && m.doc!['pv'] != true)
+            ListTile(leading: const Icon(Icons.forward_to_inbox_outlined), title: const Text('حوِّلها إلى المطوّر'), onTap: () => Navigator.pop(c, 'up')),
+          if (!deleted) ListTile(leading: const Icon(Icons.copy_rounded), title: const Text('نسخ'), onTap: () => Navigator.pop(c, 'copy')),
+        ]),
+      ),
+    );
+    if (act == null || !mounted) return;
+    var ok = true;
+    if (act == 'copy') {
+      await Clipboard.setData(ClipboardData(text: m.text));
+      if (mounted) toast(context, 'نُسخت');
+      return;
+    } else if (act == 'undo') {
+      ok = await k.softDeleteMsg(m.doc!, replyAt: m.replyAt, undo: true);
+    } else if (act == 'del') {
+      ok = await k.softDeleteMsg(m.doc!, replyAt: m.replyAt);
+    } else if (act == 'edit' || act == 'up') {
+      final ctl = TextEditingController(text: act == 'edit' ? m.text : '');
+      final t = await showDialog<String>(
+        context: context,
+        builder: (d) => AlertDialog(
+          title: Text(act == 'edit' ? 'تعديل الرسالة' : 'حوِّلها إلى المطوّر'),
+          content: TextField(controller: ctl, autofocus: true, minLines: 1, maxLines: 6, decoration: InputDecoration(hintText: act == 'edit' ? '' : 'ما تقوله للمطوّر (اختياري)')),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(d), child: const Text('إلغاء')),
+            FilledButton(onPressed: () => Navigator.pop(d, ctl.text), child: Text(act == 'edit' ? 'احفظ' : 'حوِّل')),
+          ],
+        ),
+      );
+      if (t == null || !mounted) return;
+      ok = act == 'edit' ? await k.editMsg(m.doc!, t, replyAt: m.replyAt) : await k.sendUpMsg(m.doc!, m.text, t);
+    }
+    if (!mounted) return;
+    toast(
+        context,
+        !ok
+            ? (widget.dev ? 'تعذّر' : 'تعذّر: يُعدَّل ويُحذف خلال خمس دقائق من الإرسال فقط')
+            : act == 'del'
+                ? 'حُذفت'
+                : act == 'up'
+                    ? 'وصلت المطوّر'
+                    : act == 'undo'
+                        ? 'أُرجعت'
+                        : 'عُدّلت');
+    widget.onChanged?.call();
+    setState(() {});
   }
 
   @override
@@ -1726,7 +1828,11 @@ class _BubblesState extends State<_Bubbles> {
               key: _keys.putIfAbsent(i, () => GlobalKey()),
               alignment: mine ? AlignmentDirectional.centerStart : AlignmentDirectional.centerEnd,
               child: Column(crossAxisAlignment: mine ? CrossAxisAlignment.start : CrossAxisAlignment.end, mainAxisSize: MainAxisSize.min, children: [
-                AnimatedContainer(
+                GestureDetector(
+                  onLongPress: _canAct(m) ? () => _menu(m) : null,
+                  child: Opacity(
+                    opacity: m.delNote.isNotEmpty ? 0.55 : 1,
+                    child: AnimatedContainer(
                   duration: const Duration(milliseconds: 250),
                   constraints: const BoxConstraints(maxWidth: 420),
                   padding: const EdgeInsets.fromLTRB(14, 10, 14, 8),
@@ -1757,16 +1863,31 @@ class _BubblesState extends State<_Bubbles> {
                       SelectableText(m.text, style: TextStyle(fontSize: 16.5, height: 1.6, color: mine ? Colors.white : C.ink(context))),
                     Text(ago(m.at), style: TextStyle(fontSize: 11, color: mine ? Colors.white70 : C.muted(context))),
                   ]),
-                ),
-                if (widget.onReply != null)
-                  InkWell(
-                    borderRadius: BorderRadius.circular(10),
-                    onTap: () => widget.onReply!(_short(m.text)),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                      child: Text('ردّ', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: C.accent(context))),
-                    ),
+                ))),
+                if (m.delNote.isNotEmpty) Padding(padding: const EdgeInsets.symmetric(horizontal: 8), child: Text(m.delNote, style: const TextStyle(fontSize: 12.5, height: 1.5, fontWeight: FontWeight.w700, color: Color(0xFFB3261E)))),
+                if (m.edNote.isNotEmpty)
+                  Container(
+                    constraints: const BoxConstraints(maxWidth: 420),
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    child: Text(m.edNote, style: TextStyle(fontSize: 12.5, height: 1.5, fontWeight: FontWeight.w700, color: Cloud.i.isDev ? const Color(0xFFB3261E) : C.muted(context))),
                   ),
+                Row(mainAxisSize: MainAxisSize.min, children: [
+                  if (widget.onReply != null && m.delNote.isEmpty)
+                    InkWell(
+                      borderRadius: BorderRadius.circular(10),
+                      onTap: () => widget.onReply!(_short(m.text)),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                        child: Text('ردّ', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: C.accent(context))),
+                      ),
+                    ),
+                  if (_canAct(m))
+                    InkWell(
+                      borderRadius: BorderRadius.circular(10),
+                      onTap: () => _menu(m),
+                      child: Padding(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3), child: Icon(Icons.menu_rounded, size: 17, color: C.accent(context))),
+                    ),
+                ]),
                 const SizedBox(height: 6),
               ]),
             );
@@ -1967,16 +2088,27 @@ class _MessageDevScreenState extends State<MessageDevScreen> {
   void initState() {
     super.initState();
     _load();
+    SharedPreferences.getInstance().then((p) {
+      final key = pv ? 'dmDraft' : 'msgDraft', d = p.getString(key) ?? '';
+      if (mounted && d.isNotEmpty && c.text.isEmpty) c.text = d;
+      c.addListener(() => p.setString(key, c.text));
+    });
   }
 
   Future<void> _load() async {
     await Cloud.i.refreshProfile();
     final m = await Cloud.i.myMessages(private: pv);
+    Cloud.i.noteMsgSeen();
     if (mounted) setState(() => msgs = m);
   }
 
   Future<void> _send() async {
     if (!await needAccount(context, 'لتصلك الردود في حسابك.')) return;
+    final maint = '${Forum.i.state['maint'] ?? ''}';
+    if (maint.isNotEmpty && !Cloud.i.isDev) {
+      if (mounted) toast(context, maint);
+      return;
+    }
     setState(() => busy = true);
     final err = await Cloud.i.sendMessage(c.text, private: pv, re: re);
     if (err == null) {
@@ -2057,7 +2189,7 @@ class _MessageDevScreenState extends State<MessageDevScreen> {
                         ? const Center(child: CircularProgressIndicator())
                         : msgs!.isEmpty && inbox.isEmpty
                             ? const EmptyNote(Icons.forum_outlined, 'لا رسائل بعد. اكتب رسالتك في الأسفل.')
-                            : _Bubbles(_thread(msgs!, inbox), onReply: (q) => setState(() => re = q)),
+                            : _Bubbles(_thread(msgs!, inbox), onReply: (q) => setState(() => re = q), onChanged: () => setState(() {})),
               ),
               if (re.isNotEmpty) _ReplyingTo(re, () => setState(() => re = '')),
               _ChatInput(ctl: c, busy: busy, hint: pv ? 'اكتب رسالتك للمطوّر' : 'اكتب رسالتك', onSend: _send, onPic: k.signedIn && !k.isDev ? _sendPic : null),
@@ -2173,6 +2305,8 @@ class _DevMessagesScreenState extends State<DevMessagesScreen> {
   bool get _full => Cloud.i.isDev || Cloud.i.can('رسائل');
   late String _tab = _full ? 'الكل' : 'التصحيح';
   static const _kinds = {'الاقتراحات': 'suggest', 'التصحيح': 'fix', 'الاختبارات': 'test', 'الصور': 'pic'};
+  static const _tags = ['سؤال', 'شكوى', 'اقتراح', 'تصحيح', 'مهم'];
+  final _q = TextEditingController();
 
   Future<void> _load() async {
     final m = _full ? await Cloud.i.allMessages() : await Cloud.i.fixMessages();
@@ -2207,23 +2341,43 @@ class _DevMessagesScreenState extends State<DevMessagesScreen> {
     }
 
     bool fwMine(List<Doc> c) => fwOf(c)?['to'] == me;
-    // Each list is newest first, as the server returned it.
-    final chats = by.values.toList()..sort((a, b) => _n(b.first['at']).compareTo(_n(a.first['at'])));
-    bool waiting(List<Doc> c) => _thread(c).last.staff == false;
+    // Each list is newest first, as the server returned it. A pinned conversation stays on top.
+    bool gone(List<Doc> c) => c.every((m) => m['gone'] is Map);
+    int pinOf(List<Doc> c) => c.fold(0, (a, m) => _n(m['pin']) > a ? _n(m['pin']) : a);
+    String tagOf(List<Doc> c) => c.map((m) => '${m['tag'] ?? ''}').firstWhere((t) => t.isNotEmpty, orElse: () => '');
+    bool sentUp(List<Doc> c) => c.any((m) => (m['tod'] as List? ?? const []).isNotEmpty);
+    final q = Ar.plain(_q.text.trim());
+    final chats = [
+      for (final c in by.values)
+        if (_thread(c).isNotEmpty && (q.isEmpty || c.any((m) => Ar.plain('${m['text']} ${m['name']} ${m['publicId']} ${m['reply'] ?? ''}').contains(q)))) c
+    ]..sort((a, b) {
+        final p = pinOf(b).compareTo(pinOf(a));
+        return p != 0 ? p : _n(b.first['at']).compareTo(_n(a.first['at']));
+      });
+    bool waiting(List<Doc> c) => !gone(c) && _thread(c).last.staff == false;
+    // a reader left a whole day without an answer
+    bool late(List<Doc> c) => waiting(c) && DateTime.now().millisecondsSinceEpoch - _thread(c).last.at > 86400000;
     final nWait = chats.where(waiting).length;
     bool inTab(List<Doc> c, String tab) =>
-        tab == 'الكل' ||
+        tab == 'المحذوفة'
+            ? gone(c)
+            : !gone(c) &&
+        (tab == 'الكل' ||
+        (_tags.contains(tab) ? tagOf(c) == tab : false) ||
+        (tab == 'حوّلها مشرف' ? sentUp(c) : false) ||
         (tab == 'ينتظر ردّي'
             ? waiting(c)
             : tab == 'شخصية'
                 ? c.first['pv'] == true
                 : tab == 'المحوَّلة'
                     ? (Cloud.i.isDev ? fwOf(c) != null : fwMine(c))
-                    : c.any((m) => m['kind'] == _kinds[tab]));
+                    : c.any((m) => m['kind'] == _kinds[tab])));
     final shown = [for (final c in chats) if (inTab(c, _tab)) c];
-    final tabs = _full ? ['الكل', 'ينتظر ردّي', if (Cloud.i.isDev) 'شخصية', 'المحوَّلة', ..._kinds.keys] : ['التصحيح', 'ينتظر ردّي'];
+    final tabs = _full
+        ? ['الكل', 'ينتظر ردّي', if (Cloud.i.isDev) 'شخصية', if (Cloud.i.isDev) 'حوّلها مشرف', 'المحوَّلة', ..._kinds.keys, for (final t in _tags) if (chats.any((c) => tagOf(c) == t)) t, if (Cloud.i.isDev) 'المحذوفة']
+        : ['التصحيح', 'ينتظر ردّي'];
     String last(List<Doc> c) {
-      final t = _thread(c).last.text;
+      final t = _thread(c).isEmpty ? '' : _thread(c).last.text;
       return Pics.idIn(t) != null ? 'صورة' : t;
     }
 
@@ -2236,7 +2390,20 @@ class _DevMessagesScreenState extends State<DevMessagesScreen> {
               : chats.isEmpty
                   ? const EmptyNote(Icons.mark_email_unread_outlined, 'لا رسائل بعد.')
                   : ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(16, 0, 16, 40)), children: [
-                      Text('${Ar.num(chats.length)} محادثة · ${Ar.num(nWait)} تنتظر ردّك', style: TextStyle(color: C.muted(context))),
+                      TextField(
+                        controller: _q,
+                        onChanged: (_) => setState(() {}),
+                        decoration: InputDecoration(
+                          hintText: 'ابحث في الرسائل: كلمة أو اسم أو رقم',
+                          prefixIcon: const Icon(Icons.search_rounded),
+                          isDense: true,
+                          filled: true,
+                          fillColor: C.card(context),
+                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(22), borderSide: BorderSide(color: C.line(context))),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Text('${Ar.num(chats.where((c) => !gone(c)).length)} محادثة · ${Ar.num(nWait)} تنتظر ردّك', style: TextStyle(color: C.muted(context))),
                       const SizedBox(height: 8),
                       SingleChildScrollView(
                         scrollDirection: Axis.horizontal,
@@ -2277,12 +2444,17 @@ class _DevMessagesScreenState extends State<DevMessagesScreen> {
                               Expanded(
                                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                                   Row(children: [
+                                    if (pinOf(c) > 0) Padding(padding: const EdgeInsetsDirectional.only(end: 4), child: Icon(Icons.push_pin_rounded, size: 16, color: C.accent(context))),
                                     Expanded(child: Text('${c.first['name']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w700, color: C.ink(context)))),
+                                    if (tagOf(c).isNotEmpty) Padding(padding: const EdgeInsetsDirectional.only(end: 6), child: Tag(tagOf(c))),
                                     Text(ago(c.first['at']), style: TextStyle(fontSize: 12, color: C.muted(context))),
                                   ]),
                                   Text(last(c), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: C.muted(context))),
                                   Text('رقمه: ${c.first['publicId']} · ${Ar.num(c.length)} رسالة', style: TextStyle(fontSize: 12, color: C.muted(context))),
                                   if (c.first['pv'] == true) const Text('شخصية: لك وحدك', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Color(0xFF1D7BD8))),
+                                  if (late(c)) const Text('ينتظر منذ أكثر من يوم', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: Color(0xFFB3261E))),
+                                  if (Cloud.i.isDev && sentUp(c)) const Text('حوّلها مشرف إليك', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: Color(0xFFD9541E))),
+                                  if (gone(c)) Text('حذفها ${_whoDid(c.first['gone'] as Map)} · ${ago((c.first['gone'] as Map)['at'])}', style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: Color(0xFFB3261E))),
                                   if (fwOf(c) != null && (Cloud.i.isDev || fwMine(c)))
                                     Text(
                                       Cloud.i.isDev
@@ -2371,6 +2543,90 @@ class _DevChatScreenState extends State<DevChatScreen> {
     toast(context, done ? 'حُوّلت إلى ${ModsScreen.nameOf(to!)}، وتظهر عنده «محوَّلة إليك»' : 'تعذّر التحويل');
   }
 
+  bool get _pinned => msgs.any((m) => _n(m['pin']) > 0);
+  bool get _gone => msgs.isNotEmpty && msgs.every((m) => m['gone'] is Map);
+  String get _uidOf => '${user?['uid'] ?? (msgs.isEmpty ? '' : msgs.first['uid'])}';
+  List<Doc> _notes = [];
+
+  Future<void> _loadNotes() async {
+    if (_uidOf.isEmpty || pv) return;
+    final n = await Cloud.i.staffNotes(_uidOf);
+    if (mounted) setState(() => _notes = n);
+  }
+
+  Future<void> _chatMenu(String v) async {
+    final k = Cloud.i;
+    if (v == 'pin') {
+      final on = !_pinned;
+      for (final m in msgs) {
+        if (_n(m['pin']) > 0) await k.pinChat(m, false);
+      }
+      if (on) await k.pinChat(msgs.first, true);
+    } else if (v == 'tag') {
+      final t = await showDialog<String>(
+        context: context,
+        builder: (d) => SimpleDialog(title: const Text('وسم المحادثة'), children: [
+          for (final t in const ['سؤال', 'شكوى', 'اقتراح', 'تصحيح', 'مهم']) SimpleDialogOption(onPressed: () => Navigator.pop(d, t), child: Text(t)),
+          SimpleDialogOption(onPressed: () => Navigator.pop(d, ''), child: const Text('بلا وسم')),
+        ]),
+      );
+      if (t == null) return;
+      for (final m in msgs) {
+        if ('${m['tag'] ?? ''}'.isNotEmpty) await k.tagChat(m, '');
+      }
+      if (t.isNotEmpty) await k.tagChat(msgs.first, t);
+    } else if (v == 'note') {
+      final ctl = TextEditingController();
+      final t = await showDialog<String>(
+        context: context,
+        builder: (d) => AlertDialog(
+          title: const Text('ملاحظة عن القارئ'),
+          content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('يراها المطوّر والمشرفون فوق محادثته، ومعها اسم كاتبها. القارئ لا يراها.'),
+            TextField(controller: ctl, autofocus: true, maxLength: 200, minLines: 1, maxLines: 4),
+          ]),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(d), child: const Text('إلغاء')),
+            FilledButton(onPressed: () => Navigator.pop(d, ctl.text), child: const Text('احفظ')),
+          ],
+        ),
+      );
+      if (t == null || t.trim().isEmpty) return;
+      await k.addStaffNote(_uidOf, t);
+      await _loadNotes();
+    } else if (v == 'trash' || v == 'restore') {
+      await k.trashChat(msgs, undo: v == 'restore');
+      if (mounted) toast(context, v == 'trash' ? 'نُقلت إلى «المحذوفة»، وتستطيع استعادتها' : 'استُعيدت');
+      if (v == 'trash' && mounted) Navigator.pop(context);
+    } else if (v == 'erase') {
+      final yes = await showDialog<bool>(
+        context: context,
+        builder: (d) => AlertDialog(
+          title: const Text('حذف نهائي؟'),
+          content: const Text('تُمحى المحادثة كلها ولا يمكن استعادتها بعد ذلك.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('إلغاء')),
+            FilledButton(style: FilledButton.styleFrom(backgroundColor: const Color(0xFFB3261E)), onPressed: () => Navigator.pop(d, true), child: const Text('احذف نهائياً')),
+          ],
+        ),
+      );
+      if (yes != true) return;
+      for (final m in msgs) {
+        await k.deleteMessage('${m['id']}', private: m['pv'] == true);
+      }
+      if (mounted) Navigator.pop(context);
+    }
+    if (mounted) setState(() {});
+  }
+
+  /// Whether the reader has opened his messages since the last answer (he sends it with his usual upload).
+  String get _seenLine {
+    final seen = _n(user?['msgSeen']);
+    final t = _thread(msgs, inbox);
+    if (seen <= 0 || t.isEmpty || !t.last.staff) return '';
+    return seen >= t.last.at ? 'قرأ الردّ · ${ago(seen)}' : 'لم يفتح رسائله منذ آخر ردّ';
+  }
+
   String get name => '${user?['name'] ?? (msgs.isEmpty ? 'قارئ' : msgs.first['name'])}';
   String get publicId => '${user?['publicId'] ?? (msgs.isEmpty ? '' : msgs.first['publicId'])}';
 
@@ -2378,6 +2634,7 @@ class _DevChatScreenState extends State<DevChatScreen> {
   void initState() {
     super.initState();
     final uidOf = user?['uid'];
+    _loadNotes();
     if (msgs.isEmpty && uidOf != null) {
       Cloud.i.messagesOf('$uidOf').then((m) {
         if (mounted && m.isNotEmpty) setState(() => msgs = m);
@@ -2675,36 +2932,54 @@ class _DevChatScreenState extends State<DevChatScreen> {
               icon: const Icon(Icons.badge_outlined),
             ),
             if (msgs.isNotEmpty)
-              IconButton(
-                tooltip: 'احذف المحادثة',
-                icon: const Icon(Icons.delete_outline_rounded),
-                onPressed: () => showDialog(
-                  context: context,
-                  builder: (d) => AlertDialog(
-                    title: const Text('حذف المحادثة كلها؟'),
-                    content: const Text('تُحذف رسائله وردودك، ولا يمكن التراجع.'),
-                    actions: [
-                      TextButton(onPressed: () => Navigator.pop(d), child: const Text('إلغاء')),
-                      FilledButton(
-                        style: FilledButton.styleFrom(backgroundColor: const Color(0xFFB3261E)),
-                        onPressed: () async {
-                          Navigator.pop(d);
-                          for (final m in msgs) {
-                            await Cloud.i.deleteMessage('${m['id']}', private: m['pv'] == true);
-                          }
-                          if (context.mounted) Navigator.pop(context);
-                        },
-                        child: const Text('احذف'),
-                      ),
-                    ],
-                  ),
-                ),
+              PopupMenuButton<String>(
+                tooltip: 'خيارات المحادثة',
+                icon: const Icon(Icons.more_vert_rounded),
+                onSelected: _chatMenu,
+                itemBuilder: (_) => [
+                  PopupMenuItem(value: 'pin', child: Text(_pinned ? 'ألغِ التثبيت' : 'ثبّتها في أعلى الرسائل')),
+                  const PopupMenuItem(value: 'tag', child: Text('وسم المحادثة')),
+                  const PopupMenuItem(value: 'note', child: Text('ملاحظة عن القارئ (لا يراها)')),
+                  if (Cloud.i.isDev && !_gone) const PopupMenuItem(value: 'trash', child: Text('احذف المحادثة', style: TextStyle(color: Color(0xFFB3261E)))),
+                  if (Cloud.i.isDev && _gone) const PopupMenuItem(value: 'restore', child: Text('استعِد المحادثة')),
+                  if (Cloud.i.isDev && _gone) const PopupMenuItem(value: 'erase', child: Text('احذفها نهائياً', style: TextStyle(color: Color(0xFFB3261E)))),
+                ],
               ),
           ],
         ),
         body: Column(children: [
           if (pv) const RedLine('محادثة شخصية: كتبها لك وحدك، ولا يراها أحد من المشرفين.'),
-          if (!Cloud.i.isDev) const RedLine('المطوّر يرى هذه المحادثة وكل ما تكتبه فيها. والقارئ يرى ردّك باسم «المشرف» لا باسمك.'),
+          if (!Cloud.i.isDev) const RedLine('المطوّر يرى هذه المحادثة وكل ما تكتبه فيها، وما تحذفه أو تعدّله يبقى ظاهراً عنده باسمك. والقارئ يرى ردّك باسم «المشرف» لا باسمك.'),
+          if (_gone) const RedLine('هذه المحادثة في «المحذوفة». استعِدها من ⋮ في الأعلى.'),
+          for (final n in _notes)
+            Container(
+              width: double.infinity,
+              margin: const EdgeInsets.fromLTRB(12, 0, 12, 6),
+              padding: const EdgeInsetsDirectional.fromSTEB(12, 6, 4, 6),
+              decoration: BoxDecoration(color: const Color(0x14B8860B), borderRadius: BorderRadius.circular(14), border: Border.all(color: const Color(0xFFB8860B))),
+              child: Row(children: [
+                Expanded(child: Text('${n['t']}\nكتبها ${n['by']} · ${ago(n['at'])}', style: TextStyle(fontSize: 13.5, height: 1.6, color: C.ink(context)))),
+                if (Cloud.i.isDev || n['u'] == Cloud.i.myModKey)
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(Icons.close_rounded, size: 18),
+                    onPressed: () async {
+                      await Cloud.i.addStaffNote(_uidOf, '', remove: n);
+                      _loadNotes();
+                    },
+                  ),
+              ]),
+            ),
+          for (final m in msgs)
+            for (final x in (Cloud.i.isDev ? (m['tod'] as List? ?? const []) : const []))
+              Container(
+                width: double.infinity,
+                margin: const EdgeInsets.fromLTRB(12, 0, 12, 6),
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                decoration: BoxDecoration(color: const Color(0x14D9541E), borderRadius: BorderRadius.circular(14), border: Border.all(color: const Color(0xFFD9541E))),
+                child: Text('حوّل إليك المشرف ${ModsScreen.nameOf('${(x as Map)['u']}')} هذه الرسالة · ${ago(x['at'])}\n«${_short('${x['text']}')}»${'${x['note'] ?? ''}'.isEmpty ? '' : '\nيقول: ${x['note']}'}',
+                    style: const TextStyle(fontSize: 13.5, height: 1.6, fontWeight: FontWeight.w700, color: Color(0xFFD9541E))),
+              ),
           if (_fw != null && (Cloud.i.isDev || _fw!['to'] == Cloud.i.myModKey))
             Container(
               width: double.infinity,
@@ -2719,8 +2994,9 @@ class _DevChatScreenState extends State<DevChatScreen> {
           Expanded(
             child: msgs.isEmpty && inbox.isEmpty
                 ? const EmptyNote(Icons.forum_outlined, 'اكتب له أول رسالة. تصله في «راسلنا».')
-                : _Bubbles(_thread(msgs, inbox), dev: true, onReply: msgs.isEmpty ? null : (q) => setState(() => re = q)),
+                : _Bubbles(_thread(msgs, inbox), dev: true, onReply: msgs.isEmpty ? null : (q) => setState(() => re = q), onChanged: () => setState(() {})),
           ),
+          if (_seenLine.isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: 2), child: Text(_seenLine, style: TextStyle(fontSize: 12.5, color: C.muted(context)))),
           if (re.isNotEmpty) _ReplyingTo(re, () => setState(() => re = '')),
           if (Cloud.i.isDev && _suggestion != null) _suggestBar(context),
           if (_fix != null) _fixBar(context),

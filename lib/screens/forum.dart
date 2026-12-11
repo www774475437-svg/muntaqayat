@@ -13,7 +13,6 @@ import '../services/cloud.dart';
 import '../ui.dart';
 import 'cloud_ui.dart';
 import 'lists.dart';
-import 'newstuff.dart' show RedLine;
 import 'pics.dart';
 import 'qawafi.dart' show MiniTitles, Monogram;
 
@@ -378,6 +377,13 @@ class Forum extends ChangeNotifier {
     return null;
   }
 
+  /// «للقراءة فقط» in the hours the developer chose (by the phone's clock).
+  bool get roNow {
+    if (state['roOn'] != true) return false;
+    final h = DateTime.now().hour, a = _n(state['roFrom']), b = _n(state['roTo']);
+    return a == b ? false : (a < b ? h >= a && h < b : h >= a || h < b);
+  }
+
   /// Why this account cannot send now, or null when it can.
   String? get cannot {
     final c = Cloud.i;
@@ -391,7 +397,12 @@ class Forum extends ChangeNotifier {
     if (isStaff) return null;
     if (w == 'mods') return 'الإرسال الآن للمشرفين فقط.';
     if (w == 'plus' && !c.plus) return 'الإرسال الآن للمشتركين فقط.';
-    if (state['newbie'] == true && _now - _n(c.profile['joined']) < 86400000) return 'العضو الجديد يقرأ فقط في يومه الأول.';
+    if ('${state['maint'] ?? ''}'.isNotEmpty) return '${state['maint']}';
+    if (roNow) return 'الكتابة مقفلة الآن (من ${Ar.num(_n(state['roFrom']))}:٠٠ إلى ${Ar.num(_n(state['roTo']))}:٠٠). تستطيع القراءة.';
+    final days = state['newbie'] == true ? max(1, _n(state['newbieDays'])) : 0;
+    if (days > 0 && _now - _n(c.profile['joined']) < days * 86400000) {
+      return days == 1 ? 'العضو الجديد يقرأ فقط في يومه الأول.' : 'العضو الجديد يكتب بعد ${Ar.num(days)} أيام من تسجيله.';
+    }
     final lim = limitOf(c.uid);
     if (lim > 0 && sentToday >= lim) return 'بلغت حدّك اليومي في المنتدى (${Ar.num(lim)} رسالة). عُد غداً.';
     return null;
@@ -966,6 +977,12 @@ class _ForumScreenState extends State<ForumScreen> {
     super.initState();
     poem = widget.poem;
     job = _open();
+    // what he was writing when he left is still in the box when he comes back (kept on this phone)
+    SharedPreferences.getInstance().then((p) {
+      final d = p.getString('forumDraft') ?? '';
+      if (mounted && d.isNotEmpty && ctl.text.isEmpty) ctl.text = d;
+      ctl.addListener(() => p.setString('forumDraft', ctl.text));
+    });
   }
 
   Future<void> _open() async {
@@ -1136,7 +1153,6 @@ class _ForumScreenState extends State<ForumScreen> {
               _shown = list;
               return Column(children: [
                 // stays at the top for everyone; no one can remove it
-                const RedLine('الرسائل هنا معروضة للجميع، ويراها المطوّر والمشرفون، فالتزموا الأدب وعدم المخالفة.'),
                 if (searching)
                   Padding(
                     padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
@@ -1644,6 +1660,9 @@ List<Widget> staffTiles(BuildContext context, BuildContext sheet, Doc m) {
 
 // ------------------------------------------------------------------ supervision
 
+/// Arabic-Indic digits typed by hand, as plain digits.
+String _latin(String t) => t.trim().replaceAllMapped(RegExp('[٠-٩]'), (m) => '${m[0]!.codeUnitAt(0) - 0x660}');
+
 class ForumStaffScreen extends StatelessWidget {
   const ForumStaffScreen({super.key});
 
@@ -1724,7 +1743,46 @@ class ForumStaffScreen extends StatelessWidget {
                   SwitchListTile(
                     value: f.state['newbie'] == true,
                     onChanged: (v) => run(f.setState({'newbie': v})),
-                    title: const Text('العضو الجديد يقرأ فقط في يومه الأول'),
+                    title: const Text('العضو الجديد يقرأ فقط في أيامه الأولى'),
+                    subtitle: Text('يقلّ به المزعجون: من سجّل حديثاً يقرأ ولا يكتب حتى تمضي ${Ar.num(max(1, Forum._n(f.state['newbieDays'])))} يوم. اضغط العدد لتغييره.'),
+                    secondary: f.state['newbie'] == true
+                        ? ActionChip(
+                            label: Text('${Ar.num(max(1, Forum._n(f.state['newbieDays'])))} يوم'),
+                            onPressed: () async {
+                              final t = await _askText(context, 'كم يوماً؟', initial: '${max(1, Forum._n(f.state['newbieDays']))}');
+                              final n = int.tryParse(_latin(t ?? '')) ?? 0;
+                              if (n > 0) await run(f.setState({'newbieDays': n}));
+                            },
+                          )
+                        : null,
+                  ),
+                  SwitchListTile(
+                    value: f.state['roOn'] == true,
+                    onChanged: (v) => run(f.setState({'roOn': v, if (f.state['roFrom'] == null) 'roFrom': 0, if (f.state['roTo'] == null) 'roTo': 6})),
+                    title: const Text('ساعات «للقراءة فقط»'),
+                    subtitle: Text('تُقفل الكتابة كل يوم من ${Ar.num(Forum._n(f.state['roFrom']))}:٠٠ إلى ${Ar.num(Forum._n(f.state['roTo'] ?? 6))}:٠٠ (بساعة جوال العضو)، ويبقى المنتدى مفتوحاً للقراءة، ثم تنفتح الكتابة وحدها. المشرفون يكتبون دائماً.'),
+                    secondary: f.state['roOn'] == true
+                        ? ActionChip(
+                            label: const Text('الوقت'),
+                            onPressed: () async {
+                              final a = await _askText(context, 'تُقفل من الساعة (٠ إلى ٢٣)', initial: '${Forum._n(f.state['roFrom'])}');
+                              if (a == null || !context.mounted) return;
+                              final b = await _askText(context, 'وتنفتح الساعة (٠ إلى ٢٣)', initial: '${Forum._n(f.state['roTo'] ?? 6)}');
+                              final x = int.tryParse(_latin(a)), y = int.tryParse(_latin(b ?? ''));
+                              if (x != null && y != null && x >= 0 && x < 24 && y >= 0 && y < 24) await run(f.setState({'roFrom': x, 'roTo': y}));
+                            },
+                          )
+                        : null,
+                  ),
+                  SwitchListTile(
+                    value: '${f.state['maint'] ?? ''}'.isNotEmpty,
+                    onChanged: (v) async {
+                      if (!v) return run(f.setState({'maint': ''}));
+                      final t = await _askText(context, 'رسالة الصيانة للقرّاء', initial: 'نرتّب بعض الأشياء، ونعود قريباً إن شاء الله.', lines: 2);
+                      if (t != null && t.trim().isNotEmpty) await run(f.setState({'maint': t.trim()}));
+                    },
+                    title: const Text('وضع الصيانة'),
+                    subtitle: const Text('يقفل الكتابة في المنتدى وفي «راسلنا» مؤقتاً، ويرى القرّاء رسالتك بدلها. أطفئه لتعود الكتابة.'),
                   ),
                 ]),
               ),
