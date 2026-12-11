@@ -1,0 +1,38 @@
+name: Subscribers count
+on: workflow_dispatch
+permissions:
+  contents: read
+  id-token: write
+jobs:
+  count:
+    runs-on: ubuntu-latest
+    steps:
+      - id: auth
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/581548975960/locations/global/workloadIdentityPools/github/providers/github
+          service_account: play-upload@muntaqayat.iam.gserviceaccount.com
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/datastore
+      - env:
+          TOKEN: ${{ steps.auth.outputs.access_token }}
+        run: |
+          curl -s -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+            "https://firestore.googleapis.com/v1/projects/muntaqayat/databases/(default)/documents:runQuery" \
+            -d '{"structuredQuery":{"from":[{"collectionId":"users"}],"where":{"fieldFilter":{"field":{"fieldPath":"paid.until"},"op":"GREATER_THAN","value":{"integerValue":"0"}}},"select":{"fields":[{"fieldPath":"paid"}]},"limit":500}}' > r.json
+          python3 - <<'P'
+          import json,time
+          r=json.load(open('r.json'))
+          if isinstance(r,dict): print("ERR",json.dumps(r)[:400]); raise SystemExit
+          now=time.time()*1000; m=y=off=0; ios=0
+          for x in r:
+              d=x.get('document')
+              if not d: continue
+              p=d['fields']['paid']['mapValue']['fields']
+              g=lambda k:(p.get(k,{}).get('integerValue') or p.get(k,{}).get('doubleValue') or p.get(k,{}).get('stringValue') or 0)
+              until=float(g('until')); at=float(g('at') or 0); plan=str(g('plan')); store=str(g('store'))
+              if until<=now: off+=1; continue
+              yr='year' in plan or until-at>60*86400000
+              y+=yr; m+=not yr; ios+= store in('apple','ios')
+          print(f"COUNT monthly={m} yearly={y} ended={off} iphone={ios}")
+          P
