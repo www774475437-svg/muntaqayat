@@ -1,0 +1,56 @@
+name: Google Play production
+
+# Once Google grants production access, puts the build that is in closed testing on the public
+# track (production), then switches this daily check off. Until then each run just says «not yet».
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 15 * * *'
+
+permissions:
+  contents: read
+  id-token: write
+  actions: write
+
+jobs:
+  promote:
+    runs-on: ubuntu-latest
+    steps:
+      - id: auth
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/581548975960/locations/global/workloadIdentityPools/github/providers/github
+          service_account: play-upload@muntaqayat.iam.gserviceaccount.com
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/androidpublisher
+      - name: Closed-testing build to production
+        id: go
+        env:
+          TOKEN: ${{ steps.auth.outputs.access_token }}
+          PKG: com.muntaqayat.muntaqayat
+        run: |
+          A="https://androidpublisher.googleapis.com/androidpublisher/v3/applications/$PKG"
+          H="Authorization: Bearer $TOKEN"
+          EDIT=$(curl -s -X POST -H "$H" "$A/edits" | python3 -c "import sys,json;print(json.load(sys.stdin).get('id',''))")
+          test -n "$EDIT"
+          CODES=$(curl -s -H "$H" "$A/edits/$EDIT/tracks/alpha" | python3 -c "
+          import sys,json
+          r=[x for x in json.load(sys.stdin).get('releases',[]) if x.get('status')=='completed']
+          print(json.dumps(max((x['versionCodes'] for x in r), key=lambda c:int(c[0])) if r else []))")
+          echo "closed-testing build: $CODES"
+          test "$CODES" != "[]"
+          curl -s -X PUT -H "$H" -H "Content-Type: application/json" "$A/edits/$EDIT/tracks/production" \
+            -d "{\"track\":\"production\",\"releases\":[{\"versionCodes\":$CODES,\"status\":\"completed\",\"releaseNotes\":[{\"language\":\"ar\",\"text\":\"منتقيات الشعر: مختارات موثّقة من الشعر العربي مع الشروح والبحث، وأكثرها بلا إنترنت.\"}]}]}" | tee track.json
+          curl -s -X POST -H "$H" "$A/edits/$EDIT:commit" | tee commit.json
+          if grep -q '"error"' commit.json || grep -q '"error"' track.json; then
+            echo "NOT YET: Google has not opened production for this app (or the account lacks the release permission)."
+            echo "done=no" >> "$GITHUB_OUTPUT"
+          else
+            echo "SENT TO PRODUCTION"
+            echo "done=yes" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Stop the daily check once done
+        if: steps.go.outputs.done == 'yes'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow disable play-production.yml -R ${{ github.repository }}
