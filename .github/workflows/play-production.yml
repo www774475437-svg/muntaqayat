@@ -40,7 +40,7 @@ jobs:
           echo "closed-testing build: $CODES"
           test "$CODES" != "[]"
           curl -s -X PUT -H "$H" -H "Content-Type: application/json" "$A/edits/$EDIT/tracks/production" \
-            -d "{\"track\":\"production\",\"releases\":[{\"versionCodes\":$CODES,\"status\":\"completed\",\"releaseNotes\":[{\"language\":\"ar\",\"text\":\"منتقيات الشعر: مختارات موثّقة من الشعر العربي مع الشروح والبحث، وأكثرها بلا إنترنت.\"}]}]}" | tee track.json
+            -d "{\"track\":\"production\",\"releases\":[{\"versionCodes\":$CODES,\"status\":\"completed\",\"releaseNotes\":[{\"language\":\"ar\",\"text\":\"خريطة الشعر بشكل جديد وتصفية بالعصور، وتعديل رسالتك أو حذفها في «راسلنا»، وتحسينات أخرى.\"}]}]}" | tee track.json
           curl -s -X POST -H "$H" "$A/edits/$EDIT:commit" | tee commit.json
           if grep -q '"error"' commit.json || grep -q '"error"' track.json; then
             echo "NOT YET: Google has not opened production for this app (or the account lacks the release permission)."
