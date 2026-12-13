@@ -22,10 +22,11 @@ import 'qawafi.dart';
 ///
 /// A picture waits in Firestore (`backgrounds/{uid}`, as text) until the developer or a
 /// «صور» supervisor accepts it. Accepted pictures are then copied by the storage repository
-/// (GitHub: muntaqayat-backgrounds) into its `bg/` folder, and the copy in Firestore is
+/// (Cloudflare: muntaqayat-store) into its `bg/` folder, and the copy in Firestore is
 /// dropped, so only the status and the file's number stay in Firebase.
 class Vault {
-  static const repo = 'www774475437-svg/muntaqayat-backgrounds';
+  /// The store on Cloudflare (R2) that keeps the accepted pictures.
+  static const store = 'https://muntaqayat-store.www774475437.workers.dev';
 
   /// The most a picture may weigh as bytes (a Firestore record holds one megabyte, as text).
   static const maxBytes = 700 * 1000;
@@ -41,7 +42,7 @@ class Vault {
   /// May this account review the waiting pictures?
   static bool get reviewer => Cloud.i.can('صور');
 
-  static String fileUrl(String uid, dynamic v) => 'https://raw.githubusercontent.com/$repo/main/bg/${uid}_$v.jpg';
+  static String fileUrl(String uid, dynamic v) => '$store/bg/${uid}_$v.jpg';
 
   static final _cache = <String, Map<String, dynamic>?>{};
 
@@ -63,7 +64,7 @@ class Vault {
     if (_index != null && now - _indexAt < 30 * 60000) return Future.value(_index);
     return _indexJob ??= () async {
       try {
-        final r = await http.get(Uri.parse('https://raw.githubusercontent.com/$repo/main/bg/index.json')).timeout(const Duration(seconds: 15));
+        final r = await http.get(Uri.parse('$store/bg/index.json')).timeout(const Duration(seconds: 15));
         if (r.statusCode == 200) {
           _index = Map<String, dynamic>.from(jsonDecode(utf8.decode(r.bodyBytes)) as Map);
           _indexAt = DateTime.now().millisecondsSinceEpoch;

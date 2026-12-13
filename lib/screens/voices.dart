@@ -43,8 +43,8 @@ class Voices extends ChangeNotifier {
   Voices._();
   static final i = Voices._();
 
-  /// Storage repositories: when one fills, the next is added here.
-  static const repos = ['www774475437-svg/muntaqayat-voices'];
+  /// Storage: the store on Cloudflare (R2) that keeps the accepted recitations.
+  static const repos = ['https://muntaqayat-store.www774475437.workers.dev/voices'];
   static const maxBytes = 900 * 1000;
   static const maxSeconds = 180;
   static const keepDays = 14;
@@ -67,7 +67,7 @@ class Voices extends ChangeNotifier {
       final out = <Voice>[];
       for (final e in (jsonDecode(t) as Map).entries) {
         for (final x in e.value as List) {
-          out.add(Voice('${x['id']}', '${x['key']}', '${x['title']}', '${x['poet'] ?? ''}', '${x['name'] ?? 'قارئ'}', 'https://raw.githubusercontent.com/${e.key}/main', [for (final m in x['t'] as List? ?? const []) (m as num).toInt()], ((x['dur'] ?? 0) as num).toInt()));
+          out.add(Voice('${x['id']}', '${x['key']}', '${x['title']}', '${x['poet'] ?? ''}', '${x['name'] ?? 'قارئ'}', _base('${e.key}'), [for (final m in x['t'] as List? ?? const []) (m as num).toInt()], ((x['dur'] ?? 0) as num).toInt()));
         }
       }
       all = out;
@@ -80,7 +80,7 @@ class Voices extends ChangeNotifier {
     try {
       final got = <String, dynamic>{};
       for (final r in repos) {
-        final res = await http.get(Uri.parse('https://raw.githubusercontent.com/$r/main/index.json')).timeout(const Duration(seconds: 12));
+        final res = await http.get(Uri.parse('$r/index.json')).timeout(const Duration(seconds: 12));
         if (res.statusCode == 200) got[r] = (jsonDecode(utf8.decode(res.bodyBytes)) as Map)['items'] ?? [];
       }
       if (got.isNotEmpty) {
@@ -91,6 +91,9 @@ class Voices extends ChangeNotifier {
     } catch (_) {}
     notifyListeners();
   }
+
+  // a list kept from before the move names its GitHub store; its files now live on Cloudflare
+  static String _base(String k) => k.startsWith('http') ? k : repos.first;
 
   List<Voice> forKeys(Iterable<String> keys) => [for (final v in all) if (keys.contains(v.key)) v];
 
