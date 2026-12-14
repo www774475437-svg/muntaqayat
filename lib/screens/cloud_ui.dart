@@ -3642,6 +3642,166 @@ class _ModLogScreenState extends State<ModLogScreen> {
     );
   }
 
+  static String _tagsText(Object? t) => t is List && t.isNotEmpty ? t.join('، ') : 'بلا علامة';
+
+  /// In a few words, what a line of the log changed (shown under it in the list).
+  static String summary(Doc x) {
+    final b = _json(x['b']), a = _json(x['a']);
+    if (a is Map && a['r'] is Map) {
+      final r = a['r'] as Map;
+      return ['${r['verdict']}'.isEmpty ? 'ملاحظة' : 'الحكم: ${r['verdict']}', if ('${r['note']}'.isNotEmpty) 'ملاحظته: ${r['note']}'].join(' · ');
+    }
+    if (b is Map && b['ch'] is List) return 'غيّر ${Ar.num((b['ch'] as List).length)} بيتاً';
+    if ((b is Map && b.containsKey('tags')) || (a is Map && a.containsKey('tags'))) {
+      return 'العلامات: ${_tagsText(b is Map ? b['tags'] : null)} ← ${_tagsText(a is Map ? a['tags'] : null)}';
+    }
+    if (b is Map && b.containsKey('state')) return 'كان ${_state(b['state'])}';
+    if (b is Map || a is Map) {
+      final bl = b is Map ? (Store.linesOf(b['lines']) ?? const <List<String>>[]) : const <List<String>>[];
+      final al = a is Map ? (Store.linesOf(a['lines']) ?? const <List<String>>[]) : const <List<String>>[];
+      final bp = b is Map ? '${b['poet'] ?? ''}' : '', ap = a is Map ? '${a['poet'] ?? ''}' : '';
+      final parts = <String>[];
+      if (ap.isNotEmpty && ap != bp && !ap.startsWith('{')) parts.add(bp.isEmpty ? 'نسبه إلى $ap' : 'نقله من $bp إلى $ap');
+      if (b != null && al.isNotEmpty) {
+        final ch = Cloud.changedVerses(bl, al);
+        if (ch.isNotEmpty) parts.add('غيّر ${Ar.num(ch.length)} بيتاً');
+      }
+      return parts.join(' · ');
+    }
+    if (b is String && a is String) return 'عدّل نصّ الرسالة';
+    return '';
+  }
+
+  static String _state(Object? s) => s is num ? (s > 0 ? 'ظاهراً' : (s < 0 ? 'مخفياً' : 'في المسودة')) : 'في المسودة';
+
+  /// What changed, in detail: verse by verse before and after, a move from one poet to another,
+  /// the marks, a message's words, or how a report was settled.
+  List<Widget> _changes(BuildContext context, Doc x, Object? b, Object? a) {
+    Widget box(String title, List<Widget> kids, Color color) => Container(
+          width: double.infinity,
+          margin: const EdgeInsets.only(top: 10),
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(color: color.withValues(alpha: 0.07), borderRadius: BorderRadius.circular(14), border: Border.all(color: color.withValues(alpha: 0.35))),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(title, style: TextStyle(fontWeight: FontWeight.w700, color: color)),
+            const SizedBox(height: 4),
+            ...kids,
+          ]),
+        );
+    Widget line(String label, String text, Color color, {bool verse = false, bool strike = false}) => Padding(
+          padding: const EdgeInsets.only(top: 4),
+          child: Text.rich(TextSpan(children: [
+            TextSpan(text: '$label: ', style: TextStyle(fontWeight: FontWeight.w700, color: color)),
+            TextSpan(text: text.isEmpty ? '—' : text, style: TextStyle(fontFamily: verse ? verseFont : null, fontSize: verse ? 16.5 : 15, height: 1.6, color: C.ink(context), decoration: strike ? TextDecoration.lineThrough : null, decorationColor: red)),
+          ])),
+        );
+    Widget verseChange(List ch) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          for (final c in ch)
+            if (c is List && c.length == 3)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('${'${c[1]}'.isEmpty ? 'أُضيف' : ('${c[2]}'.isEmpty ? 'حُذف' : 'عُدّل')} البيت ${Ar.num(c[0] is num ? (c[0] as num).toInt() : 0)}', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: C.muted(context))),
+                  if ('${c[1]}'.isNotEmpty) line('قبل', '${c[1]}', red, verse: true, strike: '${c[2]}'.isEmpty),
+                  if ('${c[2]}'.isNotEmpty) line('بعد', '${c[2]}', bookGreen, verse: true),
+                ]),
+              ),
+        ]);
+
+    // a report: what was reported, by whom, and how it was settled
+    if (a is Map && a['r'] is Map) {
+      final r = a['r'] as Map;
+      final by = r['reporters'] is List ? (r['reporters'] as List).join('، ') : '';
+      return [
+        box('البلاغ', [
+          if ('${r['kind']}'.isNotEmpty) line('نوعه', '${r['kind']}', C.accent(context)),
+          if ('${r['target']}'.isNotEmpty) line('على', '${r['target']}', C.accent(context)),
+          if ('${r['text']}'.isNotEmpty) line('النص المبلَّغ عنه', '${r['text']}', C.accent(context)),
+          if (by.isNotEmpty) line('المبلِّغ', by, C.accent(context)),
+        ], C.accent(context)),
+        box('ما صنعه المشرف', [
+          line('الحكم', '${r['verdict']}'.isEmpty ? 'ملاحظة بلا حكم' : '${r['verdict']}', bookGreen),
+          if ('${r['note']}'.isNotEmpty) line('ملاحظته', '${r['note']}', bookGreen),
+          line('البلاغ', r['closed'] == true ? 'نُقل إلى الأرشيف' : 'بقي مفتوحاً', bookGreen),
+        ], bookGreen),
+      ];
+    }
+    // a poem for memorizing: the verses that changed
+    if (b is Map && b['ch'] is List) {
+      final ch = b['ch'] as List;
+      return [box(ch.isEmpty ? 'لم يتغيّر بيت' : 'ما تغيّر (${Ar.num(ch.length)} بيتاً)', [verseChange(ch)], C.accent(context))];
+    }
+    // the red marks or the attribution mark
+    if ((b is Map && b.containsKey('tags')) || (a is Map && a.containsKey('tags'))) {
+      return [
+        box('العلامات', [
+          line('قبل', _tagsText(b is Map ? b['tags'] : null), red),
+          line('بعد', _tagsText(a is Map ? a['tags'] : null), bookGreen),
+        ], C.accent(context)),
+      ];
+    }
+    // a piece shown, hidden or put back in the draft
+    if (b is Map && b.containsKey('state')) {
+      return [box('الحال', [line('كان', _state(b['state']), red), line('صار', '${x['what']}', bookGreen)], C.accent(context))];
+    }
+    // a message's words
+    if (b is String || a is String) {
+      return [box('نصّ الرسالة', [line('قبل', '${b ?? ''}', red), line('بعد', '${a ?? ''}', bookGreen)], C.accent(context))];
+    }
+    // the badges before
+    if (b is List) return [box('قبل', [Text(b.isEmpty ? 'بلا شارات' : b.join('، '))], red)];
+    // a correction of verses or of the poet
+    if (b is Map || a is Map || x.containsKey('a')) {
+      final bl = b is Map ? (Store.linesOf(b['lines']) ?? const <List<String>>[]) : const <List<String>>[];
+      final al = a is Map ? (Store.linesOf(a['lines']) ?? const <List<String>>[]) : const <List<String>>[];
+      final bp = b is Map ? '${b['poet'] ?? ''}' : '', ap = a is Map ? '${a['poet'] ?? ''}' : '';
+      final info = ap.startsWith('{') || bp.startsWith('{');
+      final out = <Widget>[];
+      if (info) {
+        // a poet's own details
+        Map m(String t) {
+          try {
+            return t.isEmpty ? const {} : jsonDecode(t) as Map;
+          } catch (_) {
+            return const {};
+          }
+        }
+
+        final mb = m(bp), ma = m(ap);
+        out.add(box('معلومات الشاعر', [
+          for (final f in const [('name', 'الاسم'), ('era', 'العصر'), ('death', 'الوفاة'), ('bio', 'النبذة')])
+            if ('${mb[f.$1] ?? ''}' != '${ma[f.$1] ?? ''}') ...[
+              line('${f.$2} قبل', '${mb[f.$1] ?? 'كما في التطبيق'}', red),
+              line('${f.$2} بعد', '${ma[f.$1] ?? 'كما في التطبيق'}', bookGreen),
+            ],
+        ], C.accent(context)));
+        return out;
+      }
+      final moves = <Widget>[
+        if (ap != bp && ap.isNotEmpty) line('الشاعر', bp.isEmpty ? 'نسبه إلى «$ap»' : 'نقله من «$bp» إلى «$ap»', bookGreen),
+        if (ap != bp && ap.isEmpty && bp.isNotEmpty && a != null) line('الشاعر', 'أرجعه من «$bp» إلى ما في الأصل', bookGreen),
+      ];
+      final ch = b == null || al.isEmpty ? const <List<Object>>[] : Cloud.changedVerses(bl, al);
+      if (moves.isNotEmpty || ch.isNotEmpty) {
+        out.add(box('ما الذي تغيّر', [...moves, if (ch.isNotEmpty) verseChange(ch)], C.accent(context)));
+      }
+      out.add(Theme(
+        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+        child: ExpansionTile(
+          tilePadding: EdgeInsets.zero,
+          initiallyExpanded: moves.isEmpty && ch.isEmpty,
+          title: Text('النص كاملاً قبل وبعد', style: TextStyle(fontSize: 15, color: C.muted(context))),
+          children: [
+            if (x.containsKey('b')) _verses(context, 'قبل', b, red),
+            if (x.containsKey('a')) _verses(context, 'بعد', a, bookGreen),
+          ],
+        ),
+      ));
+      return out;
+    }
+    return const [];
+  }
+
   Future<void> _open(Doc x) async {
     final c = Cloud.i;
     final dev = c.isDev;
@@ -3664,8 +3824,7 @@ class _ModLogScreenState extends State<ModLogScreen> {
               padding: const EdgeInsets.only(top: 8),
               child: Text('أُرجع ${ago(undone['at'])}${'${undone['why'] ?? ''}'.isEmpty ? '' : ' — السبب: ${undone['why']}'}', style: const TextStyle(color: red, fontWeight: FontWeight.w700)),
             ),
-          if (x.containsKey('b') && (b is Map || b is List || x['a'] != null)) _verses(context, 'قبل', b, red),
-          if (x.containsKey('a')) _verses(context, 'بعد', a, bookGreen),
+          ..._changes(context, x, b, a),
           const SizedBox(height: 14),
           Wrap(spacing: 8, runSpacing: 8, children: [
             if (t != null)
@@ -3794,6 +3953,8 @@ class _ModLogScreenState extends State<ModLogScreen> {
                       const SizedBox(width: 8),
                       Expanded(child: _stat(context, Ar.num(dangerN), 'خطير اليوم', red)),
                     ]),
+                    const SizedBox(height: 8),
+                    _statsCard(context, who.isEmpty ? all : [for (final x in all) if ('${x['uid']}' == who) x], names, perPerson: widget.who == null && !widget.mine && who.isEmpty),
                     const SizedBox(height: 10),
                     TextField(
                       decoration: InputDecoration(prefixIcon: const Icon(Icons.search_rounded), hintText: 'ابحث باسم أو كلمة من البيت', isDense: true, border: OutlineInputBorder(borderRadius: BorderRadius.circular(14))),
@@ -3845,6 +4006,100 @@ class _ModLogScreenState extends State<ModLogScreen> {
         ]),
       );
 
+  /// The numbers of the log: what kind of work, how many verses changed, the moves, the reports and how
+  /// they were settled, what was taken back, the busy days — and, for all, each supervisor side by side.
+  Widget _statsCard(BuildContext context, List<Doc> all, Map<String, String> names, {bool perPerson = false}) {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    const day = 86400000;
+    var verses = 0, moves = 0, undone = 0, week = 0, reports = 0, msgs = 0;
+    final verdicts = <String, int>{}, whats = <String, int>{}, days = <String>{};
+    final per = <String, List<int>>{}; // uid → [all, week, undone, verses]
+    for (final x in all) {
+      final at = ((x['at'] ?? 0) as num).toInt();
+      final d = DateTime.fromMillisecondsSinceEpoch(at);
+      days.add('${d.year}-${d.month}-${d.day}');
+      final w = '${x['what']}';
+      whats[w] = (whats[w] ?? 0) + 1;
+      final inWeek = now - at < 7 * day;
+      if (inWeek) week++;
+      if (x['undone'] != null) undone++;
+      if (w.startsWith('بلاغ')) {
+        reports++;
+        final v = w.replaceFirst('بلاغ: ', '');
+        verdicts[v] = (verdicts[v] ?? 0) + 1;
+      }
+      if (w.contains('رسالة')) msgs++;
+      final b = _json(x['b']), a = _json(x['a']);
+      var n = 0;
+      if (b is Map && b['ch'] is List) n = (b['ch'] as List).length;
+      if (b is Map && a is Map && b['ch'] == null) {
+        n = Cloud.changedVerses(Store.linesOf(b['lines']) ?? const [], Store.linesOf(a['lines']) ?? const []).length;
+        final bp = '${b['poet'] ?? ''}', ap = '${a['poet'] ?? ''}';
+        if (ap.isNotEmpty && bp.isNotEmpty && ap != bp && !ap.startsWith('{') && !ap.startsWith('[')) moves++;
+      }
+      verses += n;
+      final u = '${x['uid']}';
+      final p = per.putIfAbsent(u, () => [0, 0, 0, 0]);
+      p[0]++;
+      if (inWeek) p[1]++;
+      if (x['undone'] != null) p[2]++;
+      p[3] += n;
+    }
+    final top = whats.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
+    Widget cell(String n, String label) => Expanded(
+          child: Column(children: [
+            Text(n, style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: C.accent(context))),
+            Text(label, textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: C.muted(context))),
+          ]),
+        );
+    return Container(
+      decoration: BoxDecoration(color: C.card(context), borderRadius: BorderRadius.circular(18), border: Border.all(color: C.line(context))),
+      clipBehavior: Clip.antiAlias,
+      child: Theme(
+        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+        child: ExpansionTile(
+          leading: Icon(Icons.insights_rounded, color: C.accent(context)),
+          title: const Text('إحصائيات مفصّلة', style: TextStyle(fontWeight: FontWeight.w700)),
+          subtitle: Text('${Ar.num(week)} هذا الأسبوع · ${Ar.num(verses)} بيتاً عُدّل', style: TextStyle(fontSize: 12.5, color: C.muted(context))),
+          childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+          children: [
+            Row(children: [cell(Ar.num(verses), 'بيتاً عُدّل'), cell(Ar.num(moves), 'نقلاً بين الشعراء'), cell(Ar.num(reports), 'بلاغاً عولج')]),
+            const SizedBox(height: 10),
+            Row(children: [cell(Ar.num(msgs), 'عملاً في الرسائل'), cell(Ar.num(undone), 'أُرجع'), cell(Ar.num(days.length), 'يوم عمل')]),
+            if (verdicts.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Align(alignment: AlignmentDirectional.centerStart, child: Text('البلاغات: ${verdicts.entries.map((e) => '${e.key} ${Ar.num(e.value)}').join(' · ')}', style: TextStyle(fontSize: 13.5, color: C.ink(context)))),
+            ],
+            if (top.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Align(alignment: AlignmentDirectional.centerStart, child: Text('أكثر ما صُنع:', style: TextStyle(fontWeight: FontWeight.w700, color: C.ink(context)))),
+              for (final e in top.take(6))
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Row(children: [
+                    Expanded(child: Text(e.key, style: TextStyle(color: C.ink(context)))),
+                    Text(Ar.num(e.value), style: TextStyle(fontWeight: FontWeight.w700, color: C.accent(context))),
+                  ]),
+                ),
+            ],
+            if (perPerson && per.length > 1) ...[
+              const SizedBox(height: 12),
+              Align(alignment: AlignmentDirectional.centerStart, child: Text('المشرفون جنباً إلى جنب:', style: TextStyle(fontWeight: FontWeight.w700, color: C.ink(context)))),
+              for (final e in (per.entries.toList()..sort((a, b) => b.value[0].compareTo(a.value[0]))))
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Row(children: [
+                    Expanded(child: Text(names[e.key] ?? 'مشرف', style: TextStyle(color: C.ink(context)))),
+                    Text('${Ar.num(e.value[0])} عملاً · ${Ar.num(e.value[1])} هذا الأسبوع · ${Ar.num(e.value[3])} بيتاً${e.value[2] > 0 ? ' · أُرجع ${Ar.num(e.value[2])}' : ''}', style: TextStyle(fontSize: 12.5, color: C.muted(context))),
+                  ]),
+                ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _line(BuildContext context, Doc x) {
     final danger = Cloud.logDanger(x);
     final undone = x['undone'] != null;
@@ -3875,6 +4130,7 @@ class _ModLogScreenState extends State<ModLogScreen> {
                     style: TextStyle(fontWeight: FontWeight.w700, color: danger || pend ? red : C.ink(context), decoration: undone ? TextDecoration.lineThrough : null)),
                 if ('${x['target'] ?? ''}'.isNotEmpty) Text('على: ${x['target']}', style: TextStyle(fontSize: 13.5, color: C.ink(context))),
                 if ('${x['text'] ?? ''}'.isNotEmpty) Text('${x['text']}', maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontFamily: verseFont, fontSize: 16, color: C.ink(context))),
+                if (summary(x).isNotEmpty) Text(summary(x), maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: C.accent(context))),
                 Row(children: [
                   Text(ago(x['at']), style: TextStyle(fontSize: 12.5, color: C.muted(context))),
                   if (undone) Text('  ·  أُرجع${'${(x['undone'] as Map)['why'] ?? ''}'.isEmpty ? '' : ': ${(x['undone'] as Map)['why']}'}', style: const TextStyle(fontSize: 12.5, color: red)),
@@ -4049,7 +4305,17 @@ class _DevReportsScreenState extends State<DevReportsScreen> {
     for (final id in (r['_ids'] as List? ?? ['${r['id']}'])) {
       await Cloud.i.settleReport('$id', verdict: verdict, note: note, close: close);
     }
-    Cloud.i.logMod('بلاغ: ${verdict ?? 'ملاحظة'}', 'r:${r['id']}', note ?? '${r['kind']}', target: '${r['text'] ?? ''}'.split('\n').first);
+    Cloud.i.logMod('بلاغ: ${verdict ?? 'ملاحظة'}', 'r:${r['id']}', note ?? '${r['kind']}', target: '${r['text'] ?? ''}'.split('\n').first, after: {
+      'r': {
+        'kind': '${r['kind'] ?? ''}',
+        'text': '${r['text'] ?? ''}'.length > 400 ? '${'${r['text']}'.substring(0, 400)}…' : '${r['text'] ?? ''}',
+        'target': '${r['target'] ?? ''}',
+        'reporters': [for (final x in (r['_by'] as List? ?? [r]).cast<Map>()) '${x['byName'] ?? ''}'].where((n) => n.isNotEmpty).toList(),
+        'verdict': verdict ?? '',
+        'note': note ?? '',
+        'closed': close,
+      }
+    });
   }
 
   /// Every reader who reported this one thing.

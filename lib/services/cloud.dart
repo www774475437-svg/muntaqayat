@@ -1988,7 +1988,7 @@ class Cloud extends ChangeNotifier {
         }, SetOptions(merge: true)).timeout(const Duration(seconds: 15));
         Store.i.setEdit(key, poet: jsonEncode(tags), lines: const []);
       }
-      logMod('علامات متن', 'm:${m.id}', '${m.title}: ${tags == null ? 'الأصل' : (tags.isEmpty ? 'بلا علامة' : tags.join('، '))}', before: before);
+      logMod('علامات متن', 'm:${m.id}', '${m.title}: ${tags == null ? 'الأصل' : (tags.isEmpty ? 'بلا علامة' : tags.join('، '))}', before: {'tags': before}, after: {'tags': tags ?? m.tags});
       return true;
     } catch (_) {
       return false;
@@ -2013,7 +2013,7 @@ class Cloud extends ChangeNotifier {
         Store.i.setEdit(key, poet: jsonEncode(tags), lines: const []);
       }
       Library.refresh();
-      logMod(key.substring(1, 3) == 'a:' ? 'علامة النسبة' : 'علامات بيت', key, '$title: ${tags == null ? 'الأصل' : (tags.isEmpty ? 'بلا علامة' : tags.join('، '))}', before: before, keepBefore: true);
+      logMod(key.substring(1, 3) == 'a:' ? 'علامة النسبة' : 'علامات بيت', key, '$title: ${tags == null ? 'الأصل' : (tags.isEmpty ? 'بلا علامة' : tags.join('، '))}', before: {'tags': before is List ? before : const []}, after: {'tags': tags ?? const []}, keepBefore: true);
       return true;
     } catch (_) {
       return false;
@@ -2023,16 +2023,29 @@ class Cloud extends ChangeNotifier {
   bool get canTag => modCan('علامات الأبيات');
   bool get canStatus => modCan('علامة النسبة');
 
+  /// The verses that differ between two versions of a poem: [number, before, after] for each,
+  /// with an empty side for a verse added or taken out (kept short for the log).
+  static List<List<Object>> changedVerses(List<List<String>> b, List<List<String>> a) {
+    final out = <List<Object>>[];
+    final n = b.length > a.length ? b.length : a.length;
+    for (var i = 0; i < n && out.length < 60; i++) {
+      final x = i < b.length ? b[i].join(' … ') : '', y = i < a.length ? a[i].join(' … ') : '';
+      if (x != y) out.add([i + 1, x, y]);
+    }
+    return out;
+  }
+
   Future<bool> setMatn(Matn m, List<Object>? delta) async {
     final key = 'm:${m.id}';
     final before = Store.i.edits[key];
+    final was = [for (final l in m.lines) [...l]];
     final doc = _db.collection('config').doc('edits');
     const t = Duration(seconds: 25);
     try {
       if (delta == null) {
         await doc.update({FieldPath(['m', key]): FieldValue.delete(), 'at': _now}).timeout(t);
         Store.i.setMatnEdit(m.id, null);
-        logMod('إرجاع الأصل', key, m.title);
+        logMod('إرجاع الأصل', key, m.title, before: {'ch': changedVerses(was, m.lines)}, after: {'n': m.lines.length});
         return true;
       }
       final text = jsonEncode(delta);
@@ -2061,7 +2074,7 @@ class Cloud extends ChangeNotifier {
         Store.i.keepMatnBig(m.id, ref, delta);
         Store.i.setMatnEdit(m.id, {'poet': '', 'ref': ref, 'n': n});
       }
-      logMod('تحرير منظومة', key, m.title);
+      logMod('تحرير منظومة', key, m.title, before: {'ch': changedVerses(was, m.lines)}, after: {'n': m.lines.length});
       return true;
     } catch (_) {
       Store.i.setMatnEdit(m.id, before);
