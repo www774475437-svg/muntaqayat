@@ -126,7 +126,7 @@ service cloud.firestore {
       // مشرف «القرّاء»: يُظهر التسجيلات ويخفيها.
       allow create, update: if id == 'recitals' && can('القرّاء') && (resource == null || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['shown']));
       // مشرف «تحرير»: تصحيحات النص واسم الشاعر في سجلّها الخاص.
-      allow create, update: if id == 'edits' && can('تحرير');
+      allow create, update: if id == 'edits' && (can('تحرير') || can('معلومات الشعراء'));
       // مشرف «متون»: تحرير المنظومات (أبياتها وتشكيلها وترتيبها)، في سجلّ التصحيحات وفي سجلّات المنظومة الطويلة.
       allow create, update: if id == 'edits' && (can('متون') || can('تحرير المختارات') || can('تحرير الشواهد'));
       // مشرف «علامات الأبيات» و«علامة النسبة»: العلامات محفوظة في سجل التصحيحات نفسه.

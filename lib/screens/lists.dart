@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../data.dart';
 import '../main.dart';
+import '../services/cloud.dart';
 import '../ui.dart';
 import 'shawahid.dart';
 import 'recitals.dart';
@@ -46,7 +47,55 @@ class PoetScreen extends StatefulWidget {
 }
 
 class _PoetScreenState extends State<PoetScreen> {
-  String get name => widget.name;
+  late String _name = widget.name;
+  String get name => _name;
+
+  /// The developer or a supervisor corrects the poet's name, era, year of death and a word about him;
+  /// it changes on every page where he appears, for every reader.
+  Future<void> _editInfo(BuildContext context, Poet? poet) async {
+    final n = TextEditingController(text: name);
+    final era = TextEditingController(text: poet?.era ?? '');
+    final death = TextEditingController(text: poet?.death ?? '');
+    final bio = TextEditingController(text: poet?.bio ?? '');
+    final edited = Store.i.edits.containsKey('pi:${Library.origNameOf(name)}');
+    final r = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (c) => Padding(
+        padding: EdgeInsets.fromLTRB(20, 0, 20, MediaQuery.viewInsetsOf(c).bottom + 24),
+        child: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Text('معلومات الشاعر', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: C.ink(c))),
+            const SizedBox(height: 4),
+            Text('ما تغيّره هنا يتغيّر في صفحته وتحت أبياته وفي العصور والبحث والخريطة عند كل القرّاء. والاسم الجديد ينقل إليه كل قطعه.', style: TextStyle(fontSize: 13.5, height: 1.6, color: C.muted(c))),
+            const SizedBox(height: 12),
+            TextField(controller: n, decoration: const InputDecoration(labelText: 'اسم الشاعر')),
+            const SizedBox(height: 8),
+            TextField(controller: era, decoration: const InputDecoration(labelText: 'العصر')),
+            Wrap(spacing: 6, children: [
+              for (final e in Library.eras) ActionChip(visualDensity: VisualDensity.compact, label: Text(e), onPressed: () => era.text = e),
+            ]),
+            const SizedBox(height: 8),
+            TextField(controller: death, decoration: const InputDecoration(labelText: 'الوفاة', hintText: 'مثلاً: ٣٥٧هـ، أو نحو ١٠ ق هـ')),
+            const SizedBox(height: 8),
+            TextField(controller: bio, minLines: 2, maxLines: 6, decoration: const InputDecoration(labelText: 'نبذة عنه')),
+            const SizedBox(height: 16),
+            FilledButton(onPressed: () => Navigator.pop(c, 'save'), child: const Text('احفظ للجميع')),
+            if (edited) TextButton(onPressed: () => Navigator.pop(c, 'undo'), child: const Text('أرجِع ما كان في التطبيق')),
+          ]),
+        ),
+      ),
+    );
+    if (r == null) return;
+    final orig = Library.origNameOf(name);
+    final ok = r == 'undo'
+        ? await Cloud.i.setPoetInfo(name)
+        : await Cloud.i.setPoetInfo(name, name: n.text, era: era.text, death: death.text, bio: bio.text);
+    if (!context.mounted) return;
+    toast(context, ok ? 'حُفظ، ويراه القرّاء' : 'تعذّر الحفظ. تحقّق من الإنترنت.');
+    if (ok) setState(() => _name = r == 'undo' ? orig : (n.text.trim().isEmpty ? name : n.text.trim()));
+  }
 
   /// 0: the best-known first, then as in the book; 1: by the rhyme letter; 2: by chapter.
   int order = 0;
@@ -80,7 +129,10 @@ class _PoetScreenState extends State<PoetScreen> {
     final follows = Store.i.follows(name);
     final chapters = <String>{for (final p in poems) p.chapterName};
     return Scaffold(
-      appBar: AppBar(),
+      appBar: AppBar(actions: [
+        if (name != 'بلا نسبة' && Cloud.i.canPoetInfo)
+          IconButton(tooltip: 'عدّل معلومات الشاعر', onPressed: () => _editInfo(context, poet), icon: const Icon(Icons.edit_note_rounded)),
+      ]),
       body: ListView(padding: pagePad(context, const EdgeInsets.only(bottom: 40)), children: [
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 20),

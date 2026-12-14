@@ -141,11 +141,12 @@ class Poem {
 }
 
 class Poet {
-  final String name;
-  final String era;
-  final String death;
+  // name, era, death and bio can be corrected by the developer or a supervisor («معلومات الشاعر»)
+  String name;
+  String era;
+  String death;
   final int count;
-  final String bio;
+  String bio;
   final List<String> sources; // book names only, no links
   Poet.fromJson(Map<String, dynamic> j)
       : name = j['name'] as String,
@@ -445,8 +446,44 @@ class Library {
   static List<Poem> all = [];
   static final Map<int, Poem> byId = {};
 
+  /// The corrections of a poet's own details: old name → {name, era, death, bio}.
+  /// Kept in the corrections' record under 'pi:<name>', which every reader reads already.
+  static Map<String, Map<String, String>> poetInfo() {
+    final out = <String, Map<String, String>>{};
+    for (final x in Store.i.edits.entries) {
+      if (!x.key.startsWith('pi:')) continue;
+      try {
+        final m = jsonDecode('${x.value['poet']}') as Map;
+        out[x.key.substring(3)] = {for (final e in m.entries) '${e.key}': '${e.value}'.trim()};
+      } catch (_) {}
+    }
+    return out;
+  }
+
+  /// A poet's name as it reads now (after a rename).
+  static String nameNow(String n) {
+    final to = poetInfo()[n]?['name'] ?? '';
+    return to.isEmpty ? n : to;
+  }
+
+  static final Map<Poet, (String, String, String, String)> _poetOrig = {};
+
+  /// Puts each poet's corrected name, era, death and bio on him, and takes back what was undone.
+  static void _applyPoetInfo(Map<String, Map<String, String>> info) {
+    for (final p in [...poets, ...heardPoets]) {
+      final o = _poetOrig[p] ??= (p.name, p.era, p.death, p.bio);
+      final x = info[o.$1];
+      p.name = (x?['name'] ?? '').isNotEmpty ? x!['name']! : o.$1;
+      p.era = (x?['era'] ?? '').isNotEmpty ? x!['era']! : o.$2;
+      p.death = (x?['death'] ?? '').isNotEmpty ? x!['death']! : o.$3;
+      p.bio = (x?['bio'] ?? '').isNotEmpty ? x!['bio']! : o.$4;
+    }
+  }
+
   /// Re-applies the developer's hidden / deleted marks.
   static void refresh() {
+    final info = poetInfo();
+    _applyPoetInfo(info);
     _applyEdits();
     poems = all.where((p) => !p.allGone).toList();
     // What the developer showed from the citations and from «كتب الشعر», under a known name.
@@ -488,8 +525,35 @@ class Library {
       for (final x in shawahid)
         if (x.shown && x.dup.isEmpty && x.lines.isNotEmpty) Poem.ofShahid(x)
     ];
+    // a poet's corrected era and year reach every piece of his, the book's and the shown alike
+    if (info.isNotEmpty) {
+      final byNew = {for (final e in info.entries) nameNowOf(e.key, e.value): e.value};
+      for (final p in [...all, ...shownPieces]) {
+        final x = byNew[p.poet];
+        if (x == null) continue;
+        if ((x['era'] ?? '').isNotEmpty) p.era = x['era']!;
+        if ((x['death'] ?? '').isNotEmpty) p.death = x['death']!;
+      }
+      for (final p in shownPoets) {
+        final x = byNew[p.name];
+        if (x == null) continue;
+        if ((x['era'] ?? '').isNotEmpty) p.era = x['era']!;
+        if ((x['death'] ?? '').isNotEmpty) p.death = x['death']!;
+        if ((x['bio'] ?? '').isNotEmpty) p.bio = x['bio']!;
+      }
+    }
     wide = [...poems, ...shownPieces];
   }
+
+  /// The name a poet's corrections are kept under: his first name, whatever he is called now.
+  static String origNameOf(String now) {
+    for (final e in poetInfo().entries) {
+      if (e.value['name'] == now) return e.key;
+    }
+    return now;
+  }
+
+  static String nameNowOf(String old, Map<String, String> x) => (x['name'] ?? '').isEmpty ? old : x['name']!;
 
   /// What each piece said before any correction, so a correction can be taken back.
   static final Map<String, (String, List<List<String>>, String, String)> _orig = {};
@@ -503,6 +567,10 @@ class Library {
       // a long edit stands in a record of its own, kept on the phone once read
       m.apply(x == null ? null : (x['ref'] != null ? Store.i.matnBig(m.id, x['ref']) : x['lines']));
     }
+    final ren = {
+      for (final x in poetInfo().entries)
+        if ((x.value['name'] ?? '').isNotEmpty && x.value['name'] != x.key) x.key: x.value['name']!
+    };
     if (e.isEmpty && _orig.isEmpty) return;
     final known = {for (final p in poets) p.name: p};
     List<List<String>> read(Object? v, List<List<String>> or) {
@@ -515,11 +583,12 @@ class Library {
     for (final p in all) {
       final k = 'p:${p.id}';
       final x = e[k];
-      if (x == null && !_orig.containsKey(k)) continue;
+      if (x == null && !_orig.containsKey(k) && !ren.containsKey(p.poet)) continue;
       final o = _orig[k] ??= (p.poet, p.lines, p.era, p.death);
       final name = (x?['poet'] as String?)?.trim() ?? '';
       p.lines = read(x?['lines'], o.$2);
       p.poet = name.isEmpty ? o.$1 : name;
+      p.poet = ren[p.poet] ?? p.poet;
       final moved = p.poet != o.$1 ? known[p.poet] : null;
       p.era = moved?.era ?? o.$3;
       p.death = moved?.death ?? o.$4;
@@ -527,11 +596,12 @@ class Library {
     for (final s in shawahid) {
       final k = 's:${s.id}';
       final x = e[k];
-      if (x == null && !_orig.containsKey(k)) continue;
+      if (x == null && !_orig.containsKey(k) && !ren.containsKey(s.poet)) continue;
       final o = _orig[k] ??= (s.poet, s.lines, '', '');
       final name = (x?['poet'] as String?)?.trim() ?? '';
       s.lines = read(x?['lines'], o.$2);
       s.poet = name.isEmpty ? o.$1 : name;
+      s.poet = ren[s.poet] ?? s.poet;
     }
   }
 

@@ -1906,6 +1906,18 @@ class Cloud extends ChangeNotifier {
     }
   }
 
+  /// Who may correct a poet's own details (name, era, year of death, a word about him).
+  bool get canPoetInfo => modCan('تحرير') || modCan('معلومات الشعراء');
+
+  /// Saves a poet's corrected details for every reader; empty fields keep what the app had.
+  /// A new name moves all his pieces (the book's, the shown and the cited) under it.
+  Future<bool> setPoetInfo(String nameNow, {String name = '', String era = '', String death = '', String bio = ''}) async {
+    final key = 'pi:${Library.origNameOf(nameNow)}';
+    final orig = key.substring(3);
+    final m = {if (name.trim().isNotEmpty && name.trim() != orig) 'name': name.trim(), if (era.trim().isNotEmpty) 'era': era.trim(), if (death.trim().isNotEmpty) 'death': death.trim(), if (bio.trim().isNotEmpty) 'bio': bio.trim()};
+    return setEdit(key, poet: m.isEmpty ? null : jsonEncode(m), lines: m.isEmpty ? null : const [], note: m.isEmpty ? 'إرجاع معلومات $orig' : 'معلومات الشاعر $orig');
+  }
+
   /// Who may correct the book's own selections, and who the scholars' pieces and the diwans:
   /// «تحرير» covers both, and each has a narrower power of its own.
   bool get canEditPoems => modCan('تحرير') || modCan('تحرير المختارات');
