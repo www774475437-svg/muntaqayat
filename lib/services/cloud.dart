@@ -1906,6 +1906,17 @@ class Cloud extends ChangeNotifier {
     }
   }
 
+  /// Who may write the hard words of a verse and how it is read on its meter.
+  bool get canVerseNotes => modCan('تحرير') || modCan('غريب الألفاظ');
+
+  /// The notes under one verse: its hard words with their meanings, and the verse as it is pronounced
+  /// on its meter («وَمُعْتَرِضُ تْرُكِ عْتِمَادَ مَقَالِهِي»). Empty both: the notes are taken away.
+  Future<bool> setVerseNote(String piece, int verse, {List<List<String>> words = const [], String say = ''}) {
+    final w = [for (final x in words) if (x.isNotEmpty && x.first.trim().isNotEmpty) [x.first.trim(), x.length > 1 ? x[1].trim() : '']];
+    final m = {if (w.isNotEmpty) 'g': w, if (say.trim().isNotEmpty) 'w': say.trim()};
+    return setEdit('gw:$piece:$verse', poet: m.isEmpty ? null : jsonEncode(m), lines: m.isEmpty ? null : const [], note: 'غريب الألفاظ والنطق، البيت $verse');
+  }
+
   /// Who may correct a poet's own details (name, era, year of death, a word about him).
   bool get canPoetInfo => modCan('تحرير') || modCan('معلومات الشعراء');
 

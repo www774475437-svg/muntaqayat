@@ -999,6 +999,18 @@ class Store extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// The notes under a verse ('gw:<piece>:<verse>'): its hard words ('g': [[word, meaning]…]) and
+  /// how it reads on its meter ('w'); empty when it has none.
+  Map<String, dynamic> verseNote(String piece, int verse) {
+    final x = edits['gw:$piece:$verse'];
+    if (x == null) return const {};
+    try {
+      return Map<String, dynamic>.from(jsonDecode('${x['poet']}') as Map);
+    } catch (_) {
+      return const {};
+    }
+  }
+
   /// «تحرير المنظومة»: the edit of a whole poem for memorizing, as [Matn.pack] wrote it.
   void setMatnEdit(String id, Map<String, dynamic>? edit) {
     if (edit == null) {
