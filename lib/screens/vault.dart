@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_ai/firebase_ai.dart';
 import 'package:flutter/foundation.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:image/image.dart' as img;
@@ -412,13 +413,13 @@ class _VaultBannerState extends State<VaultBanner> {
         borderRadius: BorderRadius.circular(18),
         child: bytes != null
             ? Image.memory(bytes!, height: 150, width: double.infinity, fit: BoxFit.cover, gaplessPlayback: true)
-            : Image.network(
-                Vault.fileUrl(widget.uid, x['v']),
+            : CachedNetworkImage(
+                imageUrl: Vault.fileUrl(widget.uid, x['v']),
                 height: 150,
                 width: double.infinity,
                 fit: BoxFit.cover,
-                errorBuilder: (_, __, ___) => const SizedBox.shrink(),
-                loadingBuilder: (c, child, p) => p == null ? child : const SizedBox(height: 150),
+                errorWidget: (_, __, ___) => const SizedBox.shrink(),
+                placeholder: (_, __) => const SizedBox(height: 150),
               ),
       ),
     );

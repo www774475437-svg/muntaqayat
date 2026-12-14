@@ -53,7 +53,7 @@ class Cloud extends ChangeNotifier {
   static String get signInLabel => onApple ? 'ادخل بحسابك' : 'ادخل بحساب جوجل';
 
   /// On an iPhone or iPad: «الدخول بحساب Apple» is offered beside Google.
-  static bool get onApple => !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
+  static bool get onApple => !kIsWeb && (defaultTargetPlatform == TargetPlatform.iOS || defaultTargetPlatform == TargetPlatform.macOS);
 
   bool ready = false;
   User? user;
@@ -87,6 +87,8 @@ class Cloud extends ChangeNotifier {
       Store.isDevAccount = () => isDev;
       Store.cloudHidden = _hiddenChanged;
       Store.cloudFamous = _famousChanged;
+      Store.cloudVerified = _verifiedChanged;
+      Store.cloudBrowse = _browseChanged;
       FirebaseAuth.instance.authStateChanges().listen(_onUser);
       unawaited(pullConfig());
       _listenLive();
@@ -519,6 +521,7 @@ class Cloud extends ChangeNotifier {
         if (a['force'] is String) _p.setString('force', a['force'] as String);
       }
       if (marks.exists) Store.i.setModHidden(List<String>.from(m['modHidden'] as List? ?? []));
+      if (marks.exists) Store.i.setModDaySkip([for (final x in m['daySkip'] as List? ?? const []) if (x is num) x.toInt()]);
       if (marks.exists) _takeHidBy(m['hidBy']);
       if (a['devUid'] is String) _p.setString('devUid', a['devUid'] as String);
       if (isDev && app.exists && a['devUid'] != uid) {
@@ -584,6 +587,7 @@ class Cloud extends ChangeNotifier {
       final m = d.data() ?? {};
       try {
         Store.i.setModHidden(List<String>.from(m['modHidden'] as List? ?? []));
+        Store.i.setModDaySkip([for (final x in m['daySkip'] as List? ?? const []) if (x is num) x.toInt()]);
         _takeHidBy(m['hidBy']);
         Store.i.applyCloud(
           famous: m['famous'] is List ? List<String>.from(m['famous'] as List) : null,
@@ -1902,6 +1906,36 @@ class Cloud extends ChangeNotifier {
     }
   }
 
+  /// Who sorts a poet's pieces into «موثوق» and «مشكوك فيه».
+  bool get canReview => modCan('مراجعة القصائد');
+
+  /// Marks a piece trusted ('ok'), doubtful ('doubt|why') or not reviewed ('').
+  Future<bool> setReview(Poem p, String state) =>
+      setEdit('rv:${p.fromShahid ? 's${p.shahidId}' : 'p${p.id}'}', poet: state.isEmpty ? null : state, lines: state.isEmpty ? null : const [], note: p.firstVerse.join(' … '));
+
+  /// Who may write the hard words of a verse and how it is read on its meter.
+  bool get canVerseNotes => modCan('تحرير') || modCan('غريب الألفاظ');
+
+  /// The notes under one verse: its hard words with their meanings, and the verse as it is pronounced
+  /// on its meter («وَمُعْتَرِضُ تْرُكِ عْتِمَادَ مَقَالِهِي»). Empty both: the notes are taken away.
+  Future<bool> setVerseNote(String piece, int verse, {List<List<String>> words = const [], String say = ''}) {
+    final w = [for (final x in words) if (x.isNotEmpty && x.first.trim().isNotEmpty) [x.first.trim(), x.length > 1 ? x[1].trim() : '']];
+    final m = {if (w.isNotEmpty) 'g': w, if (say.trim().isNotEmpty) 'w': say.trim()};
+    return setEdit('gw:$piece:$verse', poet: m.isEmpty ? null : jsonEncode(m), lines: m.isEmpty ? null : const [], note: 'غريب الألفاظ والنطق، البيت $verse');
+  }
+
+  /// Who may correct a poet's own details (name, era, year of death, a word about him).
+  bool get canPoetInfo => modCan('تحرير') || modCan('معلومات الشعراء');
+
+  /// Saves a poet's corrected details for every reader; empty fields keep what the app had.
+  /// A new name moves all his pieces (the book's, the shown and the cited) under it.
+  Future<bool> setPoetInfo(String nameNow, {String name = '', String era = '', String death = '', String bio = ''}) async {
+    final key = 'pi:${Library.origNameOf(nameNow)}';
+    final orig = key.substring(3);
+    final m = {if (name.trim().isNotEmpty && name.trim() != orig) 'name': name.trim(), if (era.trim().isNotEmpty) 'era': era.trim(), if (death.trim().isNotEmpty) 'death': death.trim(), if (bio.trim().isNotEmpty) 'bio': bio.trim()};
+    return setEdit(key, poet: m.isEmpty ? null : jsonEncode(m), lines: m.isEmpty ? null : const [], note: m.isEmpty ? 'إرجاع معلومات $orig' : 'معلومات الشاعر $orig');
+  }
+
   /// Who may correct the book's own selections, and who the scholars' pieces and the diwans:
   /// «تحرير» covers both, and each has a narrower power of its own.
   bool get canEditPoems => modCan('تحرير') || modCan('تحرير المختارات');
@@ -1972,7 +2006,7 @@ class Cloud extends ChangeNotifier {
         }, SetOptions(merge: true)).timeout(const Duration(seconds: 15));
         Store.i.setEdit(key, poet: jsonEncode(tags), lines: const []);
       }
-      logMod('علامات متن', 'm:${m.id}', '${m.title}: ${tags == null ? 'الأصل' : (tags.isEmpty ? 'بلا علامة' : tags.join('، '))}', before: before);
+      logMod('علامات متن', 'm:${m.id}', '${m.title}: ${tags == null ? 'الأصل' : (tags.isEmpty ? 'بلا علامة' : tags.join('، '))}', before: {'tags': before}, after: {'tags': tags ?? m.tags});
       return true;
     } catch (_) {
       return false;
@@ -1997,7 +2031,7 @@ class Cloud extends ChangeNotifier {
         Store.i.setEdit(key, poet: jsonEncode(tags), lines: const []);
       }
       Library.refresh();
-      logMod(key.substring(1, 3) == 'a:' ? 'علامة النسبة' : 'علامات بيت', key, '$title: ${tags == null ? 'الأصل' : (tags.isEmpty ? 'بلا علامة' : tags.join('، '))}', before: before, keepBefore: true);
+      logMod(key.substring(1, 3) == 'a:' ? 'علامة النسبة' : 'علامات بيت', key, '$title: ${tags == null ? 'الأصل' : (tags.isEmpty ? 'بلا علامة' : tags.join('، '))}', before: {'tags': before is List ? before : const []}, after: {'tags': tags ?? const []}, keepBefore: true);
       return true;
     } catch (_) {
       return false;
@@ -2007,16 +2041,29 @@ class Cloud extends ChangeNotifier {
   bool get canTag => modCan('علامات الأبيات');
   bool get canStatus => modCan('علامة النسبة');
 
+  /// The verses that differ between two versions of a poem: [number, before, after] for each,
+  /// with an empty side for a verse added or taken out (kept short for the log).
+  static List<List<Object>> changedVerses(List<List<String>> b, List<List<String>> a) {
+    final out = <List<Object>>[];
+    final n = b.length > a.length ? b.length : a.length;
+    for (var i = 0; i < n && out.length < 60; i++) {
+      final x = i < b.length ? b[i].join(' … ') : '', y = i < a.length ? a[i].join(' … ') : '';
+      if (x != y) out.add([i + 1, x, y]);
+    }
+    return out;
+  }
+
   Future<bool> setMatn(Matn m, List<Object>? delta) async {
     final key = 'm:${m.id}';
     final before = Store.i.edits[key];
+    final was = [for (final l in m.lines) [...l]];
     final doc = _db.collection('config').doc('edits');
     const t = Duration(seconds: 25);
     try {
       if (delta == null) {
         await doc.update({FieldPath(['m', key]): FieldValue.delete(), 'at': _now}).timeout(t);
         Store.i.setMatnEdit(m.id, null);
-        logMod('إرجاع الأصل', key, m.title);
+        logMod('إرجاع الأصل', key, m.title, before: {'ch': changedVerses(was, m.lines)}, after: {'n': m.lines.length});
         return true;
       }
       final text = jsonEncode(delta);
@@ -2045,7 +2092,7 @@ class Cloud extends ChangeNotifier {
         Store.i.keepMatnBig(m.id, ref, delta);
         Store.i.setMatnEdit(m.id, {'poet': '', 'ref': ref, 'n': n});
       }
-      logMod('تحرير منظومة', key, m.title);
+      logMod('تحرير منظومة', key, m.title, before: {'ch': changedVerses(was, m.lines)}, after: {'n': m.lines.length});
       return true;
     } catch (_) {
       Store.i.setMatnEdit(m.id, before);
@@ -2074,8 +2121,55 @@ class Cloud extends ChangeNotifier {
     } catch (_) {}
   }
 
+  /// Takes a verse out of «بيت اليوم» (or puts it back): the developer keeps his list with the app's
+  /// settings; a supervisor given «بيت اليوم» writes it beside the hidden marks, which every reader reads.
+  void skipDay(int id, {bool back = false, String verse = ''}) {
+    final s = Store.i;
+    if (s.developer || isDev) {
+      final d = {...s.daySkip};
+      back ? d.remove(id) : d.add(id);
+      s.setDaySkip(d);
+      if (back && s.modDaySkip.contains(id)) {
+        s.setModDaySkip(s.modDaySkip.where((x) => x != id));
+        _db.collection('config').doc('marks').update({'daySkip': FieldValue.arrayRemove([id])}).then((_) {}, onError: (_) {});
+      }
+      return;
+    }
+    if (!ready || !signedIn || !can('بيت اليوم')) return;
+    s.setModDaySkip(back ? s.modDaySkip.where((x) => x != id) : {...s.modDaySkip, id});
+    _db.collection('config').doc('marks').update({'daySkip': back ? FieldValue.arrayRemove([id]) : FieldValue.arrayUnion([id])}).then((_) {}, onError: (_) {});
+    logMod(back ? 'أرجع بيتاً إلى بيت اليوم' : 'أبعد بيتاً من بيت اليوم', 'day:$id', verse);
+  }
+
+  /// The developer brings back every verse taken out, his and the supervisors'.
+  void unskipAllDays() {
+    if (!(Store.i.developer || isDev)) return;
+    Store.i.setDaySkip({});
+    Store.i.setModDaySkip(const []);
+    _db.collection('config').doc('marks').update({'daySkip': <int>[]}).then((_) {}, onError: (_) {});
+  }
+
   /// A verse was hidden or shown again: the supervisor's own list on the server follows.
   /// A supervisor with «أشهر الأبيات» marks a poet's best-known verse: one small write of his own.
+  /// A supervisor given «ترتيب الأزرار» orders, hides and sizes the «تصفّح» buttons, and shows or hides the map.
+  void _browseChanged({bool? map}) {
+    if (!ready || !signedIn || isDev || !can('ترتيب الأزرار')) return;
+    final s = Store.i;
+    final up = <String, dynamic>{
+      if (map == null) 'browse': jsonEncode({'order': s.browseOrder, 'hidden': s.browseHidden.toList(), 'sizes': s.browseSizes, 'skip': s.daySkip.toList()}),
+      if (map != null) 'features.map': map,
+    };
+    _db.collection('config').doc('app').update(up).then((_) {}, onError: (_) {});
+    logMod(map == null ? 'رتّب أزرار «تصفّح»' : (map ? 'أظهر خريطة الشعر' : 'أخفى خريطة الشعر'), 'browse', '');
+  }
+
+  /// A supervisor given «توثيق» puts or takes off the blue mark: one small write of his own.
+  void _verifiedChanged(String key, bool on) {
+    if (!ready || !signedIn || isDev || !can('توثيق')) return;
+    _db.collection('config').doc('marks').update({'verified': on ? FieldValue.arrayUnion([key]) : FieldValue.arrayRemove([key])}).then((_) {}, onError: (_) {});
+    logMod(on ? 'توثيق' : 'إلغاء توثيق', key, '');
+  }
+
   void _famousChanged(String key, bool on) {
     if (!ready || !signedIn || isDev || !can('أشهر الأبيات')) return;
     _db.collection('config').doc('marks').update({'famous': on ? FieldValue.arrayUnion([key]) : FieldValue.arrayRemove([key])}).then((_) {}, onError: (_) {});

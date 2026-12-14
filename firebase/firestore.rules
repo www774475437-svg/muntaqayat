@@ -117,10 +117,16 @@ service cloud.firestore {
       allow update: if id == 'marks' && can('إخفاء') && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['modHidden', 'hidBy']);
       // مشرف «أشهر الأبيات»: علامة أشهر بيت للشاعر.
       allow update: if id == 'marks' && can('أشهر الأبيات') && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['famous']);
+      // a supervisor given «ترتيب الأزرار» orders the «تصفّح» buttons and shows or hides the map
+      allow update: if id == 'app' && can('ترتيب الأزرار') && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['browse', 'features'])
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['features'])
+            || request.resource.data.features.diff(resource.data.features).affectedKeys().hasOnly(['map']));
+      // a supervisor given «بيت اليوم» takes a verse out of the coming days
+      allow update: if id == 'marks' && can('بيت اليوم') && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['daySkip']);
       // مشرف «القرّاء»: يُظهر التسجيلات ويخفيها.
       allow create, update: if id == 'recitals' && can('القرّاء') && (resource == null || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['shown']));
       // مشرف «تحرير»: تصحيحات النص واسم الشاعر في سجلّها الخاص.
-      allow create, update: if id == 'edits' && can('تحرير');
+      allow create, update: if id == 'edits' && (can('تحرير') || can('معلومات الشعراء') || can('غريب الألفاظ') || can('مراجعة القصائد'));
       // مشرف «متون»: تحرير المنظومات (أبياتها وتشكيلها وترتيبها)، في سجلّ التصحيحات وفي سجلّات المنظومة الطويلة.
       allow create, update: if id == 'edits' && (can('متون') || can('تحرير المختارات') || can('تحرير الشواهد'));
       // مشرف «علامات الأبيات» و«علامة النسبة»: العلامات محفوظة في سجل التصحيحات نفسه.

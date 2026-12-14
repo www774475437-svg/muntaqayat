@@ -22,7 +22,9 @@ import 'majlis.dart';
 import 'majlis_plus.dart';
 import 'mutun.dart';
 import 'poem.dart';
-import 'qawafi.dart' show titlePresets, earlyTitle, bronze, MemberScreen, DraftsScreen;
+import 'chatinfo.dart';
+import 'voicenote.dart';
+import 'qawafi.dart' show titlePresets, earlyTitle, bronze, MemberScreen, DraftsScreen, Monogram;
 import 'sharh.dart';
 import 'shawahid.dart' show ShahidPieceScreen;
 import 'pics.dart';
@@ -95,7 +97,7 @@ String ago(dynamic ms) {
 /// Asks the reader to sign in with Google when a feature needs an account.
 Future<bool> needAccount(BuildContext context, [String why = '']) async {
   if (Cloud.i.signedIn) return true;
-  final go = await showModalBottomSheet<String>(
+  final go = await showGlassSheet<String>(
     context: context,
     showDragHandle: true,
     builder: (c) => Padding(
@@ -306,7 +308,7 @@ class MyAccount extends StatelessWidget {
       if (c.blocked.isNotEmpty) _row(context, Icons.block_rounded, 'المحجوبون', 'من حجبتهم: لا ترى ما يكتبون', () => push(context, const BlockedUsersScreen())),
       _row(context, Icons.graphic_eq_rounded, 'القرّاء', 'قصائد بإلقاء أسامة النهاري وأسامة الواعظ', () => push(context, const RecitersScreen())),
       if (Vault.backgrounds) _row(context, Icons.wallpaper_rounded, 'صورتي', 'صورة من جهازك تظهر في دائرتك وأعلى صفحتك', () => push(context, const MyBackgroundScreen())),
-      if (Cloud.i.isDev) _row(context, Icons.event_note_outlined, 'أبيات الأيام القادمة', 'راجع بيت اليوم لمئتَي يوم، وأبعد ما لا يناسب', () => push(context, const UpcomingDaysScreen())),
+      if (Cloud.i.isDev || Cloud.i.modCan('بيت اليوم')) _row(context, Icons.event_note_outlined, 'أبيات الأيام القادمة', 'راجع بيت اليوم لمئتَي يوم، وأبعد ما لا يناسب', () => push(context, const UpcomingDaysScreen())),
       if (Voices.available && Voices.reviewer) _row(context, Icons.mic_none_rounded, 'مراجعة الإلقاءات', 'ما أرسله القرّاء من إلقائهم وينتظر القبول', () => push(context, const VoiceReviewScreen())),
       if (Vault.backgrounds && Vault.reviewer) _row(context, Icons.image_search_outlined, 'مراجعة الصور', 'خلفيات القرّاء التي تنتظر القبول', () => push(context, const PendingBackgroundsScreen())),
       if (c.isStaff) _row(context, Icons.groups_2_outlined, 'رسائل المشرفين', 'حديث المطوّر والمشرفين فيما بينهم', () => push(context, const ModChatScreen())),
@@ -449,7 +451,10 @@ class UserScreen extends StatefulWidget {
 
   /// Only the supervision card, opened from a conversation or a forum message.
   final bool admin;
-  const UserScreen({super.key, required this.user, this.admin = false});
+
+  /// The supervision card alone, without a page around it: it stands inside the member's own page.
+  final bool embedded;
+  const UserScreen({super.key, required this.user, this.admin = false, this.embedded = false});
   @override
   State<UserScreen> createState() => _UserScreenState();
 }
@@ -517,7 +522,7 @@ class _UserScreenState extends State<UserScreen> {
   Future<void> _pickTitles() async {
     final chosen = [..._titles];
     final custom = TextEditingController();
-    final saved = await showModalBottomSheet<List<String>>(
+    final saved = await showGlassSheet<List<String>>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
@@ -703,6 +708,11 @@ class _UserScreenState extends State<UserScreen> {
   @override
   Widget build(BuildContext context) {
     final id = '${user['publicId']}', name = '${user['name'] ?? 'قارئ'}';
+    // one page for a member wherever he is opened from: the full page of «قوافي», with the supervision inside it
+    if (!widget.admin && !widget.embedded) return MemberScreen(uid: uid, name: name, publicId: id == 'null' ? '' : id);
+    if (widget.embedded) {
+      return ListenableBuilder(listenable: Cloud.i, builder: (context, _) => _moderation(context));
+    }
     return ListenableBuilder(
       listenable: Cloud.i,
       builder: (context, _) {
@@ -850,7 +860,7 @@ class FollowListScreen extends StatelessWidget {
                     padding: const EdgeInsets.all(12),
                     onTap: () => push(context, UserScreen(user: u)),
                     child: Row(children: [
-                      const RoundIcon(Icons.person_outline_rounded, size: 44),
+                      Monogram(name: '${u['name'] ?? 'قارئ'}', uid: '${u['uid'] ?? ''}', points: _n(u['points']), hue: _n(u['hue']), size: 44),
                       const SizedBox(width: 10),
                       Expanded(
                         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -1368,7 +1378,7 @@ class _QuotesListState extends State<QuotesList> {
         onTap: poem == null ? null : () => push(context, PoemScreen(poem: poem)),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
-            const RoundIcon(Icons.person_outline_rounded, size: 36),
+            Monogram(name: '${q['name'] ?? ''}', uid: '${q['uid'] ?? ''}', hue: _n(q['hue']), size: 36),
             const SizedBox(width: 8),
             Expanded(
               child: InkWell(
@@ -1701,6 +1711,19 @@ List<_Msg> _thread(List<Doc> msgs, [List inbox = const []]) {
   return out;
 }
 
+/// A conversation's messages as its own page lists them.
+List<ChatItem> _chatItems(List<_Msg> t, String other) => [
+      for (final m in t)
+        if (m.delNote.isEmpty)
+          ChatItem(
+            name: m.staff ? (m.role == 'mod' ? 'المشرف' : 'المطوّر') : other,
+            text: Pics.idIn(m.text) != null ? '' : m.text,
+            pic: Pics.idIn(m.text) ?? '',
+            at: m.at,
+            forwarded: (m.doc?['tod'] as List? ?? const []).isNotEmpty && !m.staff,
+          ),
+    ];
+
 String _short(String t) {
   final x = Pics.idIn(t) != null ? 'صورة' : t.replaceAll('\n', ' ').trim();
   return x.length > 90 ? '${x.substring(0, 90)}…' : x;
@@ -1717,7 +1740,10 @@ class _Bubbles extends StatefulWidget {
 
   /// After a message was rewritten, deleted or passed on: the page draws itself again.
   final VoidCallback? onChanged;
-  const _Bubbles(this.items, {this.dev = false, this.onReply, this.onChanged});
+
+  /// Which conversation this is, and what it is called: kept with what the reader saves from it.
+  final String chat, title;
+  const _Bubbles(this.items, {this.dev = false, this.onReply, this.onChanged, this.chat = 'dm', this.title = 'الرسائل'});
   @override
   State<_Bubbles> createState() => _BubblesState();
 }
@@ -1751,15 +1777,20 @@ class _BubblesState extends State<_Bubbles> {
     final k = Cloud.i;
     final deleted = m.delNote.isNotEmpty;
     final pic = Pics.idIn(m.text) != null;
-    final act = await showModalBottomSheet<String>(
+    final can = _canAct(m);
+    final item = ChatItem(name: m.staff ? (m.role == 'mod' ? 'المشرف' : 'المطوّر') : widget.title, text: pic ? '' : m.text, pic: Pics.idIn(m.text) ?? '', at: m.at);
+    final kept = await SavedMsgs.has(widget.chat, item);
+    if (!mounted) return;
+    final act = await showGlassSheet<String>(
       context: context,
       showDragHandle: true,
       builder: (c) => SafeArea(
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          if (deleted) ListTile(leading: const Icon(Icons.restore_rounded), title: const Text('أرجِع الرسالة'), onTap: () => Navigator.pop(c, 'undo')),
-          if (!deleted && !pic) ListTile(leading: const Icon(Icons.edit_outlined), title: const Text('تعديل'), onTap: () => Navigator.pop(c, 'edit')),
-          if (!deleted) ListTile(leading: const Icon(Icons.delete_outline_rounded, color: Color(0xFFB3261E)), title: const Text('حذف', style: TextStyle(color: Color(0xFFB3261E))), onTap: () => Navigator.pop(c, 'del')),
-          if (!deleted && widget.dev && !k.isDev && m.doc!['pv'] != true)
+          if (!deleted) ListTile(leading: Icon(kept ? Icons.bookmark_remove_outlined : Icons.bookmark_add_outlined), title: Text(kept ? 'أزلها من المحفوظات' : 'احفظ'), onTap: () => Navigator.pop(c, 'save')),
+          if (deleted && can) ListTile(leading: const Icon(Icons.restore_rounded), title: const Text('أرجِع الرسالة'), onTap: () => Navigator.pop(c, 'undo')),
+          if (!deleted && !pic && can) ListTile(leading: const Icon(Icons.edit_outlined), title: const Text('تعديل'), onTap: () => Navigator.pop(c, 'edit')),
+          if (!deleted && can) ListTile(leading: const Icon(Icons.delete_outline_rounded, color: Color(0xFFB3261E)), title: const Text('حذف', style: TextStyle(color: Color(0xFFB3261E))), onTap: () => Navigator.pop(c, 'del')),
+          if (!deleted && can && widget.dev && !k.isDev && m.doc!['pv'] != true)
             ListTile(leading: const Icon(Icons.forward_to_inbox_outlined), title: const Text('حوِّلها إلى المطوّر'), onTap: () => Navigator.pop(c, 'up')),
           if (!deleted) ListTile(leading: const Icon(Icons.copy_rounded), title: const Text('نسخ'), onTap: () => Navigator.pop(c, 'copy')),
         ]),
@@ -1767,6 +1798,10 @@ class _BubblesState extends State<_Bubbles> {
     );
     if (act == null || !mounted) return;
     var ok = true;
+    if (act == 'save') {
+      await saveMessage(context, widget.chat, widget.title, item);
+      return;
+    }
     if (act == 'copy') {
       await Clipboard.setData(ClipboardData(text: m.text));
       if (mounted) toast(context, 'نُسخت');
@@ -1829,7 +1864,7 @@ class _BubblesState extends State<_Bubbles> {
               alignment: mine ? AlignmentDirectional.centerStart : AlignmentDirectional.centerEnd,
               child: Column(crossAxisAlignment: mine ? CrossAxisAlignment.start : CrossAxisAlignment.end, mainAxisSize: MainAxisSize.min, children: [
                 GestureDetector(
-                  onLongPress: _canAct(m) ? () => _menu(m) : null,
+                  onLongPress: m.doc == null && m.delNote.isEmpty ? null : () => _menu(m),
                   child: Opacity(
                     opacity: m.delNote.isNotEmpty ? 0.55 : 1,
                     child: AnimatedContainer(
@@ -1860,7 +1895,7 @@ class _BubblesState extends State<_Bubbles> {
                     if (Pics.idIn(m.text) != null)
                       SizedBox(width: 240, child: PicView(Pics.idIn(m.text)!))
                     else
-                      SelectableText(m.text, style: TextStyle(fontSize: 16.5, height: 1.6, color: mine ? Colors.white : C.ink(context))),
+                      LinkText(m.text, style: TextStyle(fontSize: 16.5, height: 1.6, color: mine ? Colors.white : C.ink(context)), linkColor: mine ? Colors.white : null),
                     Text(ago(m.at), style: TextStyle(fontSize: 11, color: mine ? Colors.white70 : C.muted(context))),
                   ]),
                 ))),
@@ -1927,7 +1962,8 @@ class _ChatInput extends StatelessWidget {
 
   /// Sends a picture, when pictures are offered here.
   final VoidCallback? onPic;
-  const _ChatInput({required this.ctl, required this.busy, required this.hint, required this.onSend, this.extra, this.quick = false, this.onPic});
+  final VoidCallback? onVoice;
+  const _ChatInput({required this.ctl, required this.busy, required this.hint, required this.onSend, this.extra, this.quick = false, this.onPic, this.onVoice});
   @override
   Widget build(BuildContext context) => SafeArea(
         top: false,
@@ -1959,6 +1995,7 @@ class _ChatInput extends StatelessWidget {
             ),
             const SizedBox(width: 8),
             if (extra != null) ...[extra!, const SizedBox(width: 4)],
+            if (onVoice != null) IconButton(tooltip: 'تسجيل صوتي', onPressed: busy ? null : onVoice, icon: Icon(Icons.mic_none_rounded, color: C.accent(context))),
             IconButton.filled(onPressed: busy ? null : onSend, icon: const Icon(Icons.send_rounded)),
           ]);
 }
@@ -2005,7 +2042,7 @@ class QuickReplies extends StatelessWidget {
       );
     }
 
-    showModalBottomSheet<void>(
+    showGlassSheet<void>(
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
@@ -2152,7 +2189,12 @@ class _MessageDevScreenState extends State<MessageDevScreen> {
           final left = k.messagesLeft < 0 ? 0 : k.messagesLeft;
           final inbox = pv ? const [] : (k.grants['inbox'] as List? ?? []);
           return Scaffold(
-            appBar: AppBar(title: Text(pv ? 'راسل المطوّر شخصياً' : 'راسلنا'), actions: [
+            appBar: AppBar(
+                title: InkWell(
+                  onTap: () => push(context, ChatInfoScreen(title: pv ? 'المطوّر شخصياً' : 'راسلنا', chat: pv ? 'me:pv' : 'me', items: _chatItems(_thread(msgs ?? const [], inbox), k.name))),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [Flexible(child: Text(pv ? 'راسل المطوّر شخصياً' : 'راسلنا')), const SizedBox(width: 4), const Icon(Icons.info_outline_rounded, size: 18)]),
+                ),
+                actions: [
               IconButton(tooltip: 'تحديث', onPressed: _load, icon: const Icon(Icons.refresh_rounded)),
               if (!pv)
                 PopupMenuButton<int>(
@@ -2189,7 +2231,7 @@ class _MessageDevScreenState extends State<MessageDevScreen> {
                         ? const Center(child: CircularProgressIndicator())
                         : msgs!.isEmpty && inbox.isEmpty
                             ? const EmptyNote(Icons.forum_outlined, 'لا رسائل بعد. اكتب رسالتك في الأسفل.')
-                            : _Bubbles(_thread(msgs!, inbox), onReply: (q) => setState(() => re = q), onChanged: () => setState(() {})),
+                            : _Bubbles(_thread(msgs!, inbox), onReply: (q) => setState(() => re = q), onChanged: () => setState(() {}), chat: pv ? 'me:pv' : 'me', title: pv ? 'المطوّر شخصياً' : 'راسلنا'),
               ),
               if (re.isNotEmpty) _ReplyingTo(re, () => setState(() => re = '')),
               _ChatInput(ctl: c, busy: busy, hint: pv ? 'اكتب رسالتك للمطوّر' : 'اكتب رسالتك', onSend: _send, onPic: k.signedIn && !k.isDev ? _sendPic : null),
@@ -2438,7 +2480,7 @@ class _DevMessagesScreenState extends State<DevMessagesScreen> {
                               GestureDetector(
                                 behavior: HitTestBehavior.opaque,
                                 onTap: () => _openUser(context, '${c.first['publicId']}'),
-                                child: const Padding(padding: EdgeInsets.all(4), child: RoundIcon(Icons.person_outline_rounded, size: 46)),
+                                child: Padding(padding: const EdgeInsets.all(4), child: Monogram(name: '${c.first['name'] ?? ''}', uid: '${c.first['uid'] ?? ''}', hue: _n(c.first['hue']), size: 46)),
                               ),
                               const SizedBox(width: 12),
                               Expanded(
@@ -2749,6 +2791,13 @@ class _DevChatScreenState extends State<DevChatScreen> {
     if (id != null) await _send(Pics.mark(id));
   }
 
+  Future<void> _sendVoice() async {
+    final to = '${user?['uid'] ?? (msgs.isEmpty ? '' : msgs.first['uid'])}';
+    if (to.isEmpty || busy) return;
+    final id = await VoiceNotes.recordAndUpload(context, 'dm', to: to);
+    if (id != null && mounted) await _send(Pics.mark(id));
+  }
+
   Future<void> _send([String? ready]) async {
     final text = ready ?? c.text.trim();
     if (text.isEmpty) return;
@@ -2908,10 +2957,13 @@ class _DevChatScreenState extends State<DevChatScreen> {
   @override
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(
-          title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(name),
-            Text('رقمه: $publicId', style: TextStyle(fontSize: 12.5, color: C.muted(context))),
-          ]),
+          title: InkWell(
+            onTap: () => push(context, ChatInfoScreen(title: name, chat: 'dm:$publicId', items: _chatItems(_thread(msgs, inbox), name))),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(mainAxisSize: MainAxisSize.min, children: [Flexible(child: Text(name, overflow: TextOverflow.ellipsis)), const SizedBox(width: 4), const Icon(Icons.info_outline_rounded, size: 17)]),
+              Text('رقمه: $publicId', style: TextStyle(fontSize: 12.5, color: C.muted(context))),
+            ]),
+          ),
           actions: [
             if (Cloud.i.isDev && msgs.isNotEmpty && !pv) IconButton(tooltip: 'حوِّل إلى مشرف', onPressed: _forward, icon: const Icon(Icons.forward_to_inbox_outlined)),
             if (Cloud.i.isDev && (user != null || msgs.isNotEmpty))
@@ -2994,14 +3046,14 @@ class _DevChatScreenState extends State<DevChatScreen> {
           Expanded(
             child: msgs.isEmpty && inbox.isEmpty
                 ? const EmptyNote(Icons.forum_outlined, 'اكتب له أول رسالة. تصله في «راسلنا».')
-                : _Bubbles(_thread(msgs, inbox), dev: true, onReply: msgs.isEmpty ? null : (q) => setState(() => re = q), onChanged: () => setState(() {})),
+                : _Bubbles(_thread(msgs, inbox), dev: true, onReply: msgs.isEmpty ? null : (q) => setState(() => re = q), onChanged: () => setState(() {}), chat: 'dm:$publicId', title: name),
           ),
           if (_seenLine.isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: 2), child: Text(_seenLine, style: TextStyle(fontSize: 12.5, color: C.muted(context)))),
           if (re.isNotEmpty) _ReplyingTo(re, () => setState(() => re = '')),
           if (Cloud.i.isDev && _suggestion != null) _suggestBar(context),
           if (_fix != null) _fixBar(context),
           if (Cloud.i.isDev && _askedTests) _testBar(context),
-          _ChatInput(ctl: c, busy: busy, hint: 'اكتب رسالتك له', onSend: _send, quick: true, onPic: _sendPic, extra: user == null ? null : _limitButton(context)),
+          _ChatInput(ctl: c, busy: busy, hint: 'اكتب رسالتك له', onSend: _send, quick: true, onPic: _sendPic, onVoice: VoiceNotes.canSend ? _sendVoice : null, extra: user == null ? null : _limitButton(context)),
         ]),
       );
 }
@@ -3073,7 +3125,7 @@ class _ModerationScreenState extends State<ModerationScreen> {
 /// The developer adds supervisors by email or number, and opens each to choose what he may do.
 class ModsScreen extends StatelessWidget {
   const ModsScreen({super.key});
-  static const perms = ['حظر', 'إيقاف', 'بلاغات', 'رسائل', 'تصحيح', 'مراجعة', 'صور', 'منع من الخلفيات', 'حذف خلفية', 'توقيت', 'توقيت موثّق', 'إلقاء', 'توثيق', 'تحرير', 'تحرير المختارات', 'تحرير الشواهد', 'متون', 'إخفاء', 'تعديل الاقتباسات', 'إخفاء الاقتباسات', 'شارات', 'سجلّ المشرفين', 'القرّاء', 'أشهر الأبيات', 'علامات الأبيات', 'علامة النسبة'];
+  static const perms = ['حظر', 'إيقاف', 'بلاغات', 'رسائل', 'تصحيح', 'مراجعة', 'صور', 'منع من الخلفيات', 'حذف خلفية', 'توقيت', 'توقيت موثّق', 'إلقاء', 'توثيق', 'تحرير', 'تحرير المختارات', 'تحرير الشواهد', 'متون', 'إخفاء', 'تعديل الاقتباسات', 'إخفاء الاقتباسات', 'شارات', 'سجلّ المشرفين', 'القرّاء', 'أشهر الأبيات', 'علامات الأبيات', 'علامة النسبة', 'بيت اليوم', 'ترتيب الأزرار', 'معلومات الشعراء', 'غريب الألفاظ', 'تسجيل صوتي', 'مراجعة القصائد'];
 
   /// Every power a supervisor can be given.
   static List<String> get allPerms => [...perms, 'شواهد', for (final s in Library.shawahidScholars) 'شواهد: $s', 'كتب الشعر', 'منتدى'];
@@ -3109,6 +3161,12 @@ class ModsScreen extends StatelessWidget {
     'أشهر الأبيات': 'يضع علامة «أشهر أبياته» على بيت الشاعر وينزعها',
     'علامات الأبيات': 'يضيف العلامات الحمراء («حرف ناقص»، «بلا تشكيل»…) ويعدّلها ويحذفها',
     'علامة النسبة': 'يغيّر علامة النسبة («ثابت النسبة»، «يُنسب»…) أو يحذفها',
+    'مراجعة القصائد': 'يرى في أعلى صفحة الشاعر قوائم «غير مراجَع» و«موثوق» و«مشكوك فيه» و«المخفي»، وينقل القصيدة بينها',
+    'تسجيل صوتي': 'يرسل تسجيلاً صوتياً في المحادثات والمنتدى ورسائل المشرفين',
+    'غريب الألفاظ': 'يكتب تحت البيت معاني كلماته الغريبة، وكيف يُنطق على الوزن',
+    'معلومات الشعراء': 'يصحّح اسم الشاعر وعصره وتاريخ وفاته ونبذته، فيتغيّر ذلك في كل مكان',
+    'ترتيب الأزرار': 'يرتّب أزرار «تصفّح» ويخفيها ويغيّر أحجامها، ويُظهر «خريطة الشعر» ويخفيها',
+    'بيت اليوم': 'يرى زرَّي «غيّر بيت اليوم» و«الأيام القادمة» تحت بيت الذهب، ويُبعد ما لا يناسب',
   };
 
   static String nameOf(String key) => key.contains('@') ? key : '${Cloud.i.modNames[key] ?? 'مشرف من صفحته'}';
@@ -3639,13 +3697,173 @@ class _ModLogScreenState extends State<ModLogScreen> {
     );
   }
 
+  static String _tagsText(Object? t) => t is List && t.isNotEmpty ? t.join('، ') : 'بلا علامة';
+
+  /// In a few words, what a line of the log changed (shown under it in the list).
+  static String summary(Doc x) {
+    final b = _json(x['b']), a = _json(x['a']);
+    if (a is Map && a['r'] is Map) {
+      final r = a['r'] as Map;
+      return ['${r['verdict']}'.isEmpty ? 'ملاحظة' : 'الحكم: ${r['verdict']}', if ('${r['note']}'.isNotEmpty) 'ملاحظته: ${r['note']}'].join(' · ');
+    }
+    if (b is Map && b['ch'] is List) return 'غيّر ${Ar.num((b['ch'] as List).length)} بيتاً';
+    if ((b is Map && b.containsKey('tags')) || (a is Map && a.containsKey('tags'))) {
+      return 'العلامات: ${_tagsText(b is Map ? b['tags'] : null)} ← ${_tagsText(a is Map ? a['tags'] : null)}';
+    }
+    if (b is Map && b.containsKey('state')) return 'كان ${_state(b['state'])}';
+    if (b is Map || a is Map) {
+      final bl = b is Map ? (Store.linesOf(b['lines']) ?? const <List<String>>[]) : const <List<String>>[];
+      final al = a is Map ? (Store.linesOf(a['lines']) ?? const <List<String>>[]) : const <List<String>>[];
+      final bp = b is Map ? '${b['poet'] ?? ''}' : '', ap = a is Map ? '${a['poet'] ?? ''}' : '';
+      final parts = <String>[];
+      if (ap.isNotEmpty && ap != bp && !ap.startsWith('{')) parts.add(bp.isEmpty ? 'نسبه إلى $ap' : 'نقله من $bp إلى $ap');
+      if (b != null && al.isNotEmpty) {
+        final ch = Cloud.changedVerses(bl, al);
+        if (ch.isNotEmpty) parts.add('غيّر ${Ar.num(ch.length)} بيتاً');
+      }
+      return parts.join(' · ');
+    }
+    if (b is String && a is String) return 'عدّل نصّ الرسالة';
+    return '';
+  }
+
+  static String _state(Object? s) => s is num ? (s > 0 ? 'ظاهراً' : (s < 0 ? 'مخفياً' : 'في المسودة')) : 'في المسودة';
+
+  /// What changed, in detail: verse by verse before and after, a move from one poet to another,
+  /// the marks, a message's words, or how a report was settled.
+  List<Widget> _changes(BuildContext context, Doc x, Object? b, Object? a) {
+    Widget box(String title, List<Widget> kids, Color color) => Container(
+          width: double.infinity,
+          margin: const EdgeInsets.only(top: 10),
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(color: color.withValues(alpha: 0.07), borderRadius: BorderRadius.circular(14), border: Border.all(color: color.withValues(alpha: 0.35))),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(title, style: TextStyle(fontWeight: FontWeight.w700, color: color)),
+            const SizedBox(height: 4),
+            ...kids,
+          ]),
+        );
+    Widget line(String label, String text, Color color, {bool verse = false, bool strike = false}) => Padding(
+          padding: const EdgeInsets.only(top: 4),
+          child: Text.rich(TextSpan(children: [
+            TextSpan(text: '$label: ', style: TextStyle(fontWeight: FontWeight.w700, color: color)),
+            TextSpan(text: text.isEmpty ? '—' : text, style: TextStyle(fontFamily: verse ? verseFont : null, fontSize: verse ? 16.5 : 15, height: 1.6, color: C.ink(context), decoration: strike ? TextDecoration.lineThrough : null, decorationColor: red)),
+          ])),
+        );
+    Widget verseChange(List ch) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          for (final c in ch)
+            if (c is List && c.length == 3)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('${'${c[1]}'.isEmpty ? 'أُضيف' : ('${c[2]}'.isEmpty ? 'حُذف' : 'عُدّل')} البيت ${Ar.num(c[0] is num ? (c[0] as num).toInt() : 0)}', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: C.muted(context))),
+                  if ('${c[1]}'.isNotEmpty) line('قبل', '${c[1]}', red, verse: true, strike: '${c[2]}'.isEmpty),
+                  if ('${c[2]}'.isNotEmpty) line('بعد', '${c[2]}', bookGreen, verse: true),
+                ]),
+              ),
+        ]);
+
+    // a report: what was reported, by whom, and how it was settled
+    if (a is Map && a['r'] is Map) {
+      final r = a['r'] as Map;
+      final by = r['reporters'] is List ? (r['reporters'] as List).join('، ') : '';
+      return [
+        box('البلاغ', [
+          if ('${r['kind']}'.isNotEmpty) line('نوعه', '${r['kind']}', C.accent(context)),
+          if ('${r['target']}'.isNotEmpty) line('على', '${r['target']}', C.accent(context)),
+          if ('${r['text']}'.isNotEmpty) line('النص المبلَّغ عنه', '${r['text']}', C.accent(context)),
+          if (by.isNotEmpty) line('المبلِّغ', by, C.accent(context)),
+        ], C.accent(context)),
+        box('ما صنعه المشرف', [
+          line('الحكم', '${r['verdict']}'.isEmpty ? 'ملاحظة بلا حكم' : '${r['verdict']}', bookGreen),
+          if ('${r['note']}'.isNotEmpty) line('ملاحظته', '${r['note']}', bookGreen),
+          line('البلاغ', r['closed'] == true ? 'نُقل إلى الأرشيف' : 'بقي مفتوحاً', bookGreen),
+        ], bookGreen),
+      ];
+    }
+    // a poem for memorizing: the verses that changed
+    if (b is Map && b['ch'] is List) {
+      final ch = b['ch'] as List;
+      return [box(ch.isEmpty ? 'لم يتغيّر بيت' : 'ما تغيّر (${Ar.num(ch.length)} بيتاً)', [verseChange(ch)], C.accent(context))];
+    }
+    // the red marks or the attribution mark
+    if ((b is Map && b.containsKey('tags')) || (a is Map && a.containsKey('tags'))) {
+      return [
+        box('العلامات', [
+          line('قبل', _tagsText(b is Map ? b['tags'] : null), red),
+          line('بعد', _tagsText(a is Map ? a['tags'] : null), bookGreen),
+        ], C.accent(context)),
+      ];
+    }
+    // a piece shown, hidden or put back in the draft
+    if (b is Map && b.containsKey('state')) {
+      return [box('الحال', [line('كان', _state(b['state']), red), line('صار', '${x['what']}', bookGreen)], C.accent(context))];
+    }
+    // a message's words
+    if (b is String || a is String) {
+      return [box('نصّ الرسالة', [line('قبل', '${b ?? ''}', red), line('بعد', '${a ?? ''}', bookGreen)], C.accent(context))];
+    }
+    // the badges before
+    if (b is List) return [box('قبل', [Text(b.isEmpty ? 'بلا شارات' : b.join('، '))], red)];
+    // a correction of verses or of the poet
+    if (b is Map || a is Map || x.containsKey('a')) {
+      final bl = b is Map ? (Store.linesOf(b['lines']) ?? const <List<String>>[]) : const <List<String>>[];
+      final al = a is Map ? (Store.linesOf(a['lines']) ?? const <List<String>>[]) : const <List<String>>[];
+      final bp = b is Map ? '${b['poet'] ?? ''}' : '', ap = a is Map ? '${a['poet'] ?? ''}' : '';
+      final info = ap.startsWith('{') || bp.startsWith('{');
+      final out = <Widget>[];
+      if (info) {
+        // a poet's own details
+        Map m(String t) {
+          try {
+            return t.isEmpty ? const {} : jsonDecode(t) as Map;
+          } catch (_) {
+            return const {};
+          }
+        }
+
+        final mb = m(bp), ma = m(ap);
+        out.add(box('معلومات الشاعر', [
+          for (final f in const [('name', 'الاسم'), ('era', 'العصر'), ('death', 'الوفاة'), ('bio', 'النبذة')])
+            if ('${mb[f.$1] ?? ''}' != '${ma[f.$1] ?? ''}') ...[
+              line('${f.$2} قبل', '${mb[f.$1] ?? 'كما في التطبيق'}', red),
+              line('${f.$2} بعد', '${ma[f.$1] ?? 'كما في التطبيق'}', bookGreen),
+            ],
+        ], C.accent(context)));
+        return out;
+      }
+      final moves = <Widget>[
+        if (ap != bp && ap.isNotEmpty) line('الشاعر', bp.isEmpty ? 'نسبه إلى «$ap»' : 'نقله من «$bp» إلى «$ap»', bookGreen),
+        if (ap != bp && ap.isEmpty && bp.isNotEmpty && a != null) line('الشاعر', 'أرجعه من «$bp» إلى ما في الأصل', bookGreen),
+      ];
+      final ch = b == null || al.isEmpty ? const <List<Object>>[] : Cloud.changedVerses(bl, al);
+      if (moves.isNotEmpty || ch.isNotEmpty) {
+        out.add(box('ما الذي تغيّر', [...moves, if (ch.isNotEmpty) verseChange(ch)], C.accent(context)));
+      }
+      out.add(Theme(
+        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+        child: ExpansionTile(
+          tilePadding: EdgeInsets.zero,
+          initiallyExpanded: moves.isEmpty && ch.isEmpty,
+          title: Text('النص كاملاً قبل وبعد', style: TextStyle(fontSize: 15, color: C.muted(context))),
+          children: [
+            if (x.containsKey('b')) _verses(context, 'قبل', b, red),
+            if (x.containsKey('a')) _verses(context, 'بعد', a, bookGreen),
+          ],
+        ),
+      ));
+      return out;
+    }
+    return const [];
+  }
+
   Future<void> _open(Doc x) async {
     final c = Cloud.i;
     final dev = c.isDev;
     final t = target('${x['key'] ?? ''}');
     final b = _json(x['b']), a = _json(x['a']);
     final undone = x['undone'] is Map ? x['undone'] as Map : null;
-    await showModalBottomSheet(
+    await showGlassSheet(
       context: context,
       isScrollControlled: true,
       builder: (sheet) => DraggableScrollableSheet(
@@ -3661,8 +3879,7 @@ class _ModLogScreenState extends State<ModLogScreen> {
               padding: const EdgeInsets.only(top: 8),
               child: Text('أُرجع ${ago(undone['at'])}${'${undone['why'] ?? ''}'.isEmpty ? '' : ' — السبب: ${undone['why']}'}', style: const TextStyle(color: red, fontWeight: FontWeight.w700)),
             ),
-          if (x.containsKey('b') && (b is Map || b is List || x['a'] != null)) _verses(context, 'قبل', b, red),
-          if (x.containsKey('a')) _verses(context, 'بعد', a, bookGreen),
+          ..._changes(context, x, b, a),
           const SizedBox(height: 14),
           Wrap(spacing: 8, runSpacing: 8, children: [
             if (t != null)
@@ -3791,6 +4008,8 @@ class _ModLogScreenState extends State<ModLogScreen> {
                       const SizedBox(width: 8),
                       Expanded(child: _stat(context, Ar.num(dangerN), 'خطير اليوم', red)),
                     ]),
+                    const SizedBox(height: 8),
+                    _statsCard(context, who.isEmpty ? all : [for (final x in all) if ('${x['uid']}' == who) x], names, perPerson: widget.who == null && !widget.mine && who.isEmpty),
                     const SizedBox(height: 10),
                     TextField(
                       decoration: InputDecoration(prefixIcon: const Icon(Icons.search_rounded), hintText: 'ابحث باسم أو كلمة من البيت', isDense: true, border: OutlineInputBorder(borderRadius: BorderRadius.circular(14))),
@@ -3842,6 +4061,100 @@ class _ModLogScreenState extends State<ModLogScreen> {
         ]),
       );
 
+  /// The numbers of the log: what kind of work, how many verses changed, the moves, the reports and how
+  /// they were settled, what was taken back, the busy days — and, for all, each supervisor side by side.
+  Widget _statsCard(BuildContext context, List<Doc> all, Map<String, String> names, {bool perPerson = false}) {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    const day = 86400000;
+    var verses = 0, moves = 0, undone = 0, week = 0, reports = 0, msgs = 0;
+    final verdicts = <String, int>{}, whats = <String, int>{}, days = <String>{};
+    final per = <String, List<int>>{}; // uid → [all, week, undone, verses]
+    for (final x in all) {
+      final at = ((x['at'] ?? 0) as num).toInt();
+      final d = DateTime.fromMillisecondsSinceEpoch(at);
+      days.add('${d.year}-${d.month}-${d.day}');
+      final w = '${x['what']}';
+      whats[w] = (whats[w] ?? 0) + 1;
+      final inWeek = now - at < 7 * day;
+      if (inWeek) week++;
+      if (x['undone'] != null) undone++;
+      if (w.startsWith('بلاغ')) {
+        reports++;
+        final v = w.replaceFirst('بلاغ: ', '');
+        verdicts[v] = (verdicts[v] ?? 0) + 1;
+      }
+      if (w.contains('رسالة')) msgs++;
+      final b = _json(x['b']), a = _json(x['a']);
+      var n = 0;
+      if (b is Map && b['ch'] is List) n = (b['ch'] as List).length;
+      if (b is Map && a is Map && b['ch'] == null) {
+        n = Cloud.changedVerses(Store.linesOf(b['lines']) ?? const [], Store.linesOf(a['lines']) ?? const []).length;
+        final bp = '${b['poet'] ?? ''}', ap = '${a['poet'] ?? ''}';
+        if (ap.isNotEmpty && bp.isNotEmpty && ap != bp && !ap.startsWith('{') && !ap.startsWith('[')) moves++;
+      }
+      verses += n;
+      final u = '${x['uid']}';
+      final p = per.putIfAbsent(u, () => [0, 0, 0, 0]);
+      p[0]++;
+      if (inWeek) p[1]++;
+      if (x['undone'] != null) p[2]++;
+      p[3] += n;
+    }
+    final top = whats.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
+    Widget cell(String n, String label) => Expanded(
+          child: Column(children: [
+            Text(n, style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: C.accent(context))),
+            Text(label, textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: C.muted(context))),
+          ]),
+        );
+    return Container(
+      decoration: BoxDecoration(color: C.card(context), borderRadius: BorderRadius.circular(18), border: Border.all(color: C.line(context))),
+      clipBehavior: Clip.antiAlias,
+      child: Theme(
+        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+        child: ExpansionTile(
+          leading: Icon(Icons.insights_rounded, color: C.accent(context)),
+          title: const Text('إحصائيات مفصّلة', style: TextStyle(fontWeight: FontWeight.w700)),
+          subtitle: Text('${Ar.num(week)} هذا الأسبوع · ${Ar.num(verses)} بيتاً عُدّل', style: TextStyle(fontSize: 12.5, color: C.muted(context))),
+          childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+          children: [
+            Row(children: [cell(Ar.num(verses), 'بيتاً عُدّل'), cell(Ar.num(moves), 'نقلاً بين الشعراء'), cell(Ar.num(reports), 'بلاغاً عولج')]),
+            const SizedBox(height: 10),
+            Row(children: [cell(Ar.num(msgs), 'عملاً في الرسائل'), cell(Ar.num(undone), 'أُرجع'), cell(Ar.num(days.length), 'يوم عمل')]),
+            if (verdicts.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Align(alignment: AlignmentDirectional.centerStart, child: Text('البلاغات: ${verdicts.entries.map((e) => '${e.key} ${Ar.num(e.value)}').join(' · ')}', style: TextStyle(fontSize: 13.5, color: C.ink(context)))),
+            ],
+            if (top.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Align(alignment: AlignmentDirectional.centerStart, child: Text('أكثر ما صُنع:', style: TextStyle(fontWeight: FontWeight.w700, color: C.ink(context)))),
+              for (final e in top.take(6))
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Row(children: [
+                    Expanded(child: Text(e.key, style: TextStyle(color: C.ink(context)))),
+                    Text(Ar.num(e.value), style: TextStyle(fontWeight: FontWeight.w700, color: C.accent(context))),
+                  ]),
+                ),
+            ],
+            if (perPerson && per.length > 1) ...[
+              const SizedBox(height: 12),
+              Align(alignment: AlignmentDirectional.centerStart, child: Text('المشرفون جنباً إلى جنب:', style: TextStyle(fontWeight: FontWeight.w700, color: C.ink(context)))),
+              for (final e in (per.entries.toList()..sort((a, b) => b.value[0].compareTo(a.value[0]))))
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Row(children: [
+                    Expanded(child: Text(names[e.key] ?? 'مشرف', style: TextStyle(color: C.ink(context)))),
+                    Text('${Ar.num(e.value[0])} عملاً · ${Ar.num(e.value[1])} هذا الأسبوع · ${Ar.num(e.value[3])} بيتاً${e.value[2] > 0 ? ' · أُرجع ${Ar.num(e.value[2])}' : ''}', style: TextStyle(fontSize: 12.5, color: C.muted(context))),
+                  ]),
+                ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _line(BuildContext context, Doc x) {
     final danger = Cloud.logDanger(x);
     final undone = x['undone'] != null;
@@ -3872,6 +4185,7 @@ class _ModLogScreenState extends State<ModLogScreen> {
                     style: TextStyle(fontWeight: FontWeight.w700, color: danger || pend ? red : C.ink(context), decoration: undone ? TextDecoration.lineThrough : null)),
                 if ('${x['target'] ?? ''}'.isNotEmpty) Text('على: ${x['target']}', style: TextStyle(fontSize: 13.5, color: C.ink(context))),
                 if ('${x['text'] ?? ''}'.isNotEmpty) Text('${x['text']}', maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontFamily: verseFont, fontSize: 16, color: C.ink(context))),
+                if (summary(x).isNotEmpty) Text(summary(x), maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: C.accent(context))),
                 Row(children: [
                   Text(ago(x['at']), style: TextStyle(fontSize: 12.5, color: C.muted(context))),
                   if (undone) Text('  ·  أُرجع${'${(x['undone'] as Map)['why'] ?? ''}'.isEmpty ? '' : ': ${(x['undone'] as Map)['why']}'}', style: const TextStyle(fontSize: 12.5, color: red)),
@@ -4008,7 +4322,7 @@ class _DevReportsScreenState extends State<DevReportsScreen> {
       push(context, MemberScreen(uid: of, name: '${r['text'] ?? ''}'.split('\n').first, publicId: ''));
       return;
     }
-    showModalBottomSheet<void>(
+    showGlassSheet<void>(
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
@@ -4046,7 +4360,17 @@ class _DevReportsScreenState extends State<DevReportsScreen> {
     for (final id in (r['_ids'] as List? ?? ['${r['id']}'])) {
       await Cloud.i.settleReport('$id', verdict: verdict, note: note, close: close);
     }
-    Cloud.i.logMod('بلاغ: ${verdict ?? 'ملاحظة'}', 'r:${r['id']}', note ?? '${r['kind']}', target: '${r['text'] ?? ''}'.split('\n').first);
+    Cloud.i.logMod('بلاغ: ${verdict ?? 'ملاحظة'}', 'r:${r['id']}', note ?? '${r['kind']}', target: '${r['text'] ?? ''}'.split('\n').first, after: {
+      'r': {
+        'kind': '${r['kind'] ?? ''}',
+        'text': '${r['text'] ?? ''}'.length > 400 ? '${'${r['text']}'.substring(0, 400)}…' : '${r['text'] ?? ''}',
+        'target': '${r['target'] ?? ''}',
+        'reporters': [for (final x in (r['_by'] as List? ?? [r]).cast<Map>()) '${x['byName'] ?? ''}'].where((n) => n.isNotEmpty).toList(),
+        'verdict': verdict ?? '',
+        'note': note ?? '',
+        'closed': close,
+      }
+    });
   }
 
   /// Every reader who reported this one thing.
@@ -4108,7 +4432,7 @@ class _DevReportsScreenState extends State<DevReportsScreen> {
           },
         );
 
-    showModalBottomSheet<void>(
+    showGlassSheet<void>(
       context: context,
       showDragHandle: true,
       isScrollControlled: true,

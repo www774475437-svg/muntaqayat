@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../data.dart';
 import '../main.dart' show openPoem;
+import '../services/cloud.dart';
 import '../services/likes.dart';
 import '../ui.dart';
 import 'lists.dart';
@@ -441,7 +442,7 @@ class UpcomingDaysScreen extends StatelessWidget {
           listenable: Store.i,
           builder: (context, _) {
             final now = DateTime.now();
-            final skip = Store.i.daySkip;
+            final skip = Store.i.allDaySkip;
             return ListView.builder(
               padding: pagePad(context, const EdgeInsets.fromLTRB(16, 0, 16, 140)),
               itemCount: 201 + (skip.isEmpty ? 0 : 1),
@@ -449,11 +450,12 @@ class UpcomingDaysScreen extends StatelessWidget {
                 if (i == 0) {
                   return Padding(
                     padding: const EdgeInsets.only(bottom: 10),
-                    child: Text('بيت اليوم وبيت الذهب لمئتَي يوم قادمة. ما لا يناسب اضغط «أبعده»، فيأخذ يومَه البيتُ الذي بعده عند كل القرّاء، بلا قراءات زائدة.${skip.isEmpty ? '' : '\nأبعدتَ ${Ar.num(skip.length)} بيتاً.'}', style: TextStyle(height: 1.7, color: C.muted(context))),
+                    child: Text('بيت اليوم وبيت الذهب لمئتَي يوم قادمة. ما لا يناسب اضغط «أبعده»، فيأخذ يومَه البيتُ الذي بعده عند كل القرّاء، بلا قراءات زائدة.${skip.isEmpty ? '' : '\nأُبعد ${Ar.num(skip.length)} بيتاً.'}', style: TextStyle(height: 1.7, color: C.muted(context))),
                   );
                 }
                 if (i == 201) {
-                  return TextButton(onPressed: () => Store.i.setDaySkip({}), child: const Text('أرجِع كل ما أبعدتُه'));
+                  if (!Store.i.developer) return const SizedBox.shrink();
+                  return TextButton(onPressed: Cloud.i.unskipAllDays, child: const Text('أرجِع كل ما أُبعد'));
                 }
                 final day = now.add(Duration(days: i - 1));
                 final p = Library.poemOfDay(day);
@@ -472,7 +474,7 @@ class UpcomingDaysScreen extends StatelessWidget {
                       ),
                       TextButton(
                         onPressed: () {
-                          Store.i.setDaySkip({...skip, p.id});
+                          Cloud.i.skipDay(p.id, verse: p.firstVerse.join(' … '));
                           toast(context, 'أُبعد، وحلّ محله البيت الذي بعده');
                         },
                         child: const Text('أبعده', style: TextStyle(color: Color(0xFFB3261E))),

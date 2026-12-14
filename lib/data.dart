@@ -62,6 +62,9 @@ class Poem {
   final String shahidId;
   bool get fromShahid => shahidId.isNotEmpty;
 
+  /// The poem's own title, when it came from a whole diwan.
+  String get title => fromShahid ? (Library.shahidOf(shahidId)?.title ?? '') : '';
+
   /// A piece the developer showed from the citations or from a book of verses, as a selection,
   /// so it stands in its era, its rhyme and the search beside the selections of the book.
   factory Poem.ofShahid(Shahid x) {
@@ -141,11 +144,12 @@ class Poem {
 }
 
 class Poet {
-  final String name;
-  final String era;
-  final String death;
+  // name, era, death and bio can be corrected by the developer or a supervisor («معلومات الشاعر»)
+  String name;
+  String era;
+  String death;
   final int count;
-  final String bio;
+  String bio;
   final List<String> sources; // book names only, no links
   Poet.fromJson(Map<String, dynamic> j)
       : name = j['name'] as String,
@@ -354,9 +358,17 @@ class Shahid {
   /// A one-volume book gives the page alone.
   final bool oneVol;
 
+  /// A whole diwan published on its poet's page: every piece shows unless the developer hid it.
+  final bool pub;
+
+  /// The poem's own title, and the diwan it stands in.
+  final String title, diwan;
+
   /// A verse of a book whose verses were gathered: [key] is the book's short name.
-  Shahid.ofBook(Map<String, dynamic> j, String key, this.author, this.edition, {this.oneVol = false, this.sharhAsset = ''})
+  Shahid.ofBook(Map<String, dynamic> j, String key, this.author, this.edition, {this.oneVol = false, this.sharhAsset = '', this.pub = false})
       : id = j['id'] as String,
+        title = (j['title'] as String?) ?? '',
+        diwan = (j['diwan'] as String?) ?? '',
         scholar = key,
         vol = (j['vol'] as String?) ?? '',
         page = (j['page'] as String?) ?? '',
@@ -399,12 +411,15 @@ class Shahid {
         sharhStart = '',
         chk = '',
         oneVol = false,
+        pub = false,
+        title = '',
+        diwan = '',
         lines = [
           for (final l in (j['lines'] as List)) [for (final h in (l as List)) h as String]
         ];
 
   /// Readers see it only after the developer pressed «إظهار».
-  bool get shown => Store.i.shShown.contains(id);
+  bool get shown => pub ? !Store.i.shHidden.contains(id) : Store.i.shShown.contains(id);
 
   /// The developer pressed «إخفاء»: out of the draft, kept in his hidden list.
   bool get hidden => Store.i.shHidden.contains(id);
@@ -415,7 +430,7 @@ class Shahid {
   static final Map<String, bool> _multi = {};
 
   /// The line under it in the feed.
-  String get citeLine => own ? 'من شعر $scholar في «$book»${place.isEmpty ? '' : ' $place'}' : fromBook ? (oneVol ? 'من «${Library.verseBooks[scholar] ?? scholar}» $place' : 'من كتاب «$scholar» ${author.startsWith('ال') ? 'لل${author.substring(2)}' : 'لـ$author'} $place') : 'استشهد به $scholar في «$book»${place.isEmpty ? '' : ' $place'}';
+  String get citeLine => pub ? (diwan.isEmpty ? 'من ديوانه' : 'من ديوان «$diwan»') : own ? 'من شعر $scholar في «$book»${place.isEmpty ? '' : ' $place'}' : fromBook ? (oneVol ? 'من «${Library.verseBooks[scholar] ?? scholar}» $place' : 'من كتاب «$scholar» ${author.startsWith('ال') ? 'لل${author.substring(2)}' : 'لـ$author'} $place') : 'استشهد به $scholar في «$book»${place.isEmpty ? '' : ' $place'}';
 
   /// Where it stands: the book and the page.
   String get where => fromBook ? '«$scholar» $place' : '«$book» $place';
@@ -445,8 +460,44 @@ class Library {
   static List<Poem> all = [];
   static final Map<int, Poem> byId = {};
 
+  /// The corrections of a poet's own details: old name → {name, era, death, bio}.
+  /// Kept in the corrections' record under 'pi:<name>', which every reader reads already.
+  static Map<String, Map<String, String>> poetInfo() {
+    final out = <String, Map<String, String>>{};
+    for (final x in Store.i.edits.entries) {
+      if (!x.key.startsWith('pi:')) continue;
+      try {
+        final m = jsonDecode('${x.value['poet']}') as Map;
+        out[x.key.substring(3)] = {for (final e in m.entries) '${e.key}': '${e.value}'.trim()};
+      } catch (_) {}
+    }
+    return out;
+  }
+
+  /// A poet's name as it reads now (after a rename).
+  static String nameNow(String n) {
+    final to = poetInfo()[n]?['name'] ?? '';
+    return to.isEmpty ? n : to;
+  }
+
+  static final Map<Poet, (String, String, String, String)> _poetOrig = {};
+
+  /// Puts each poet's corrected name, era, death and bio on him, and takes back what was undone.
+  static void _applyPoetInfo(Map<String, Map<String, String>> info) {
+    for (final p in [...poets, ...heardPoets]) {
+      final o = _poetOrig[p] ??= (p.name, p.era, p.death, p.bio);
+      final x = info[o.$1];
+      p.name = (x?['name'] ?? '').isNotEmpty ? x!['name']! : o.$1;
+      p.era = (x?['era'] ?? '').isNotEmpty ? x!['era']! : o.$2;
+      p.death = (x?['death'] ?? '').isNotEmpty ? x!['death']! : o.$3;
+      p.bio = (x?['bio'] ?? '').isNotEmpty ? x!['bio']! : o.$4;
+    }
+  }
+
   /// Re-applies the developer's hidden / deleted marks.
   static void refresh() {
+    final info = poetInfo();
+    _applyPoetInfo(info);
     _applyEdits();
     poems = all.where((p) => !p.allGone).toList();
     // What the developer showed from the citations and from «كتب الشعر», under a known name.
@@ -488,8 +539,35 @@ class Library {
       for (final x in shawahid)
         if (x.shown && x.dup.isEmpty && x.lines.isNotEmpty) Poem.ofShahid(x)
     ];
+    // a poet's corrected era and year reach every piece of his, the book's and the shown alike
+    if (info.isNotEmpty) {
+      final byNew = {for (final e in info.entries) nameNowOf(e.key, e.value): e.value};
+      for (final p in [...all, ...shownPieces]) {
+        final x = byNew[p.poet];
+        if (x == null) continue;
+        if ((x['era'] ?? '').isNotEmpty) p.era = x['era']!;
+        if ((x['death'] ?? '').isNotEmpty) p.death = x['death']!;
+      }
+      for (final p in shownPoets) {
+        final x = byNew[p.name];
+        if (x == null) continue;
+        if ((x['era'] ?? '').isNotEmpty) p.era = x['era']!;
+        if ((x['death'] ?? '').isNotEmpty) p.death = x['death']!;
+        if ((x['bio'] ?? '').isNotEmpty) p.bio = x['bio']!;
+      }
+    }
     wide = [...poems, ...shownPieces];
   }
+
+  /// The name a poet's corrections are kept under: his first name, whatever he is called now.
+  static String origNameOf(String now) {
+    for (final e in poetInfo().entries) {
+      if (e.value['name'] == now) return e.key;
+    }
+    return now;
+  }
+
+  static String nameNowOf(String old, Map<String, String> x) => (x['name'] ?? '').isEmpty ? old : x['name']!;
 
   /// What each piece said before any correction, so a correction can be taken back.
   static final Map<String, (String, List<List<String>>, String, String)> _orig = {};
@@ -503,6 +581,10 @@ class Library {
       // a long edit stands in a record of its own, kept on the phone once read
       m.apply(x == null ? null : (x['ref'] != null ? Store.i.matnBig(m.id, x['ref']) : x['lines']));
     }
+    final ren = {
+      for (final x in poetInfo().entries)
+        if ((x.value['name'] ?? '').isNotEmpty && x.value['name'] != x.key) x.key: x.value['name']!
+    };
     if (e.isEmpty && _orig.isEmpty) return;
     final known = {for (final p in poets) p.name: p};
     List<List<String>> read(Object? v, List<List<String>> or) {
@@ -515,11 +597,12 @@ class Library {
     for (final p in all) {
       final k = 'p:${p.id}';
       final x = e[k];
-      if (x == null && !_orig.containsKey(k)) continue;
+      if (x == null && !_orig.containsKey(k) && !ren.containsKey(p.poet)) continue;
       final o = _orig[k] ??= (p.poet, p.lines, p.era, p.death);
       final name = (x?['poet'] as String?)?.trim() ?? '';
       p.lines = read(x?['lines'], o.$2);
       p.poet = name.isEmpty ? o.$1 : name;
+      p.poet = ren[p.poet] ?? p.poet;
       final moved = p.poet != o.$1 ? known[p.poet] : null;
       p.era = moved?.era ?? o.$3;
       p.death = moved?.death ?? o.$4;
@@ -527,11 +610,12 @@ class Library {
     for (final s in shawahid) {
       final k = 's:${s.id}';
       final x = e[k];
-      if (x == null && !_orig.containsKey(k)) continue;
+      if (x == null && !_orig.containsKey(k) && !ren.containsKey(s.poet)) continue;
       final o = _orig[k] ??= (s.poet, s.lines, '', '');
       final name = (x?['poet'] as String?)?.trim() ?? '';
       s.lines = read(x?['lines'], o.$2);
       s.poet = name.isEmpty ? o.$1 : name;
+      s.poet = ren[s.poet] ?? s.poet;
     }
   }
 
@@ -619,6 +703,25 @@ class Library {
     }
   }
 
+  /// A whole diwan kept outside the app (read once from the store, then from the phone).
+  /// Adding it again replaces what it held before.
+  static void addDiwan(String key, Map<String, dynamic> j) {
+    final poet = (j['poet'] as String?) ?? '';
+    shawahid.removeWhere((x) => x.pub && x.scholar == key);
+    verseBooks[key] = (j['title'] as String?) ?? key;
+    shawahid.addAll([
+      for (final x in j['poems'] as List)
+        Shahid.ofBook({
+          ...(x as Map<String, dynamic>),
+          'poet': poet,
+          'died': j['died'] ?? '',
+          'era': j['era'] ?? '',
+          'lines': [for (final l in x['lines'] as List) if (!((l as List).length == 1 && l[0] == '***')) l],
+        }, key, poet, '', oneVol: true, pub: true)
+    ]);
+    _shahidById.clear();
+  }
+
   static List<Poem> ofPoet(String name) => poems.where((p) => p.poet == name).toList();
   static List<Poem> ofEra(String era) => wide.where((p) => p.era == era).toList();
   static List<Poem> ofChapter(int c) => poems.where((p) => p.chapter == c).toList();
@@ -648,7 +751,7 @@ class Library {
     final list = full.isEmpty ? all : full;
     var i = (_dayIndex(day) * 37) % list.length;
     // a verse the developer took out of the coming days gives its day to the one after it
-    final skip = Store.i.daySkip;
+    final skip = Store.i.allDaySkip;
     for (var n = 0; n < list.length && skip.contains(list[i].id); n++) {
       i = (i + 1) % list.length;
     }
@@ -762,6 +865,7 @@ class Store extends ChangeNotifier {
     _p.setString('features', jsonEncode(features));
     notifyListeners();
     cloudPush?.call();
+    if (k == 'map') cloudBrowse?.call(map: v);
   }
 
   /// Set by the cloud service: a subscriber has no limit on collections.
@@ -881,11 +985,26 @@ class Store extends ChangeNotifier {
     _p.setString('browse', jsonEncode({'order': browseOrder, 'hidden': browseHidden.toList(), 'sizes': browseSizes, 'skip': daySkip.toList()}));
     notifyListeners();
     cloudPush?.call();
+    cloudBrowse?.call();
   }
+
+  /// Set by the cloud service: a supervisor given «ترتيب الأزرار» sends the «تصفّح» buttons (and the map's switch).
+  static void Function({bool? map})? cloudBrowse;
 
   /// Verses the developer does not want as «بيت اليوم»: he reads the coming days ahead and takes
   /// out what does not suit. They travel with the «تصفّح» settings, so no extra read is spent.
   Set<int> daySkip = {};
+
+  /// Days a supervisor given «بيت اليوم» took out: kept beside the hidden marks on the server,
+  /// which every reader reads already.
+  Set<int> modDaySkip = {};
+  Set<int> get allDaySkip => {...daySkip, ...modDaySkip};
+  void setModDaySkip(Iterable<int> s) {
+    modDaySkip = {...s};
+    _p.setStringList('modDaySkip', [for (final x in modDaySkip) '$x']);
+    notifyListeners();
+  }
+
   void setDaySkip(Set<int> s) {
     daySkip = {...s};
     setBrowse(browseOrder, browseHidden);
@@ -912,6 +1031,22 @@ class Store extends ChangeNotifier {
     Library.refresh();
     notifyListeners();
   }
+
+  /// The notes under a verse ('gw:<piece>:<verse>'): its hard words ('g': [[word, meaning]…]) and
+  /// how it reads on its meter ('w'); empty when it has none.
+  Map<String, dynamic> verseNote(String piece, int verse) {
+    final x = edits['gw:$piece:$verse'];
+    if (x == null) return const {};
+    try {
+      return Map<String, dynamic>.from(jsonDecode('${x['poet']}') as Map);
+    } catch (_) {
+      return const {};
+    }
+  }
+
+  /// Where a piece stands in the developer's review: '' not reviewed yet, 'ok' trusted, or 'doubt|<why>'.
+  /// Readers never see this; it sorts the lists at the top of a poet's page for the developer and his supervisors.
+  String reviewOf(Poem p) => '${edits['rv:${p.fromShahid ? 's${p.shahidId}' : 'p${p.id}'}']?['poet'] ?? ''}';
 
   /// «تحرير المنظومة»: the edit of a whole poem for memorizing, as [Matn.pack] wrote it.
   void setMatnEdit(String id, Map<String, dynamic>? edit) {
@@ -1004,6 +1139,7 @@ class Store extends ChangeNotifier {
     shHidden = (_p.getStringList('shHidden') ?? []).toSet();
     hidden = (_p.getStringList('hidden') ?? []).toSet();
     modHidden = (_p.getStringList('modHidden') ?? []).toSet();
+    modDaySkip = {for (final x in _p.getStringList('modDaySkip') ?? const <String>[]) if (int.tryParse(x) != null) int.parse(x)};
     deleted = (_p.getStringList('deleted') ?? []).toSet();
     seen = _p.getStringList('seen') ?? [];
     try {
@@ -1254,6 +1390,9 @@ class Store extends ChangeNotifier {
     cloudPush?.call();
   }
 
+  /// Something outside the store changed what the pages show (a diwan arrived).
+  void touch() => notifyListeners();
+
   void setPayLink(String v) {
     payLink = v.trim();
     _p.setString('payLink', payLink);
@@ -1387,6 +1526,7 @@ class Store extends ChangeNotifier {
   }
 
   static void Function(String key, bool on)? cloudFamous;
+  static void Function(String key, bool on)? cloudVerified;
 
   /// The reader opened this poem: kept in «سجلّ قراءتي» (the last hundred, on this phone only).
   void noteRead(int id) {
@@ -1461,10 +1601,12 @@ class Store extends ChangeNotifier {
 
   bool isVerified(String key) => verified.contains(key);
   void toggleVerified(String key) {
-    verified.contains(key) ? verified.remove(key) : verified.add(key);
+    final on = !verified.contains(key);
+    on ? verified.add(key) : verified.remove(key);
     _p.setStringList('verified', verified.toList());
     notifyListeners();
     cloudPush?.call();
+    cloudVerified?.call(key, on);
   }
 
   void _readDiwan(Map<String, dynamic> j) {

@@ -14,6 +14,8 @@ import '../ui.dart';
 import 'cloud_ui.dart';
 import 'lists.dart';
 import 'pics.dart';
+import 'chatinfo.dart';
+import 'voicenote.dart';
 import 'qawafi.dart' show MiniTitles, Monogram;
 
 // «المنتدى»: one page where the developer talks with the members and they with one another.
@@ -1033,6 +1035,29 @@ class _ForumScreenState extends State<ForumScreen> {
     return ok == true;
   }
 
+  /// The developer (or a supervisor given «تسجيل صوتي») sends a voice message.
+  Future<void> _sendVoice() async {
+    if (busy || !VoiceNotes.canSend) return;
+    if (!f.loaded) await f.refresh();
+    if (!mounted) return;
+    final id = await VoiceNotes.recordAndUpload(context, 'forum');
+    if (id == null || !mounted) return;
+    setState(() => busy = true);
+    final note = await f.send(ctl.text.trim(), reply: reply, pic: id);
+    if (!mounted) return;
+    setState(() {
+      busy = false;
+      if (note == null) {
+        ctl.clear();
+        reply = null;
+      }
+    });
+    if (note != null) {
+      Pics.delete(id);
+      toast(context, note);
+    }
+  }
+
   /// The developer or a supervisor sends a picture, with what is written in the field as its caption.
   Future<void> _sendPic() async {
     if (busy || !Pics.canSend) return;
@@ -1101,8 +1126,16 @@ class _ForumScreenState extends State<ForumScreen> {
         listenable: Listenable.merge([f, Cloud.i, Store.i]),
         builder: (context, _) => Scaffold(
           appBar: AppBar(
-            title: Row(mainAxisSize: MainAxisSize.min, children: [
+            title: InkWell(
+              // the forum's own page: links, pictures, files, what was passed on, and what you kept
+              onTap: () => Navigator.of(context).push(MaterialPageRoute(
+                  builder: (_) => ChatInfoScreen(title: 'المنتدى', chat: 'forum', items: [
+                        for (final m in f.messages) ChatItem(name: '${m['name'] ?? 'قارئ'}', text: '${m['text'] ?? ''}', at: ((m['at'] ?? 0) as num).toInt(), pic: '${m['pic'] ?? ''}'),
+                      ]))),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
               const Text('المنتدى'),
+              const SizedBox(width: 3),
+              const Icon(Icons.info_outline_rounded, size: 17),
               const SizedBox(width: 8),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
@@ -1110,6 +1143,7 @@ class _ForumScreenState extends State<ForumScreen> {
                 child: Text(f.open ? 'مفتوح' : 'مغلق', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: f.open ? forumRed : C.muted(context))),
               ),
             ]),
+            ),
             actions: [
               IconButton(
                 tooltip: 'ابحث في الرسائل',
@@ -1284,7 +1318,7 @@ class _ForumScreenState extends State<ForumScreen> {
                         ]),
                       ),
                     ),
-                  if ('${m['text'] ?? ''}'.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: Text('${m['text']}', style: TextStyle(fontSize: 15.5, height: 1.6, color: C.ink(context)))),
+                  if ('${m['text'] ?? ''}'.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: LinkText('${m['text']}', style: TextStyle(fontSize: 15.5, height: 1.6, color: C.ink(context)))),
                   const SizedBox(height: 3),
                   Row(mainAxisSize: MainAxisSize.min, children: [
                     Text(ago(m['at']), style: TextStyle(fontSize: 11, color: C.muted(context))),
@@ -1343,6 +1377,12 @@ class _ForumScreenState extends State<ForumScreen> {
                   onPressed: busy ? null : _sendPic,
                   icon: Icon(Icons.add_photo_alternate_outlined, color: C.accent(context)),
                 ),
+              if (VoiceNotes.canSend && Cloud.i.isStaff)
+                IconButton(
+                  tooltip: 'تسجيل صوتي',
+                  onPressed: busy ? null : _sendVoice,
+                  icon: Icon(Icons.mic_none_rounded, color: C.accent(context)),
+                ),
               Expanded(
                 child: TextField(
                   controller: ctl,
@@ -1400,7 +1440,7 @@ class _ForumScreenState extends State<ForumScreen> {
 
   /// The three-lines menu: everyone this reader blocked, each with a button that lifts the block.
   void _blockedSheet(BuildContext context) {
-    showModalBottomSheet<void>(
+    showGlassSheet<void>(
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
@@ -1455,7 +1495,7 @@ class _ForumScreenState extends State<ForumScreen> {
   void _menu(BuildContext context, Doc m) {
     final mine = m['uid'] == Cloud.i.uid && Cloud.i.uid.isNotEmpty;
     final body = '${m['text'] ?? ''}'.isEmpty ? '${m['a'] ?? ''}\n${m['b'] ?? ''}'.trim() : '${m['text']}';
-    showModalBottomSheet<void>(
+    showGlassSheet<void>(
       context: context,
       showDragHandle: true,
       builder: (c) => SafeArea(
@@ -1467,6 +1507,14 @@ class _ForumScreenState extends State<ForumScreen> {
               onTap: () {
                 Navigator.pop(c);
                 setState(() => reply = m);
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.bookmark_add_outlined),
+              title: const Text('احفظ / أزلها من المحفوظات'),
+              onTap: () {
+                Navigator.pop(c);
+                saveMessage(context, 'forum', 'المنتدى', ChatItem(name: '${m['name'] ?? 'قارئ'}', text: body, at: ((m['at'] ?? 0) as num).toInt(), pic: '${m['pic'] ?? ''}'));
               },
             ),
             ListTile(
@@ -1933,7 +1981,7 @@ class _ForumListScreenState extends State<ForumListScreen> {
             ),
           ],
           TextButton(
-            onPressed: () => showModalBottomSheet<void>(
+            onPressed: () => showGlassSheet<void>(
               context: context,
               showDragHandle: true,
               builder: (c) => SafeArea(child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: staffTiles(context, c, m).skip(1).toList()))),

@@ -192,7 +192,7 @@ class MatnScreen extends StatelessWidget {
                     ActionChip(
                       avatar: const Icon(Icons.sell_outlined, size: 18),
                       label: const Text('العلامات'),
-                      onPressed: () => showModalBottomSheet(context: context, isScrollControlled: true, builder: (_) => MatnTagsSheet(matn: matn)),
+                      onPressed: () => showGlassSheet(context: context, isScrollControlled: true, builder: (_) => MatnTagsSheet(matn: matn)),
                     ),
                   if (dev)
                     ActionChip(
@@ -322,7 +322,7 @@ class MatnScreen extends StatelessWidget {
           ),
         Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Expanded(child: VerseLines(matn.lines[i], size: 22, number: i + 1)),
-          if (Store.i.developer)
+          if (Store.i.developer || Cloud.i.modCan('توثيق'))
             Column(mainAxisSize: MainAxisSize.min, children: [
               VerifyButton('m:${matn.id}:${i + 1}', what: 'هذا البيت'),
               Text('توثيق', style: TextStyle(fontSize: 11, color: Colors.orange.shade800)),
@@ -348,7 +348,7 @@ class MatnScreen extends StatelessWidget {
               side: const BorderSide(color: Color(0xFFB3261E)),
               avatar: const Icon(Icons.info_outline_rounded, size: 18, color: Color(0xFFB3261E)),
               label: Text('ملاحظة ${note.$1}${note.$3 ? ' — مهم' : ''}', style: const TextStyle(color: Color(0xFFB3261E), fontWeight: FontWeight.w700)),
-              onPressed: () => showModalBottomSheet(
+              onPressed: () => showGlassSheet(
                 context: context,
                 showDragHandle: true,
                 isScrollControlled: true,

@@ -10,7 +10,7 @@ import 'cloud_ui.dart';
 import '../ui.dart';
 
 void soonSheet(BuildContext context, String title, String text) {
-  showModalBottomSheet(
+  showGlassSheet(
     context: context,
     showDragHandle: true,
     builder: (_) => Padding(
@@ -137,7 +137,7 @@ class _PlusScreenState extends State<PlusScreen> {
         ]),
         const SizedBox(height: 12),
         // a service done by hand outside the app: paid by its own link, not offered in the iPhone version
-        if (defaultTargetPlatform != TargetPlatform.iOS) ...[const BookDesignCard(), const SizedBox(height: 8)],
+        if ((defaultTargetPlatform != TargetPlatform.iOS && defaultTargetPlatform != TargetPlatform.macOS)) ...[const BookDesignCard(), const SizedBox(height: 8)],
         const SizedBox(height: 4),
         FilledButton(
           style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 12)),
@@ -149,7 +149,7 @@ class _PlusScreenState extends State<PlusScreen> {
         if (Pay.i.error.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: Text(Pay.i.error, textAlign: TextAlign.center, style: const TextStyle(color: Color(0xFFB3261E)))),
         const SizedBox(height: 6),
         Text(
-          defaultTargetPlatform == TargetPlatform.iOS
+          (defaultTargetPlatform == TargetPlatform.iOS || defaultTargetPlatform == TargetPlatform.macOS)
               ? 'يُدفع من حسابك في أبل، ويتجدّد تلقائياً كل شهر أو كل سنة حتى تلغيه من إعدادات حسابك في أبل قبل نهاية المدة بيوم على الأقل. لا إعلانات في التطبيق أبداً.'
               : 'يُدفع من حسابك في جوجل بلاي، ويتجدّد تلقائياً كل شهر أو كل سنة حتى تلغيه من «الاشتراكات» في متجر جوجل بلاي. لا إعلانات في التطبيق أبداً.',
           textAlign: TextAlign.center,

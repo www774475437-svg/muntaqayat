@@ -14,7 +14,7 @@ import '../ui.dart';
 import 'today.dart' show apkUrl;
 
 /// The version name of this build; kept the same as the one in pubspec.yaml.
-const appVersion = '1.7.12';
+const appVersion = '1.7.13';
 
 /// The app's number in Apple's store.
 const appStoreId = '6840247268';
@@ -22,9 +22,9 @@ const appStoreUrl = 'https://apps.apple.com/app/id$appStoreId';
 const playUrl = 'https://play.google.com/store/apps/details?id=com.muntaqayat.muntaqayat';
 
 /// Turns true once the app is public on Google Play; until then nothing sends a reader there.
-const playPublic = false;
+const playPublic = true;
 
-bool get onIPhone => !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
+bool get onIPhone => !kIsWeb && (defaultTargetPlatform == TargetPlatform.iOS || defaultTargetPlatform == TargetPlatform.macOS);
 bool get onAndroid => !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 bool get _playBuild => const String.fromEnvironment('STORE') == 'play';
 

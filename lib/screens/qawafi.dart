@@ -1,5 +1,6 @@
 import 'dart:math';
 
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/services.dart';
@@ -248,15 +249,16 @@ class Monogram extends StatelessWidget {
       builder: (context, snap) {
         final v = snap.data?[uid];
         if (v == null) return _letter();
+        // kept on the phone once fetched: a new picture has a new address, so the old one is never shown again
         return ClipOval(
-          child: Image.network(
-            Vault.fileUrl(uid, v),
+          child: CachedNetworkImage(
+            imageUrl: Vault.fileUrl(uid, v),
             width: size,
             height: size,
             fit: BoxFit.cover,
-            gaplessPlayback: true,
-            errorBuilder: (_, __, ___) => _letter(),
-            loadingBuilder: (c, child, p) => p == null ? child : _letter(),
+            fadeInDuration: const Duration(milliseconds: 150),
+            errorWidget: (_, __, ___) => _letter(),
+            placeholder: (_, __) => _letter(),
           ),
         );
       },
@@ -509,17 +511,78 @@ class _QawafiScreenState extends State<QawafiScreen> {
     return true;
   }
 
+  // Members' posts are spread out: the same member never comes twice running, and when many
+  // members post he comes back only after some thirty to fifty others. Every renewal deals a
+  // new order, so a post does not keep its place.
+  final _lastOf = <String, int>{};
+  int _dealt = 0;
+
+  /// The posts in the order they are shown; a null is a place for a verse from the library,
+  /// put in when only members who posted a moment ago are left.
+  List<Doc?> _spread(List<Doc> src) {
+    final byUid = <String, List<Doc>>{};
+    final at = <Doc, int>{};
+    for (var i = 0; i < src.length; i++) {
+      at[src[i]] = i;
+      byUid.putIfAbsent('${src[i]['uid']}', () => []).add(src[i]);
+    }
+    final names = {..._lastOf.keys, ...byUid.keys}.length;
+    var gap = filter == 3 ? min(2, names - 1) : min(30 + _rnd.nextInt(21), names - 1);
+    if (gap < 0) gap = 0;
+    final out = <Doc?>[];
+    var left = src.length, idle = 0;
+    String? prev;
+    while (left > 0) {
+      final ready = [
+        for (final e in byUid.entries)
+          if (e.value.isNotEmpty && _dealt - (_lastOf[e.key] ?? -100000) > gap) e.key
+      ];
+      String? who;
+      if (ready.isNotEmpty) {
+        // the newer posts first, with a little chance among the newest few
+        ready.sort((a, b) => at[byUid[a]!.first]!.compareTo(at[byUid[b]!.first]!));
+        who = ready[_rnd.nextInt(min(4, ready.length))];
+      } else if (idle < 6) {
+        out.add(null);
+        _dealt++;
+        idle++;
+        continue;
+      } else {
+        // only the same few remain: the one who waited longest, and not the last one if another is left
+        final rest = [for (final e in byUid.entries) if (e.value.isNotEmpty) e.key]
+          ..sort((a, b) => (_lastOf[a] ?? 0).compareTo(_lastOf[b] ?? 0));
+        who = rest.firstWhere((k) => k != prev, orElse: () => rest.first);
+      }
+      idle = 0;
+      out.add(byUid[who]!.removeAt(0));
+      _lastOf[who] = _dealt++;
+      prev = who;
+      left--;
+    }
+    return out;
+  }
+
   void _rebuild() {
     _seen.clear();
-    final mine = [
-      for (final d in posts)
-        if (_keep(d) && !(filter == 0 && _old('p${d['id']}'))) WallItem.post(d)
-    ];
+    _lastOf.clear();
+    _dealt = 0;
     final out = <WallItem>[];
     final mix = filter == 0 || filter == 2;
-    for (var i = 0; i < mine.length; i++) {
-      out.add(mine[i]);
-      if (mix && i.isOdd) {
+    final dealt = _spread([
+      for (final d in posts)
+        if (_keep(d) && !(filter == 0 && _old('p${d['id']}'))) d
+    ]);
+    var n = 0;
+    for (final d in dealt) {
+      if (d == null) {
+        if (mix) {
+          final l = _libraryVerse();
+          if (l != null) out.add(l);
+        }
+        continue;
+      }
+      out.add(WallItem.post(d));
+      if (mix && (n++).isOdd) {
         final l = _libraryVerse();
         if (l != null) out.add(l);
       }
@@ -552,10 +615,20 @@ class _QawafiScreenState extends State<QawafiScreen> {
       if (!mounted) return;
     }
     setState(() {
-      for (final d in posts.skip(before)) {
-        if (_keep(d) && !(filter == 0 && _old('p${d['id']}'))) items.add(WallItem.post(d));
+      final mix = filter == 0 || filter == 2;
+      final dealt = _spread([
+        for (final d in posts.skip(before))
+          if (_keep(d) && !(filter == 0 && _old('p${d['id']}'))) d
+      ]);
+      for (final d in dealt) {
+        if (d != null) {
+          items.add(WallItem.post(d));
+        } else if (mix) {
+          final l = _libraryVerse();
+          if (l != null) items.add(l);
+        }
       }
-      if (filter == 0 || filter == 2) _more(items, 16);
+      if (mix) _more(items, 16);
     });
   }
 
@@ -571,7 +644,7 @@ class _QawafiScreenState extends State<QawafiScreen> {
   }
 
   Future<void> _pickPurpose() async {
-    final r = await showModalBottomSheet<String>(
+    final r = await showGlassSheet<String>(
       context: context,
       showDragHandle: true,
       builder: (c) => SafeArea(
@@ -599,7 +672,7 @@ class _QawafiScreenState extends State<QawafiScreen> {
 
   Future<void> _publish() async {
     HapticFeedback.selectionClick();
-    final r = await showModalBottomSheet<int>(
+    final r = await showGlassSheet<int>(
       context: context,
       showDragHandle: true,
       builder: (c) => SafeArea(
@@ -893,7 +966,7 @@ class _WallPageState extends State<WallPage> with TickerProviderStateMixin {
             onTap();
           },
         );
-    showModalBottomSheet(
+    showGlassSheet(
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
@@ -1672,6 +1745,11 @@ class _MemberScreenState extends State<MemberScreen> {
                       name: name,
                       counts: medalCounts(user: u, own: own.length, quotes: quotes.length, likes: likes, followers: followersN),
                     ),
+                    // the developer and the supervisors manage the member from his own page
+                    if (!mine && user != null && (c.isDev || c.canManage)) ...[
+                      const SizedBox(height: 12),
+                      UserScreen(user: user!, embedded: true),
+                    ],
                     const SizedBox(height: 12),
                     _favVerse(context),
                     _fingerprint(context, own, quotes),
@@ -2077,7 +2155,7 @@ class _MemberScreenState extends State<MemberScreen> {
   void _mineMenu(BuildContext context, Doc p) {
     final own = p['kind'] == 'own';
     final hidden = p['hidden'] == true;
-    showModalBottomSheet(
+    showGlassSheet(
       context: context,
       showDragHandle: true,
       builder: (s) => SafeArea(
@@ -2129,7 +2207,7 @@ class _MemberScreenState extends State<MemberScreen> {
   Future<void> _grantTitles(BuildContext context) async {
     final chosen = [...titlesOf(u)];
     final custom = TextEditingController();
-    final saved = await showModalBottomSheet<List<String>>(
+    final saved = await showGlassSheet<List<String>>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
@@ -2186,7 +2264,7 @@ class _MemberScreenState extends State<MemberScreen> {
 
   void _menu(BuildContext context) {
     final c = Cloud.i;
-    showModalBottomSheet(
+    showGlassSheet(
       context: context,
       showDragHandle: true,
       builder: (s) => SafeArea(
@@ -2258,7 +2336,7 @@ class _MemberScreenState extends State<MemberScreen> {
               title: const Text('الإشراف وتفاصيل الحساب'),
               onTap: () {
                 Navigator.pop(s);
-                push(context, UserScreen(user: user!));
+                push(context, UserScreen(user: user!, admin: true));
               },
             ),
           const SizedBox(height: 8),

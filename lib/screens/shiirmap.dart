@@ -3,8 +3,11 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show rootBundle;
+import 'package:flutter_map/flutter_map.dart';
+import 'package:latlong2/latlong.dart' show LatLng;
 
 import '../data.dart';
+import '../services/cloud.dart';
 import '../ui.dart';
 import 'lists.dart';
 
@@ -65,7 +68,7 @@ class MapData {
     for (final p in Library.poets) {
       if (p.count <= 0 || p.name == 'بلا نسبة') continue;
       if (era.isNotEmpty && p.era != era) continue;
-      (m[poetPlace[p.name] ?? ''] ??= []).add(p);
+      (m[poetPlace[p.name] ?? poetPlace[Library.origNameOf(p.name)] ?? ''] ??= []).add(p);
     }
     return m;
   }
@@ -76,6 +79,11 @@ class MapPlace {
   final Offset at;
   final bool big;
   const MapPlace(this.id, this.name, this.at, this.big);
+
+  // The places were laid out on the app's own drawing (tool/map/build_map.py); this turns them back
+  // into the earth's longitude and latitude for the real map.
+  static final double _k = math.cos(30 * math.pi / 180);
+  LatLng get point => LatLng(45.0 - at.dy / 100, at.dx / (_k * 100) - 11.0);
 }
 
 /// A poet's name short enough for the map: «المتنبي», «أبو تمام», «ابن زيدون».
@@ -97,134 +105,54 @@ String _short(String n) {
   return w.take(take).join(' ');
 }
 
-class _MapPainter extends CustomPainter {
-  final MapData d;
-  final Map<String, List<Poet>> by;
-  final TransformationController? ctl;
-  final bool dark, small;
-  final Color accent, ink, muted;
-  _MapPainter(this.d, this.by, this.ctl, {required this.dark, required this.accent, required this.ink, required this.muted, this.small = false}) : super(repaint: ctl);
+/// The real map under the poets: streets-and-shores tiles from the internet (OpenStreetMap, styled by
+/// CARTO), with the place names in Arabic where the land is Arab; nothing of it costs a read of the database.
+TileLayer _tiles(BuildContext context) => TileLayer(
+      urlTemplate: C.dark(context)
+          ? 'https://{s}.basemaps.cartocdn.com/rastertiles/dark_all/{z}/{x}/{y}{r}.png'
+          : 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
+      subdomains: const ['a', 'b', 'c', 'd'],
+      retinaMode: RetinaMode.isHighDensity(context),
+      userAgentPackageName: 'com.muntaqayat.muntaqayat',
+      maxNativeZoom: 18,
+    );
 
-  void _text(Canvas c, String s, Offset at, double size, Color color, {bool bold = false, bool above = false, String? family}) {
-    final t = TextPainter(
-      text: TextSpan(text: s, style: TextStyle(fontSize: size, color: color, fontWeight: bold ? FontWeight.w700 : FontWeight.w500, fontFamily: family, height: 1.15)),
-      textDirection: TextDirection.rtl,
-      textAlign: TextAlign.center,
-    )..layout();
-    t.paint(c, Offset(at.dx - t.width / 2, above ? at.dy - t.height : at.dy));
-  }
+/// From al-Andalus to Khurasan, from the Black Sea to Yemen.
+final _world = LatLngBounds(const LatLng(12.0, -10.0), const LatLng(43.0, 64.0));
 
-  @override
-  void paint(Canvas canvas, Size size) {
-    final k = size.width / d.w;
-    // how far the reader has zoomed, 1 = the whole map's height fills the screen's height
-    final z = ctl?.value.getMaxScaleOnAxis() ?? 1.0;
-    final u = 1 / z; // one screen pixel, in this canvas
-    // the sea: a calm wash, lighter toward the top
-    canvas.drawRect(
-        Offset.zero & size,
-        Paint()
-          ..shader = LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: dark ? const [Color(0xFF111B2E), Color(0xFF0B1220)] : const [Color(0xFFE3EEF1), Color(0xFFCFDFE6)],
-          ).createShader(Offset.zero & size));
-    canvas.save();
-    canvas.scale(k);
-    // a soft shore under the land, then the land itself
-    canvas.drawPath(
-        d.land,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = (small ? 3 : 5) * u / k
-          ..color = (dark ? Colors.black : const Color(0xFF7FA3B5)).withValues(alpha: 0.22)
-          ..maskFilter = MaskFilter.blur(BlurStyle.normal, 3 * u / k));
-    canvas.drawPath(d.land, Paint()..color = dark ? const Color(0xFF2A261F) : const Color(0xFFF7F0DF));
-    canvas.drawPath(
-        d.land,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = (small ? 0.6 : 0.9) * u / k
-          ..color = accent.withValues(alpha: 0.45));
-    final river = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round
-      ..strokeWidth = 1.1 * u / k
-      ..color = dark ? const Color(0xFF3F5F86) : const Color(0xFF9DBED3);
-    for (final r in d.rivers) {
-      canvas.drawPath(r, river);
-    }
-    canvas.restore();
-
-    if (z < 2.4 && !small) {
-      for (final (name, at) in d.regions) {
-        _text(canvas, name, at * k, 16 * u, muted.withValues(alpha: 0.42), family: 'ReemKufi');
-      }
-    }
-    // Each homeland is a bubble as big as its poets are many, biggest drawn last so it stays on top.
-    final places = [for (final p in d.places) if ((by[p.id] ?? const []).isNotEmpty) p]..sort((a, b) => by[a.id]!.length.compareTo(by[b.id]!.length));
-    final paper = dark ? const Color(0xFF0E1626) : Colors.white;
-    final taken = <Rect>[];
-    for (final p in places) {
-      final list = by[p.id]!;
-      final at = p.at * k;
-      final n = list.length;
-      final r = (small ? 1.6 + math.sqrt(n) * 0.9 : 5.0 + math.sqrt(n) * 2.1).clamp(0.0, small ? 9.0 : 22.0) * u;
-      canvas.drawCircle(at, r + (small ? 1.5 : 4) * u, Paint()..color = accent.withValues(alpha: 0.16));
-      canvas.drawCircle(at, r, Paint()..color = accent.withValues(alpha: small ? 0.85 : 0.92));
-      if (small) continue;
-      canvas.drawCircle(
-          at,
-          r,
-          Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 1.6 * u
-            ..color = paper);
-      if (n > 1 && r >= 8 * u) {
-        final t = TextPainter(text: TextSpan(text: Ar.num(n), style: TextStyle(fontSize: math.min(r * 0.95, 13 * u), color: Colors.white, fontWeight: FontWeight.w800, height: 1)), textDirection: TextDirection.rtl)..layout();
-        t.paint(canvas, at - Offset(t.width / 2, t.height / 2));
-      }
-    }
-    // Names from the biggest homeland down; a name that would sit on another is left for a closer zoom.
-    if (!small) {
-      for (final p in places.reversed) {
-        final list = by[p.id]!;
-        final at = p.at * k;
-        final r = (5.0 + math.sqrt(list.length) * 2.1).clamp(0.0, 22.0) * u;
-        if (!(p.big || z >= 1.5 || list.length >= 6)) continue;
-        final style = TextStyle(fontSize: 13.5 * u, fontWeight: FontWeight.w700, height: 1.15);
-        final t = TextPainter(text: TextSpan(text: p.name, style: style.copyWith(color: ink)), textDirection: TextDirection.rtl)..layout();
-        final box = Rect.fromLTWH(at.dx - t.width / 2, at.dy - r - 3 * u - t.height, t.width, t.height).inflate(2 * u);
-        if (taken.any(box.overlaps)) continue;
-        taken.add(box);
-        // a halo of the paper's colour keeps the name readable over coast and rivers
-        (TextPainter(
-                text: TextSpan(
-                    text: p.name,
-                    style: style.copyWith(
-                        foreground: Paint()
-                          ..style = PaintingStyle.stroke
-                          ..strokeWidth = 3.2 * u
-                          ..strokeJoin = StrokeJoin.round
-                          ..color = paper.withValues(alpha: 0.9))),
-                textDirection: TextDirection.rtl)
-              ..layout())
-            .paint(canvas, box.topLeft.translate(2 * u, 2 * u));
-        t.paint(canvas, box.topLeft.translate(2 * u, 2 * u));
-        if (z >= 3.2) {
-          final shown = list.take(z >= 6 ? 12 : 4).map((e) => _short(e.name)).toList();
-          if (list.length > shown.length) shown.add('+${Ar.num(list.length - shown.length)}');
-          _text(canvas, shown.join('\n'), at.translate(0, r + 3 * u), 11.5 * u, ink.withValues(alpha: 0.85));
-        }
-      }
-    }
-  }
-
-  @override
-  bool shouldRepaint(_MapPainter o) => o.dark != dark || !identical(o.by, by) || o.accent != accent;
+/// A homeland on the map: a round mark sized by how many poets it holds, the number in it, the name under it.
+Widget _pin(BuildContext context, MapPlace p, int n, {bool small = false, VoidCallback? onTap}) {
+  final r = small ? 7.0 + math.min(6.0, math.sqrt(n) * 1.6) : 15.0 + math.min(14.0, math.sqrt(n) * 3.6);
+  final accent = C.accent(context);
+  final mark = Container(
+    width: r * 2,
+    height: r * 2,
+    alignment: Alignment.center,
+    decoration: BoxDecoration(
+      shape: BoxShape.circle,
+      gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color.lerp(accent, Colors.white, 0.15)!, Color.lerp(accent, Colors.black, 0.2)!]),
+      border: Border.all(color: Colors.white, width: small ? 1.5 : 2.5),
+      boxShadow: const [BoxShadow(color: Color(0x55000000), blurRadius: 6, offset: Offset(0, 2))],
+    ),
+    child: small ? null : Text(Ar.num(n), style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: r * 0.72)),
+  );
+  if (small) return mark;
+  return GestureDetector(
+    onTap: onTap,
+    child: Column(mainAxisSize: MainAxisSize.min, children: [
+      mark,
+      const SizedBox(height: 2),
+      Container(
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1),
+        decoration: BoxDecoration(color: C.card(context).withValues(alpha: 0.92), borderRadius: BorderRadius.circular(9), boxShadow: const [BoxShadow(color: Color(0x33000000), blurRadius: 4)]),
+        child: Text(p.name, maxLines: 1, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: C.ink(context))),
+      ),
+    ]),
+  );
 }
 
-/// The map drawn in the «تصفّح» page, after «ميزان الذهب»; a tap opens the full map.
+/// «خريطة الشعر» in «تصفّح»: the real map with the homelands marked; a tap opens the whole map.
+/// The developer (and a supervisor given «ترتيب الأزرار») sees it even when hidden, with a switch under it.
 class MapBanner extends StatelessWidget {
   const MapBanner({super.key});
   @override
@@ -233,50 +161,71 @@ class MapBanner extends StatelessWidget {
         builder: (context, s) {
           final d = s.data;
           if (d == null) return const SizedBox.shrink();
+          final shown = Store.i.feature('map');
+          final staff = Store.i.developer || Cloud.i.modCan('ترتيب الأزرار');
+          if (!shown && !staff) return const SizedBox.shrink();
           final by = d.byPlace();
           final nPlaces = by.keys.where((k) => k.isNotEmpty).length;
           final nPoets = by.entries.where((e) => e.key.isNotEmpty).fold<int>(0, (a, e) => a + e.value.length);
+          final places = [for (final p in d.places) if ((by[p.id] ?? const []).isNotEmpty) p];
           return Padding(
             padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
-            child: Material(
-              color: C.card(context),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22), side: BorderSide(color: C.line(context))),
-              clipBehavior: Clip.antiAlias,
-              child: InkWell(
-                onTap: () => push(context, const MapScreen()),
-                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                  Padding(
-                    padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 10, 10),
-                    child: Row(children: [
-                      RoundIcon(Icons.map_outlined, size: 40),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                          Text('خريطة الشعر', style: TextStyle(fontFamily: 'ReemKufi', fontSize: 19, fontWeight: FontWeight.w700, color: C.ink(context))),
-                          Text('${Ar.num(nPoets)} شاعراً في ${Ar.num(nPlaces)} موطناً، من نجد إلى الأندلس', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: C.muted(context))),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Opacity(
+                opacity: shown ? 1 : 0.55,
+                child: Material(
+                  color: C.card(context),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24), side: BorderSide(color: C.line(context))),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: () => push(context, const MapScreen()),
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                      Padding(
+                        padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 10, 10),
+                        child: Row(children: [
+                          RoundIcon(Icons.map_outlined, size: 40),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                              Text('خريطة الشعر', style: TextStyle(fontFamily: 'ReemKufi', fontSize: 19, fontWeight: FontWeight.w700, color: C.ink(context))),
+                              Text('${Ar.num(nPoets)} شاعراً في ${Ar.num(nPlaces)} موطناً، من نجد إلى الأندلس', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: C.muted(context))),
+                            ]),
+                          ),
+                          Icon(Icons.chevron_left_rounded, color: C.muted(context)),
                         ]),
                       ),
-                      Icon(Icons.chevron_left_rounded, color: C.muted(context)),
-                    ]),
-                  ),
-                  // the middle band of the map only, so the card stays slim
-                  ClipRect(
-                    child: AspectRatio(
-                      aspectRatio: 2.6,
-                      child: FittedBox(
-                        fit: BoxFit.cover,
-                        alignment: const Alignment(0.25, -0.15),
-                        child: SizedBox(
-                          width: d.w,
-                          height: d.h,
-                          child: CustomPaint(painter: _MapPainter(d, by, null, dark: C.dark(context), accent: C.accent(context), ink: C.ink(context), muted: C.muted(context), small: true)),
+                      AspectRatio(
+                        aspectRatio: 2.2,
+                        child: IgnorePointer(
+                          child: FlutterMap(
+                            options: MapOptions(
+                              initialCameraFit: CameraFit.bounds(bounds: LatLngBounds(const LatLng(14.0, -8.0), const LatLng(40.0, 58.0))),
+                              interactionOptions: const InteractionOptions(flags: InteractiveFlag.none),
+                            ),
+                            children: [
+                              _tiles(context),
+                              MarkerLayer(markers: [
+                                for (final p in places) Marker(point: p.point, width: 30, height: 30, child: _pin(context, p, by[p.id]!.length, small: true)),
+                              ]),
+                            ],
+                          ),
                         ),
                       ),
-                    ),
+                    ]),
                   ),
-                ]),
+                ),
               ),
-            ),
+              if (staff)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Row(children: [
+                    Icon(shown ? Icons.visibility_rounded : Icons.visibility_off_rounded, size: 18, color: shown ? bookGreen : const Color(0xFFB3261E)),
+                    const SizedBox(width: 6),
+                    Expanded(child: Text(shown ? 'الخريطة مُظهرة للقرّاء' : 'الخريطة مخفية عن القرّاء (تراها أنت)', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: shown ? bookGreen : const Color(0xFFB3261E)))),
+                    TextButton(onPressed: () => Store.i.setFeature('map', !shown), child: Text(shown ? 'أخفِها' : 'أظهِرها')),
+                  ]),
+                ),
+            ]),
           );
         },
       );
@@ -289,13 +238,12 @@ class MapScreen extends StatefulWidget {
 }
 
 class _MapScreenState extends State<MapScreen> {
-  final ctl = TransformationController();
+  final mc = MapController();
   MapData? d;
   Map<String, List<Poet>> by = {};
-  Size? _view;
   String era = '';
   List<String> eras = const [];
-  Size _v = Size.zero, _c = Size.zero;
+  double zoom = 4;
 
   void _setEra(String e) => setState(() {
         era = e;
@@ -304,10 +252,7 @@ class _MapScreenState extends State<MapScreen> {
 
   /// Glides to one homeland and opens its poets.
   void _goTo(MapPlace p) {
-    final k = _c.width / d!.w;
-    final at = p.at * k;
-    final n = math.max(ctl.value.getMaxScaleOnAxis(), 3.4);
-    ctl.value = _fit(_v.width / 2 - at.dx * n, _v.height * 0.4 - at.dy * n, n, _v, _c);
+    mc.move(p.point, math.max(zoom, 6.5));
     if ((by[p.id] ?? const []).isNotEmpty) _sheet(p.name, by[p.id]!);
   }
 
@@ -315,7 +260,7 @@ class _MapScreenState extends State<MapScreen> {
   void _placesSheet() {
     final d = this.d!;
     final list = [for (final p in d.places) if ((by[p.id] ?? const []).isNotEmpty) p]..sort((a, b) => by[b.id]!.length.compareTo(by[a.id]!.length));
-    showModalBottomSheet<void>(
+    showGlassSheet<void>(
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
@@ -347,7 +292,7 @@ class _MapScreenState extends State<MapScreen> {
     final d = this.d!;
     final all = [for (final l in d.byPlace().entries) if (l.key.isNotEmpty) ...l.value];
     final ctlQ = TextEditingController();
-    final pick = await showModalBottomSheet<Poet>(
+    final pick = await showGlassSheet<Poet>(
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
@@ -390,47 +335,13 @@ class _MapScreenState extends State<MapScreen> {
 
   @override
   void dispose() {
-    ctl.dispose();
+    mc.dispose();
     super.dispose();
-  }
-
-    void _start(Size view, Size child) {
-    if (_view != null) return;
-    _view = view;
-    // The first look shows every homeland at once, from the Gulf to al-Andalus.
-    final s = math.max(view.width / child.width, _min);
-    ctl.value = _fit(view.width / 2 - child.width / 2 * s, view.height / 2 - child.height / 2 * s, s, view, child);
-  }
-
-  /// The view at scale [s] moved by (tx, ty), kept inside the map's edges.
-  Matrix4 _fit(double tx, double ty, double s, Size view, Size child) {
-    final lx = view.width - child.width * s, ly = view.height - child.height * s;
-    final x = lx >= 0 ? lx / 2 : tx.clamp(lx, 0.0).toDouble();
-    final y = ly >= 0 ? ly / 2 : ty.clamp(ly, 0.0).toDouble();
-    return Matrix4.diagonal3Values(s, s, 1)..setTranslationRaw(x, y, 0);
-  }
-
-  void _tap(Offset local, Size child) {
-    final d = this.d!;
-    final k = child.width / d.w;
-    final z = ctl.value.getMaxScaleOnAxis();
-    final at = ctl.toScene(local);
-    MapPlace? best;
-    var bd = 30 / z;
-    for (final p in d.places) {
-      if ((by[p.id] ?? const []).isEmpty) continue;
-      final dist = (p.at * k - at).distance;
-      if (dist < bd) {
-        bd = dist;
-        best = p;
-      }
-    }
-    if (best != null) _sheet(best.name, by[best.id]!);
   }
 
   void _sheet(String title, List<Poet> list, {String? note}) {
     final sorted = [...list]..sort((a, b) => b.count.compareTo(a.count));
-    showModalBottomSheet<void>(
+    showGlassSheet<void>(
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
@@ -456,102 +367,109 @@ class _MapScreenState extends State<MapScreen> {
     );
   }
 
-  void _zoom(double f, Size view, Size child) {
-    final z = ctl.value.getMaxScaleOnAxis();
-    final n = (z * f).clamp(_min, 14.0).toDouble();
-    final c = ctl.toScene(Offset(view.width / 2, view.height / 2));
-    ctl.value = _fit(view.width / 2 - c.dx * n, view.height / 2 - c.dy * n, n, view, child);
-  }
-
-  double _min = 0.3;
-
   @override
   Widget build(BuildContext context) {
     final d = this.d;
     final unknown = by[''] ?? const <Poet>[];
+    final places = d == null ? const <MapPlace>[] : [for (final p in d.places) if ((by[p.id] ?? const []).isNotEmpty) p];
+    // the fullest homelands are drawn last, so they stand on top where two are close
+    places.sort((a, b) => by[a.id]!.length.compareTo(by[b.id]!.length));
+    final glass = C.card(context).withValues(alpha: 0.9);
     return Scaffold(
-      appBar: AppBar(title: const Text('خريطة الشعر'), actions: [
-        if (d != null) IconButton(tooltip: 'ابحث عن شاعر', onPressed: _search, icon: const Icon(Icons.search_rounded)),
-        if (d != null) IconButton(tooltip: 'المواطن', onPressed: _placesSheet, icon: const Icon(Icons.format_list_bulleted_rounded)),
-        if (unknown.isNotEmpty)
-          IconButton(
-            tooltip: 'غير محدّد · ${Ar.num(unknown.length)}',
-            onPressed: () => _sheet('غير محدّد', unknown, note: 'شعراء لم يُتحقَّق من موطنهم بعد، فلم يوضعوا على الخريطة'),
-            icon: const Icon(Icons.help_outline_rounded),
-          ),
-      ]),
+      extendBodyBehindAppBar: true,
+      appBar: AppBar(
+        backgroundColor: Colors.transparent,
+        title: const Text('خريطة الشعر'),
+        actions: [
+          if (d != null) IconButton.filledTonal(tooltip: 'ابحث عن شاعر', onPressed: _search, icon: const Icon(Icons.search_rounded)),
+          if (d != null) IconButton.filledTonal(tooltip: 'المواطن', onPressed: _placesSheet, icon: const Icon(Icons.format_list_bulleted_rounded)),
+          if (unknown.isNotEmpty)
+            IconButton.filledTonal(
+              tooltip: 'غير محدّد · ${Ar.num(unknown.length)}',
+              onPressed: () => _sheet('غير محدّد', unknown, note: 'شعراء لم يُتحقَّق من موطنهم بعد، فلم يوضعوا على الخريطة'),
+              icon: const Icon(Icons.help_outline_rounded),
+            ),
+          const SizedBox(width: 6),
+        ],
+      ),
       body: d == null
           ? const Center(child: CircularProgressIndicator())
-          : LayoutBuilder(builder: (context, box) {
-              final view = box.biggest;
-              final child = Size(view.height * d.w / d.h, view.height);
-              _min = math.min(1.0, view.width / child.width);
-              _v = view;
-              _c = child;
-              WidgetsBinding.instance.addPostFrameCallback((_) {
-                if (mounted && _view == null) setState(() => _start(view, child));
-              });
-              return Stack(children: [
-                // the sea goes on behind the map's own edges
-                Positioned.fill(child: ColoredBox(color: C.dark(context) ? const Color(0xFF0E1626) : const Color(0xFFD9E7EC))),
-                GestureDetector(
-                  onTapUp: (e) => _tap(e.localPosition, child),
-                  child: InteractiveViewer(
-                    transformationController: ctl,
-                    constrained: false,
-                    minScale: _min,
-                    maxScale: 14,
-                    child: SizedBox(
-                      width: child.width,
-                      height: child.height,
-                      child: CustomPaint(
-                        painter: _MapPainter(d, by, ctl, dark: C.dark(context), accent: C.accent(context), ink: C.ink(context), muted: C.muted(context)),
+          : Stack(children: [
+              FlutterMap(
+                mapController: mc,
+                options: MapOptions(
+                  initialCameraFit: CameraFit.bounds(bounds: _world, padding: const EdgeInsets.fromLTRB(10, 110, 10, 60)),
+                  minZoom: 2.5,
+                  maxZoom: 13,
+                  cameraConstraint: CameraConstraint.contain(bounds: LatLngBounds(const LatLng(-5, -40), const LatLng(62, 95))),
+                  interactionOptions: const InteractionOptions(flags: InteractiveFlag.all & ~InteractiveFlag.rotate),
+                  onPositionChanged: (cam, _) {
+                    if ((cam.zoom - zoom).abs() > 0.4) setState(() => zoom = cam.zoom);
+                  },
+                ),
+                children: [
+                  _tiles(context),
+                  MarkerLayer(markers: [
+                    for (final p in places)
+                      Marker(
+                        point: p.point,
+                        width: 120,
+                        height: 82,
+                        alignment: const Alignment(0, 0.32),
+                        child: _pin(context, p, by[p.id]!.length, onTap: () => _sheet(p.name, by[p.id]!)),
                       ),
-                    ),
+                  ]),
+                  const RichAttributionWidget(
+                    alignment: AttributionAlignment.bottomLeft,
+                    showFlutterMapAttribution: false,
+                    attributions: [TextSourceAttribution('OpenStreetMap'), TextSourceAttribution('CARTO')],
                   ),
-                ),
-                // the eras along the top: «الكل» shows everyone, one era shows its poets alone
-                Positioned(
-                  top: 8,
-                  left: 0,
-                  right: 0,
-                  child: SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    child: Row(children: [
-                      for (final e in ['', ...eras])
-                        Padding(
-                          padding: const EdgeInsetsDirectional.only(end: 8),
-                          child: ChoiceChip(
-                            label: Text(e.isEmpty ? 'كل العصور' : e),
-                            selected: era == e,
-                            onSelected: (_) => _setEra(e),
-                            backgroundColor: C.card(context).withValues(alpha: 0.94),
-                          ),
+                ],
+              ),
+              // the eras along the top: «كل العصور» shows everyone, one era shows its poets alone
+              Positioned(
+                top: MediaQuery.of(context).padding.top + kToolbarHeight + 4,
+                left: 0,
+                right: 0,
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: Row(children: [
+                    for (final e in ['', ...eras])
+                      Padding(
+                        padding: const EdgeInsetsDirectional.only(end: 8),
+                        child: ChoiceChip(
+                          label: Text(e.isEmpty ? 'كل العصور' : e),
+                          selected: era == e,
+                          onSelected: (_) => _setEra(e),
+                          backgroundColor: glass,
+                          elevation: 3,
                         ),
-                    ]),
-                  ),
-                ),
-                PositionedDirectional(
-                  end: 12,
-                  bottom: 28 + MediaQuery.of(context).padding.bottom,
-                  child: Column(children: [
-                    FloatingActionButton.small(heroTag: 'mapIn', onPressed: () => _zoom(1.6, view, child), child: const Icon(Icons.add_rounded)),
-                    const SizedBox(height: 8),
-                    FloatingActionButton.small(heroTag: 'mapOut', onPressed: () => _zoom(1 / 1.6, view, child), child: const Icon(Icons.remove_rounded)),
+                      ),
                   ]),
                 ),
-                PositionedDirectional(
-                  start: 12,
-                  bottom: 28 + MediaQuery.of(context).padding.bottom,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-                    decoration: BoxDecoration(color: C.card(context).withValues(alpha: 0.9), borderRadius: BorderRadius.circular(14)),
-                    child: Text('${Ar.num(by.entries.where((e) => e.key.isNotEmpty).fold<int>(0, (a, e) => a + e.value.length))} شاعراً · اضغط الدائرة لتفتح شعراءها', style: TextStyle(fontSize: 12.5, color: C.muted(context))),
-                  ),
+              ),
+              PositionedDirectional(
+                end: 12,
+                bottom: 40 + MediaQuery.of(context).padding.bottom,
+                child: Column(children: [
+                  FloatingActionButton.small(heroTag: 'mapIn', onPressed: () => mc.move(mc.camera.center, mc.camera.zoom + 1), child: const Icon(Icons.add_rounded)),
+                  const SizedBox(height: 8),
+                  FloatingActionButton.small(heroTag: 'mapOut', onPressed: () => mc.move(mc.camera.center, mc.camera.zoom - 1), child: const Icon(Icons.remove_rounded)),
+                  const SizedBox(height: 8),
+                  FloatingActionButton.small(heroTag: 'mapAll', tooltip: 'الخريطة كلها', onPressed: () => mc.fitCamera(CameraFit.bounds(bounds: _world, padding: const EdgeInsets.fromLTRB(10, 110, 10, 60))), child: const Icon(Icons.public_rounded)),
+                ]),
+              ),
+              PositionedDirectional(
+                start: 12,
+                bottom: 40 + MediaQuery.of(context).padding.bottom,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                  decoration: BoxDecoration(color: glass, borderRadius: BorderRadius.circular(14), boxShadow: const [BoxShadow(color: Color(0x22000000), blurRadius: 8)]),
+                  child: Text('${Ar.num(by.entries.where((e) => e.key.isNotEmpty).fold<int>(0, (a, e) => a + e.value.length))} شاعراً · اضغط الدائرة لتفتح شعراءها', style: TextStyle(fontSize: 12.5, color: C.muted(context))),
                 ),
-              ]);
-            }),
+              ),
+            ]),
     );
   }
 }

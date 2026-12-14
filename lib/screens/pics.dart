@@ -9,6 +9,7 @@ import 'package:image_picker/image_picker.dart';
 import '../services/cloud.dart';
 import '../ui.dart';
 import 'vault.dart' show prepareJpeg;
+import 'voicenote.dart';
 
 /// Pictures the developer and the supervisors send in the forum and in «رسائل المشرفين».
 /// A picture is one small record of its own (`pics/{id}`), and the message only carries its
@@ -17,6 +18,9 @@ class Pics {
   static const maxBytes = 420 * 1000;
   static CollectionReference<Map<String, dynamic>> get _col => FirebaseFirestore.instance.collection('pics');
   static final _mem = <String, Uint8List?>{};
+
+  /// The records that are voice messages, each with its length in milliseconds.
+  static final voice = <String, int>{};
 
   /// Only the developer and the supervisors send pictures.
   static bool get canSend => Cloud.i.isStaff;
@@ -87,6 +91,7 @@ class Pics {
       }
     }
     try {
+      if (d != null && d['v'] is num) voice[id] = (d['v'] as num).toInt();
       return _mem[id] = d == null ? null : base64Decode('${d['data']}');
     } catch (_) {
       return _mem[id] = null;
@@ -121,7 +126,8 @@ class _PicViewState extends State<PicView> {
               return Container(height: 150, alignment: Alignment.center, decoration: BoxDecoration(color: C.bg(context), borderRadius: BorderRadius.circular(14)), child: const CircularProgressIndicator(strokeWidth: 2));
             }
             final b = s.data;
-            if (b == null) return Text('صورة (تعذّر عرضها)', style: TextStyle(fontSize: 13, color: C.muted(context)));
+            if (b == null) return Text('تعذّر عرضها', style: TextStyle(fontSize: 13, color: C.muted(context)));
+            if (Pics.voice.containsKey(widget.id)) return VoiceNoteView(widget.id, b, Pics.voice[widget.id]!);
             return GestureDetector(
               onTap: () => Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(fullscreenDialog: true, builder: (_) => _FullPic(b))),
               child: ClipRRect(

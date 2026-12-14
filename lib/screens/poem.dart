@@ -279,6 +279,11 @@ class _PoemScreenState extends State<PoemScreen> {
             padding: const EdgeInsets.fromLTRB(22, 18, 22, 0),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               ListenBar(poem: p),
+              if (p.title.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: Text(p.title, style: TextStyle(fontFamily: verseFont, fontSize: 24, fontWeight: FontWeight.w700, height: 1.5, color: C.accent(context))),
+                ),
               Row(children: [
                 Flexible(
                   child: InkWell(
@@ -334,7 +339,7 @@ class _PoemScreenState extends State<PoemScreen> {
                   GestureDetector(
                     behavior: HitTestBehavior.opaque,
                     onLongPress: () => setState(() => _sel.contains(i) ? _sel.remove(i) : _sel.add(i)),
-                    onTap: () => _verseActions(context, p.lines[i]),
+                    onTap: () => _verseActions(context, p.lines[i], i + 1),
                     child: Opacity(
                       opacity: p.hiddenVerse(i + 1) ? 0.4 : 1,
                       child: Padding(
@@ -344,6 +349,7 @@ class _PoemScreenState extends State<PoemScreen> {
                           Expanded(
                             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                               VerseLines(p.lines[i], size: 27, number: p.lines.length > 1 ? i + 1 : null),
+                              VerseNotes('p:${p.id}', i + 1),
                               if (Store.i.developer && p.hiddenVerse(i + 1)) HiddenByLine('p:${p.id}:${i + 1}'),
                             ]),
                           ),
@@ -357,7 +363,7 @@ class _PoemScreenState extends State<PoemScreen> {
                               padding: EdgeInsets.only(top: 10),
                               child: Tooltip(message: 'من أشهر أبياته', child: Icon(Icons.military_tech_rounded, size: 20, color: Color(0xFFB8860B))),
                             ),
-                          if (Store.i.developer) VerifyButton('p:${p.id}:${i + 1}', what: 'هذا البيت'),
+                          if (Store.i.developer || Cloud.i.modCan('توثيق')) VerifyButton('p:${p.id}:${i + 1}', what: 'هذا البيت'),
                           if (Cloud.i.modCan('إخفاء')) ...[
                             IconButton(
                               tooltip: p.hiddenVerse(i + 1) ? 'إظهار البيت' : 'إخفاء البيت',
@@ -522,13 +528,23 @@ class _PoemScreenState extends State<PoemScreen> {
         child: InkWell(customBorder: const CircleBorder(), onTap: onTap, child: SizedBox(width: 52, height: 52, child: Icon(icon, color: C.ink(context)))),
       );
 
-  void _verseActions(BuildContext context, List<String> line) {
-    showModalBottomSheet(
+  void _verseActions(BuildContext context, List<String> line, [int verse = 0]) {
+    showGlassSheet(
       context: context,
       showDragHandle: true,
       builder: (c) => SafeArea(
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           Padding(padding: const EdgeInsets.fromLTRB(22, 0, 22, 12), child: VerseLines(line, size: 21)),
+          if (verse > 0 && Cloud.i.canVerseNotes)
+            ListTile(
+              leading: const Icon(Icons.spellcheck_rounded),
+              title: const Text('غريب الألفاظ والنطق على الوزن'),
+              subtitle: const Text('تكتب معاني الكلمات الغريبة، وكيف يُنطق البيت'),
+              onTap: () {
+                Navigator.pop(c);
+                editVerseNotes(context, 'p:${p.id}', verse, line);
+              },
+            ),
           ListTile(
             leading: const Icon(Icons.translate_rounded),
             title: const Text('معاني كلمات البيت'),
@@ -714,7 +730,7 @@ class _PoemScreenState extends State<PoemScreen> {
 
   void _note(BuildContext context) {
     final c = TextEditingController(text: Store.i.noteOf(p.id));
-    showModalBottomSheet(
+    showGlassSheet(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
@@ -746,7 +762,7 @@ class _PoemScreenState extends State<PoemScreen> {
   }
 
   void _font(BuildContext context) {
-    showModalBottomSheet(
+    showGlassSheet(
       context: context,
       showDragHandle: true,
       builder: (c) => ListenableBuilder(
@@ -775,7 +791,7 @@ class _PoemScreenState extends State<PoemScreen> {
 
 /// يعرض لكل بيت زرّ «اشرح البيت» يطلب الشرح من الذكاء الاصطناعي (فايربيس).
 void explainSheet(BuildContext context, Poem p) {
-  showModalBottomSheet(
+  showGlassSheet(
     context: context,
     isScrollControlled: true,
     builder: (b) => SafeArea(
@@ -856,7 +872,7 @@ class _ExplainRowState extends State<_ExplainRow> {
 }
 
 void _soon(BuildContext context, String text) {
-  showModalBottomSheet(
+  showGlassSheet(
     context: context,
     showDragHandle: true,
     builder: (_) => Padding(
@@ -872,7 +888,7 @@ void suggest(BuildContext context, String start, {int? poem}) {
   final text = TextEditingController();
   final poet = TextEditingController();
   var sending = false;
-  showModalBottomSheet(
+  showGlassSheet(
     context: context,
     showDragHandle: true,
     isScrollControlled: true,
@@ -957,7 +973,7 @@ void suggest(BuildContext context, String start, {int? poem}) {
 }
 
 void collectionSheet(BuildContext context, Poem p) {
-  showModalBottomSheet(
+  showGlassSheet(
     context: context,
     showDragHandle: true,
     isScrollControlled: true,
@@ -1386,4 +1402,114 @@ class RemoveMarkScreen extends StatelessWidget {
       },
     );
   }
+}
+
+/// Under a verse: its hard words, each a small chip that tells its meaning, and how the verse is read on
+/// its meter. Written by the developer or a supervisor given «غريب الألفاظ»; nothing when the verse has none.
+class VerseNotes extends StatelessWidget {
+  final String piece;
+  final int verse;
+  const VerseNotes(this.piece, this.verse, {super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final n = Store.i.verseNote(piece, verse);
+    final words = [for (final x in n['g'] as List? ?? const []) if (x is List && x.isNotEmpty) ['${x.first}', x.length > 1 ? '${x[1]}' : '']];
+    final say = '${n['w'] ?? ''}';
+    if (words.isEmpty && say.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        if (words.isNotEmpty)
+          Wrap(spacing: 6, runSpacing: 6, children: [
+            for (final w in words)
+              InkWell(
+                borderRadius: BorderRadius.circular(14),
+                onTap: () => showDialog(
+                  context: context,
+                  builder: (d) => AlertDialog(
+                    title: Text(w[0], style: const TextStyle(fontFamily: verseFont, fontSize: 24)),
+                    content: Text(w[1].isEmpty ? 'لم يُكتب معناها بعد.' : w[1], style: const TextStyle(fontSize: 17, height: 1.7)),
+                    actions: [TextButton(onPressed: () => Navigator.pop(d), child: const Text('حسناً'))],
+                  ),
+                ),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(color: C.accent(context).withValues(alpha: 0.08), borderRadius: BorderRadius.circular(14), border: Border.all(color: C.accent(context).withValues(alpha: 0.3))),
+                  child: Text.rich(TextSpan(children: [
+                    TextSpan(text: w[0], style: TextStyle(fontFamily: verseFont, fontSize: 16, fontWeight: FontWeight.w700, color: C.accent(context))),
+                    if (w[1].isNotEmpty) TextSpan(text: '  ${w[1].length > 34 ? '${w[1].substring(0, 34)}…' : w[1]}', style: TextStyle(fontSize: 13, color: C.ink(context))),
+                  ])),
+                ),
+              ),
+          ]),
+        if (say.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text.rich(TextSpan(children: [
+              TextSpan(text: 'يُنطق على الوزن: ', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: C.muted(context))),
+              TextSpan(text: say, style: TextStyle(fontFamily: verseFont, fontSize: 17, color: C.ink(context))),
+            ])),
+          ),
+      ]),
+    );
+  }
+}
+
+/// The editor of a verse's notes: hard words with their meanings, and its reading on the meter.
+Future<void> editVerseNotes(BuildContext context, String piece, int verse, List<String> line) async {
+  final n = Store.i.verseNote(piece, verse);
+  final rows = <(TextEditingController, TextEditingController)>[
+    for (final x in n['g'] as List? ?? const [])
+      if (x is List && x.isNotEmpty) (TextEditingController(text: '${x.first}'), TextEditingController(text: x.length > 1 ? '${x[1]}' : '')),
+  ];
+  if (rows.isEmpty) rows.add((TextEditingController(), TextEditingController()));
+  final say = TextEditingController(text: '${n['w'] ?? ''}');
+  final r = await showGlassSheet<String>(
+    context: context,
+    isScrollControlled: true,
+    showDragHandle: true,
+    builder: (c) => StatefulBuilder(
+      builder: (c, set) => Padding(
+        padding: EdgeInsets.fromLTRB(18, 0, 18, MediaQuery.viewInsetsOf(c).bottom + 20),
+        child: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            VerseLines(line, size: 20),
+            const SizedBox(height: 10),
+            Text('غريب الألفاظ', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: C.accent(c))),
+            Text('الكلمة كما في البيت، ومعناها. تظهر تحت البيت لكل القرّاء.', style: TextStyle(fontSize: 13, color: C.muted(c))),
+            for (var i = 0; i < rows.length; i++)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Row(children: [
+                  SizedBox(width: 110, child: TextField(controller: rows[i].$1, style: const TextStyle(fontFamily: verseFont, fontSize: 17), decoration: const InputDecoration(hintText: 'الكلمة', isDense: true))),
+                  const SizedBox(width: 8),
+                  Expanded(child: TextField(controller: rows[i].$2, minLines: 1, maxLines: 3, decoration: const InputDecoration(hintText: 'معناها', isDense: true))),
+                  IconButton(visualDensity: VisualDensity.compact, onPressed: () => set(() => rows.removeAt(i)), icon: const Icon(Icons.close_rounded, size: 18)),
+                ]),
+              ),
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton.icon(onPressed: () => set(() => rows.add((TextEditingController(), TextEditingController()))), icon: const Icon(Icons.add_rounded), label: const Text('كلمة أخرى')),
+            ),
+            const SizedBox(height: 6),
+            Text('النطق على الوزن', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: C.accent(c))),
+            Text('يُكتب البيت كما يُنطق في العَروض، مثل: «وَمُعْتَرِضُ تْرُكِ عْتِمَادَ مَقَالِهِي».', style: TextStyle(fontSize: 13, color: C.muted(c))),
+            Row(children: [
+              Expanded(child: TextField(controller: say, minLines: 1, maxLines: 3, style: const TextStyle(fontFamily: verseFont, fontSize: 18), decoration: const InputDecoration(isDense: true))),
+              TextButton(onPressed: () => set(() => say.text = line.join('   ')), child: const Text('انسخ البيت')),
+            ]),
+            const SizedBox(height: 14),
+            FilledButton(onPressed: () => Navigator.pop(c, 'save'), child: const Text('احفظ للجميع')),
+            if (n.isNotEmpty) TextButton(onPressed: () => Navigator.pop(c, 'clear'), child: const Text('احذف ملاحظات هذا البيت', style: TextStyle(color: Color(0xFFB3261E)))),
+          ]),
+        ),
+      ),
+    ),
+  );
+  if (r == null) return;
+  final ok = r == 'clear'
+      ? await Cloud.i.setVerseNote(piece, verse)
+      : await Cloud.i.setVerseNote(piece, verse, words: [for (final x in rows) [x.$1.text, x.$2.text]], say: say.text);
+  if (context.mounted) toast(context, ok ? 'حُفظ، ويراه القرّاء تحت البيت' : 'تعذّر الحفظ. تحقّق من الإنترنت.');
 }

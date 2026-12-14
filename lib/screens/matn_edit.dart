@@ -104,7 +104,7 @@ class _MatnEditState extends State<MatnEditScreen> {
   Future<void> _verse(int at, {bool add = false}) async {
     final a = TextEditingController(text: add ? '' : lines[at][0]);
     final b = TextEditingController(text: add ? '' : (lines[at].length > 1 ? lines[at][1] : ''));
-    final r = await showModalBottomSheet<List<String>>(
+    final r = await showGlassSheet<List<String>>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
@@ -172,7 +172,7 @@ class _MatnEditState extends State<MatnEditScreen> {
   }
 
   void _menu(int i) {
-    showModalBottomSheet(
+    showGlassSheet(
       context: context,
       showDragHandle: true,
       builder: (s) {

@@ -279,7 +279,7 @@ class _AnnounceScreenState extends State<AnnounceScreen> {
 void likersSheet(BuildContext context, Doc quote) {
   final l = [for (final x in quote['likers'] as List? ?? const []) if (x is Map) x].reversed.toList();
   final n = ((quote['likes'] ?? 0) as num).toInt();
-  showModalBottomSheet<void>(
+  showGlassSheet<void>(
     context: context,
     showDragHandle: true,
     isScrollControlled: true,

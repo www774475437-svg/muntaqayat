@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 
 import '../data.dart';
 import '../main.dart';
+import '../services/cloud.dart';
 import '../ui.dart';
+import 'qasaid.dart';
 import 'shawahid.dart';
 import 'recitals.dart';
 
@@ -46,7 +48,58 @@ class PoetScreen extends StatefulWidget {
 }
 
 class _PoetScreenState extends State<PoetScreen> {
-  String get name => widget.name;
+  late String _name = widget.name;
+  String get name => _name;
+
+  /// 0 = everything mixed, 1 = his poems, 2 = what the scholars cited of him; and how many show so far.
+  int tab = 0, limit = 40;
+
+  /// The developer or a supervisor corrects the poet's name, era, year of death and a word about him;
+  /// it changes on every page where he appears, for every reader.
+  Future<void> _editInfo(BuildContext context, Poet? poet) async {
+    final n = TextEditingController(text: name);
+    final era = TextEditingController(text: poet?.era ?? '');
+    final death = TextEditingController(text: poet?.death ?? '');
+    final bio = TextEditingController(text: poet?.bio ?? '');
+    final edited = Store.i.edits.containsKey('pi:${Library.origNameOf(name)}');
+    final r = await showGlassSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (c) => Padding(
+        padding: EdgeInsets.fromLTRB(20, 0, 20, MediaQuery.viewInsetsOf(c).bottom + 24),
+        child: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Text('معلومات الشاعر', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: C.ink(c))),
+            const SizedBox(height: 4),
+            Text('ما تغيّره هنا يتغيّر في صفحته وتحت أبياته وفي العصور والبحث والخريطة عند كل القرّاء. والاسم الجديد ينقل إليه كل قطعه.', style: TextStyle(fontSize: 13.5, height: 1.6, color: C.muted(c))),
+            const SizedBox(height: 12),
+            TextField(controller: n, decoration: const InputDecoration(labelText: 'اسم الشاعر')),
+            const SizedBox(height: 8),
+            TextField(controller: era, decoration: const InputDecoration(labelText: 'العصر')),
+            Wrap(spacing: 6, children: [
+              for (final e in Library.eras) ActionChip(visualDensity: VisualDensity.compact, label: Text(e), onPressed: () => era.text = e),
+            ]),
+            const SizedBox(height: 8),
+            TextField(controller: death, decoration: const InputDecoration(labelText: 'الوفاة', hintText: 'مثلاً: ٣٥٧هـ، أو نحو ١٠ ق هـ')),
+            const SizedBox(height: 8),
+            TextField(controller: bio, minLines: 2, maxLines: 6, decoration: const InputDecoration(labelText: 'نبذة عنه')),
+            const SizedBox(height: 16),
+            FilledButton(onPressed: () => Navigator.pop(c, 'save'), child: const Text('احفظ للجميع')),
+            if (edited) TextButton(onPressed: () => Navigator.pop(c, 'undo'), child: const Text('أرجِع ما كان في التطبيق')),
+          ]),
+        ),
+      ),
+    );
+    if (r == null) return;
+    final orig = Library.origNameOf(name);
+    final ok = r == 'undo'
+        ? await Cloud.i.setPoetInfo(name)
+        : await Cloud.i.setPoetInfo(name, name: n.text, era: era.text, death: death.text, bio: bio.text);
+    if (!context.mounted) return;
+    toast(context, ok ? 'حُفظ، ويراه القرّاء' : 'تعذّر الحفظ. تحقّق من الإنترنت.');
+    if (ok) setState(() => _name = r == 'undo' ? orig : (n.text.trim().isEmpty ? name : n.text.trim()));
+  }
 
   /// 0: the best-known first, then as in the book; 1: by the rhyme letter; 2: by chapter.
   int order = 0;
@@ -79,8 +132,33 @@ class _PoetScreenState extends State<PoetScreen> {
     final verses = poems.fold<int>(0, (s, p) => s + p.verseCount) + shown.fold<int>(0, (s, x) => s + x.lines.length);
     final follows = Store.i.follows(name);
     final chapters = <String>{for (final p in poems) p.chapterName};
+    // his poems (the book's selections and his diwans), and what the scholars cited of his verse
+    final mine = name == 'بلا نسبة' ? const <Poem>[] : [for (final p in Library.shownPieces) if (p.poet == name) p];
+    bool isCited(Poem p) => !(Library.shahidOf(p.shahidId)?.fromBook ?? true);
+    final qasaid = [...poems, for (final p in mine) if (!isCited(p)) p];
+    final cited = [for (final p in mine) if (isCited(p)) p];
+    // «الكل» mixes them: a cited verse after every few poems, so neither kind is buried
+    final mixed = <Poem>[];
+    for (var i = 0, c = 0; i < qasaid.length || c < cited.length;) {
+      for (var k = 0; k < 3 && i < qasaid.length; k++) {
+        mixed.add(qasaid[i++]);
+      }
+      if (c < cited.length) mixed.add(cited[c++]);
+    }
+    final tabs = [
+      (0, 'الكل', mixed.length, Icons.apps_rounded),
+      if (qasaid.isNotEmpty && cited.isNotEmpty) (1, 'القصائد', qasaid.length, Icons.menu_book_rounded),
+      if (qasaid.isNotEmpty && cited.isNotEmpty) (2, 'الشواهد', cited.length, Icons.format_quote_rounded),
+    ];
+    final now = tabs.length > 1 ? tab : 0;
+    final list = now == 1 ? qasaid : (now == 2 ? cited : mixed);
+    final part = list.take(limit).toList();
     return Scaffold(
-      appBar: AppBar(),
+      appBar: AppBar(actions: [
+        IconButton(tooltip: 'قصائده بطاقات', onPressed: () => push(context, QasaidScreen(poet: name)), icon: const Icon(Icons.view_quilt_outlined)),
+        if (name != 'بلا نسبة' && Cloud.i.canPoetInfo)
+          IconButton(tooltip: 'عدّل معلومات الشاعر', onPressed: () => _editInfo(context, poet), icon: const Icon(Icons.edit_note_rounded)),
+      ]),
       body: ListView(padding: pagePad(context, const EdgeInsets.only(bottom: 40)), children: [
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -99,6 +177,7 @@ class _PoetScreenState extends State<PoetScreen> {
             ),
           ]),
         ),
+        if (Cloud.i.canReview) _reviewBar(context),
         const SizedBox(height: 18),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -181,7 +260,7 @@ class _PoetScreenState extends State<PoetScreen> {
               const SizedBox(width: 10),
               OutlinedButton.icon(
                 style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 14)),
-                onPressed: () => showModalBottomSheet(
+                onPressed: () => showGlassSheet(
                   context: context,
                   showDragHandle: true,
                   builder: (_) => const Padding(
@@ -197,26 +276,116 @@ class _PoetScreenState extends State<PoetScreen> {
               ),
             ]),
           ),
-        const SectionTitle('مختاراته في الكتاب'),
-        if (poems.length > 2)
+        // Everything of his in one place: the whole, his poems alone, or what the scholars cited of him.
+        if (tabs.length > 1)
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+            padding: const EdgeInsets.fromLTRB(16, 6, 16, 4),
+            child: Container(
+              padding: const EdgeInsets.all(4),
+              decoration: BoxDecoration(color: C.soft(context), borderRadius: BorderRadius.circular(18)),
+              child: Row(children: [
+                for (final (i, t, n, ic) in tabs)
+                  Expanded(
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(14),
+                      onTap: () => setState(() {
+                        tab = i;
+                        limit = 40;
+                      }),
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 180),
+                        padding: const EdgeInsets.symmetric(vertical: 9),
+                        decoration: BoxDecoration(
+                          color: now == i ? C.card(context) : Colors.transparent,
+                          borderRadius: BorderRadius.circular(14),
+                          boxShadow: now == i ? [BoxShadow(color: Colors.black.withValues(alpha: 0.06), blurRadius: 8, offset: const Offset(0, 2))] : null,
+                        ),
+                        child: Column(children: [
+                          Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                            Icon(ic, size: 17, color: now == i ? C.accent(context) : C.muted(context)),
+                            const SizedBox(width: 5),
+                            Text(t, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: now == i ? C.accent(context) : C.muted(context))),
+                          ]),
+                          Text(Ar.num(n), style: TextStyle(fontSize: 12, color: C.muted(context))),
+                        ]),
+                      ),
+                    ),
+                  ),
+              ]),
+            ),
+          )
+        else
+          SectionTitle(cited.isNotEmpty && qasaid.isEmpty ? 'مما استشهد به العلماء من شعره' : 'شعره'),
+        if (list.length > 2)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
             child: Wrap(spacing: 8, children: [
               for (final (i, t) in const [(0, 'الأشهر أولاً'), (1, 'بالقافية'), (2, 'بالأبواب')])
                 ChoiceChip(label: Text(t), selected: order == i, onSelected: (_) => setState(() => order = i)),
             ]),
           ),
-        if (order == 1)
-          for (final r in {for (final p in poems) p.rhyme}) ...[
+        if (list.isEmpty)
+          const Padding(padding: EdgeInsets.all(30), child: EmptyNote(Icons.inbox_outlined, 'لا شيء هنا بعد.'))
+        else if (order == 1)
+          for (final r in {for (final p in part) p.rhyme}) ...[
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 6, 20, 8),
               child: Text(r.isEmpty ? 'بلا قافية مسجّلة' : 'قافية $r', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: C.accent(context))),
             ),
-            TwoColumns(poems: [for (final p in poems) if (p.rhyme == r) p], onTap: (p) => openPoem(context, p)),
+            TwoColumns(poems: [for (final p in part) if (p.rhyme == r) p], onTap: (p) => openPoem(context, p)),
           ]
         else
-          TwoColumns(poems: poems, onTap: (p) => openPoem(context, p)),
+          TwoColumns(poems: part, onTap: (p) => openPoem(context, p)),
+        if (list.length > limit)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+            child: OutlinedButton.icon(
+              onPressed: () => setState(() => limit += 60),
+              icon: const Icon(Icons.expand_more_rounded),
+              label: Text('أظهر المزيد (بقي ${Ar.num(list.length - limit)})'),
+            ),
+          ),
       ]),
+    );
+  }
+
+  static const _doubts = ['بذاءة', 'عُري أو غزل فاحش', 'كفر أو مخالفة للعقيدة', 'هجاء وسبّ', 'نسبته غير ثابتة', 'خطأ في النص', 'مخالفة لسياستنا'];
+
+  /// Seen by the developer and whoever he gave «مراجعة القصائد»: the poet's pieces sorted by review.
+  /// A reader sees every piece as an ordinary one.
+  Widget _reviewBar(BuildContext context) {
+    final mine = ReviewListScreen.piecesOf(name);
+    bool gone(Poem p) => ReviewListScreen.isHidden(p);
+    final groups = <String, List<Poem>>{
+      'غير مراجَع': [for (final p in mine) if (!gone(p) && Store.i.reviewOf(p).isEmpty) p],
+      'موثوق': [for (final p in mine) if (!gone(p) && Store.i.reviewOf(p) == 'ok') p],
+      'مشكوك فيه': [for (final p in mine) if (!gone(p) && Store.i.reviewOf(p).startsWith('doubt')) p],
+      'المخفي': [for (final p in mine) if (gone(p)) p],
+    };
+    const colors = {'غير مراجَع': Color(0xFFB7791F), 'موثوق': Color(0xFF2F6B4F), 'مشكوك فيه': Color(0xFFB3261E), 'المخفي': Color(0xFF6B6B6B)};
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
+      child: Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(color: C.card(context), borderRadius: BorderRadius.circular(20), border: Border.all(color: C.line(context))),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Icon(Icons.fact_check_outlined, size: 19, color: C.accent(context)),
+            const SizedBox(width: 6),
+            Expanded(child: Text('المراجعة (لا يراها القرّاء)', style: TextStyle(fontWeight: FontWeight.w800, color: C.ink(context)))),
+          ]),
+          const SizedBox(height: 8),
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            for (final g in groups.entries)
+              ActionChip(
+                backgroundColor: colors[g.key]!.withValues(alpha: 0.10),
+                side: BorderSide(color: colors[g.key]!.withValues(alpha: 0.45)),
+                label: Text('${g.key} ${Ar.num(g.value.length)}', style: TextStyle(fontWeight: FontWeight.w700, color: colors[g.key])),
+                onPressed: g.value.isEmpty ? null : () => push(context, ReviewListScreen(poet: name, title: g.key)),
+              ),
+          ]),
+        ]),
+      ),
     );
   }
 
@@ -439,7 +608,7 @@ class DiwanScreen extends StatelessWidget {
   /// Developer: where this name goes.
   static void choose(BuildContext context, String name) {
     final now = Store.i.diwanOf(name);
-    showModalBottomSheet(
+    showGlassSheet(
       context: context,
       showDragHandle: true,
       builder: (c) => SafeArea(
@@ -636,6 +805,109 @@ class _DiwanPickState extends State<DiwanPickScreen> {
                       ),
               ),
             ]),
+          );
+        },
+      );
+}
+
+
+/// One of a poet's review lists, with the choices beside each piece: trusted, doubtful (with why), not reviewed.
+class ReviewListScreen extends StatelessWidget {
+  final String poet, title;
+  const ReviewListScreen({super.key, required this.poet, required this.title});
+
+  /// Everything of the poet the reviewer sorts: what readers see, and what was put away.
+  static List<Poem> piecesOf(String poet) => [
+        for (final p in [...Library.all, ...Library.shownPieces]) if (p.poet == poet) p,
+        for (final x in Library.shawahid) if (x.pub && x.hidden && x.poet == poet) Poem.ofShahid(x),
+      ];
+
+  /// A piece of a whole diwan that the developer put away.
+  static bool _away(Poem p) => p.fromShahid && (Library.shahidOf(p.shahidId)?.pub ?? false) && Store.i.shHidden.contains(p.shahidId);
+  static bool _whole(Poem p) => p.fromShahid && (Library.shahidOf(p.shahidId)?.pub ?? false);
+  static bool isHidden(Poem p) => p.allGone || _away(p);
+
+  bool _in(Poem p) {
+    final r = Store.i.reviewOf(p);
+    final gone = isHidden(p);
+    return switch (title) {
+      'المخفي' => gone,
+      'موثوق' => !gone && r == 'ok',
+      'مشكوك فيه' => !gone && r.startsWith('doubt'),
+      _ => !gone && r.isEmpty,
+    };
+  }
+
+  Future<void> _show(BuildContext context, Poem p, bool on) async {
+    final ok = await Cloud.i.setShahid(p.shahidId, on ? 0 : -1);
+    if (context.mounted) toast(context, ok ? (on ? 'أُظهرت للقرّاء' : 'أُخفيت عن القرّاء') : 'تعذّر الحفظ. تحقّق من الإنترنت.');
+  }
+
+  Future<void> _set(BuildContext context, Poem p, String state) async {
+    final ok = await Cloud.i.setReview(p, state);
+    if (context.mounted) toast(context, ok ? 'حُفظ' : 'تعذّر الحفظ. تحقّق من الإنترنت.');
+  }
+
+  Future<void> _doubt(BuildContext context, Poem p) async {
+    final other = TextEditingController();
+    final why = await showGlassSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (c) => Padding(
+        padding: EdgeInsets.fromLTRB(18, 0, 18, MediaQuery.viewInsetsOf(c).bottom + 20),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text('لماذا هي مشكوك فيها؟', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: C.ink(c))),
+          const SizedBox(height: 10),
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            for (final d in _PoetScreenState._doubts) ActionChip(label: Text(d), onPressed: () => Navigator.pop(c, d)),
+          ]),
+          const SizedBox(height: 10),
+          Row(children: [
+            Expanded(child: TextField(controller: other, decoration: const InputDecoration(hintText: 'سبب آخر تكتبه'))),
+            IconButton.filled(onPressed: () => Navigator.pop(c, other.text.trim()), icon: const Icon(Icons.check_rounded)),
+          ]),
+        ]),
+      ),
+    );
+    if (why != null && why.isNotEmpty && context.mounted) await _set(context, p, 'doubt|$why');
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: Store.i,
+        builder: (context, _) {
+          final list = [for (final p in piecesOf(poet)) if (_in(p)) p];
+          return Scaffold(
+            appBar: AppBar(title: Text('$title · ${Ar.num(list.length)}')),
+            body: list.isEmpty
+                ? const EmptyNote(Icons.inbox_outlined, 'لا شيء في هذه القائمة.')
+                : ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(16, 0, 16, 140)), children: [
+                    for (final p in list)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: SoftCard(
+                          padding: const EdgeInsets.fromLTRB(14, 10, 14, 8),
+                          onTap: () => openPoem(context, p),
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            if (p.title.isNotEmpty) Text(p.title, style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800, color: C.accent(context))),
+                            VerseLines(p.firstVerse, size: 18),
+                            Text('${Ar.verses(p.lines.length)}${p.chapterName.isEmpty ? '' : ' · ${p.chapterName}'}', style: TextStyle(fontSize: 12.5, color: C.muted(context))),
+                            if (Store.i.reviewOf(p).startsWith('doubt|'))
+                              Text('السبب: ${Store.i.reviewOf(p).substring(6)}', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: Color(0xFFB3261E))),
+                            const SizedBox(height: 4),
+                            Wrap(spacing: 6, children: [
+                              if (title != 'موثوق') TextButton.icon(onPressed: () => _set(context, p, 'ok'), icon: const Icon(Icons.verified_outlined, size: 18), label: const Text('موثوق'), style: TextButton.styleFrom(foregroundColor: const Color(0xFF2F6B4F))),
+                              if (title != 'مشكوك فيه') TextButton.icon(onPressed: () => _doubt(context, p), icon: const Icon(Icons.report_gmailerrorred_rounded, size: 18), label: const Text('مشكوك فيه'), style: TextButton.styleFrom(foregroundColor: const Color(0xFFB3261E))),
+                              if (title == 'موثوق' || title == 'مشكوك فيه') TextButton.icon(onPressed: () => _set(context, p, ''), icon: const Icon(Icons.undo_rounded, size: 18), label: const Text('غير مراجَع')),
+                              if (_whole(p) && title != 'المخفي') TextButton.icon(onPressed: () => _show(context, p, false), icon: const Icon(Icons.visibility_off_outlined, size: 18), label: const Text('أخفِها'), style: TextButton.styleFrom(foregroundColor: const Color(0xFF6B6B6B))),
+                              if (_away(p)) TextButton.icon(onPressed: () => _show(context, p, true), icon: const Icon(Icons.visibility_outlined, size: 18), label: const Text('أظهرها')),
+                              if (!_away(p)) TextButton.icon(onPressed: () => openPoem(context, p), icon: const Icon(Icons.open_in_new_rounded, size: 18), label: Text(title == 'المخفي' ? 'افتحها لإظهارها' : 'افتحها')),
+                            ]),
+                          ]),
+                        ),
+                      ),
+                  ]),
           );
         },
       );

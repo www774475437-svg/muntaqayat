@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../data.dart';
+import '../services/cloud.dart';
 import '../main.dart';
 import '../ui.dart';
 import 'arud.dart';
@@ -19,6 +20,7 @@ import 'proverbs_quiz.dart';
 import 'shawahid.dart';
 import 'whosaid.dart';
 import 'plus.dart';
+import 'qasaid.dart';
 
 class BrowseScreen extends StatelessWidget {
   const BrowseScreen({super.key});
@@ -98,9 +100,9 @@ class BrowseScreen extends StatelessWidget {
         ),
         const ErasWheel(),
         const ArudBanner(),
-        if (Store.i.feature('map')) const MapBanner(),
+        const MapBanner(),
         const SectionTitle('مختارات'),
-        if (Store.i.developer)
+        if (Store.i.developer || Cloud.i.modCan('ترتيب الأزرار'))
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
             child: Align(
@@ -108,7 +110,7 @@ class BrowseScreen extends StatelessWidget {
               child: OutlinedButton.icon(
                 onPressed: () => push(context, const BrowseEditScreen()),
                 icon: const Icon(Icons.swap_vert_rounded, size: 18),
-                label: const Text('رتّب الأزرار وأخفِ ما تشاء (للمطوّر)'),
+                label: const Text('رتّب الأزرار وأخفِ ما تشاء'),
               ),
             ),
           ),
@@ -146,6 +148,7 @@ class BrowseScreen extends StatelessWidget {
       'occasions': () => push(context, const OccasionsScreen()),
       'khatma': () => push(context, const KhatmaScreen()),
       'vote': () => push(context, const VoteScreen()),
+      'qasaid': () => push(context, const QasaidScreen()),
     };
     String sub(BrowsePick x) => switch (x.id) {
           'book' => 'العلامة الخضراء · ${Ar.num(Library.bookPoems.length)}',
@@ -472,6 +475,7 @@ class BrowsePick {
     BrowsePick('shawahid', Icons.format_quote_rounded, 'مما استشهد به العلماء', 'بالكتاب والصفحة'),
     BrowsePick('whosaid', Icons.manage_search_rounded, 'من قائل هذا البيت؟', 'الصق وابحث'),
     BrowsePick('books', Icons.auto_stories_outlined, 'كتب استُخرجت أشعارها', 'أولها «نهاية الأرب» للنويري', wide: true),
+    BrowsePick('qasaid', Icons.view_quilt_outlined, 'القصائد', 'كل قصيدة بأجمل أبياتها، بالعصر والشاعر والغرض والقافية', wide: true),
   ];
 
   /// In the developer's order; a button added to the app later keeps its first place after them.

@@ -11,6 +11,7 @@ import 'forum.dart';
 import 'notifs.dart';
 import 'plus.dart';
 import 'poem.dart';
+import '../services/cloud.dart';
 import '../services/device.dart';
 import '../services/words.dart';
 import 'extras.dart' show AnswerOfDay;
@@ -173,7 +174,7 @@ class TodayScreen extends StatelessWidget {
         ),
         // Developer only: take today's verse out (the next one takes its day for every reader),
         // or open the coming days to read ahead and take out what does not suit.
-        if (Store.i.developer)
+        if (Store.i.developer || Cloud.i.modCan('بيت اليوم'))
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 2, 16, 4),
             child: Row(children: [
@@ -193,7 +194,7 @@ class TodayScreen extends StatelessWidget {
                       ),
                     );
                     if (yes != true) return;
-                    Store.i.setDaySkip({...Store.i.daySkip, day.id});
+                    Cloud.i.skipDay(day.id, verse: day.firstVerse.join(' … '));
                     if (context.mounted) toast(context, 'تغيّر بيت اليوم عند القرّاء');
                   },
                   icon: const Icon(Icons.swap_horiz_rounded, size: 18),
