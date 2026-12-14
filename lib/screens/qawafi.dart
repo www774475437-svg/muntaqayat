@@ -1,5 +1,6 @@
 import 'dart:math';
 
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/services.dart';
@@ -248,15 +249,16 @@ class Monogram extends StatelessWidget {
       builder: (context, snap) {
         final v = snap.data?[uid];
         if (v == null) return _letter();
+        // kept on the phone once fetched: a new picture has a new address, so the old one is never shown again
         return ClipOval(
-          child: Image.network(
-            Vault.fileUrl(uid, v),
+          child: CachedNetworkImage(
+            imageUrl: Vault.fileUrl(uid, v),
             width: size,
             height: size,
             fit: BoxFit.cover,
-            gaplessPlayback: true,
-            errorBuilder: (_, __, ___) => _letter(),
-            loadingBuilder: (c, child, p) => p == null ? child : _letter(),
+            fadeInDuration: const Duration(milliseconds: 150),
+            errorWidget: (_, __, ___) => _letter(),
+            placeholder: (_, __) => _letter(),
           ),
         );
       },
@@ -1743,6 +1745,11 @@ class _MemberScreenState extends State<MemberScreen> {
                       name: name,
                       counts: medalCounts(user: u, own: own.length, quotes: quotes.length, likes: likes, followers: followersN),
                     ),
+                    // the developer and the supervisors manage the member from his own page
+                    if (!mine && user != null && (c.isDev || c.canManage)) ...[
+                      const SizedBox(height: 12),
+                      UserScreen(user: user!, embedded: true),
+                    ],
                     const SizedBox(height: 12),
                     _favVerse(context),
                     _fingerprint(context, own, quotes),
@@ -2329,7 +2336,7 @@ class _MemberScreenState extends State<MemberScreen> {
               title: const Text('الإشراف وتفاصيل الحساب'),
               onTap: () {
                 Navigator.pop(s);
-                push(context, UserScreen(user: user!));
+                push(context, UserScreen(user: user!, admin: true));
               },
             ),
           const SizedBox(height: 8),

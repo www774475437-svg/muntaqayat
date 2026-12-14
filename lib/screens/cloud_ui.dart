@@ -22,7 +22,7 @@ import 'majlis.dart';
 import 'majlis_plus.dart';
 import 'mutun.dart';
 import 'poem.dart';
-import 'qawafi.dart' show titlePresets, earlyTitle, bronze, MemberScreen, DraftsScreen;
+import 'qawafi.dart' show titlePresets, earlyTitle, bronze, MemberScreen, DraftsScreen, Monogram;
 import 'sharh.dart';
 import 'shawahid.dart' show ShahidPieceScreen;
 import 'pics.dart';
@@ -449,7 +449,10 @@ class UserScreen extends StatefulWidget {
 
   /// Only the supervision card, opened from a conversation or a forum message.
   final bool admin;
-  const UserScreen({super.key, required this.user, this.admin = false});
+
+  /// The supervision card alone, without a page around it: it stands inside the member's own page.
+  final bool embedded;
+  const UserScreen({super.key, required this.user, this.admin = false, this.embedded = false});
   @override
   State<UserScreen> createState() => _UserScreenState();
 }
@@ -703,6 +706,11 @@ class _UserScreenState extends State<UserScreen> {
   @override
   Widget build(BuildContext context) {
     final id = '${user['publicId']}', name = '${user['name'] ?? 'قارئ'}';
+    // one page for a member wherever he is opened from: the full page of «قوافي», with the supervision inside it
+    if (!widget.admin && !widget.embedded) return MemberScreen(uid: uid, name: name, publicId: id == 'null' ? '' : id);
+    if (widget.embedded) {
+      return ListenableBuilder(listenable: Cloud.i, builder: (context, _) => _moderation(context));
+    }
     return ListenableBuilder(
       listenable: Cloud.i,
       builder: (context, _) {
@@ -850,7 +858,7 @@ class FollowListScreen extends StatelessWidget {
                     padding: const EdgeInsets.all(12),
                     onTap: () => push(context, UserScreen(user: u)),
                     child: Row(children: [
-                      const RoundIcon(Icons.person_outline_rounded, size: 44),
+                      Monogram(name: '${u['name'] ?? 'قارئ'}', uid: '${u['uid'] ?? ''}', points: _n(u['points']), hue: _n(u['hue']), size: 44),
                       const SizedBox(width: 10),
                       Expanded(
                         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -1368,7 +1376,7 @@ class _QuotesListState extends State<QuotesList> {
         onTap: poem == null ? null : () => push(context, PoemScreen(poem: poem)),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
-            const RoundIcon(Icons.person_outline_rounded, size: 36),
+            Monogram(name: '${q['name'] ?? ''}', uid: '${q['uid'] ?? ''}', hue: _n(q['hue']), size: 36),
             const SizedBox(width: 8),
             Expanded(
               child: InkWell(
@@ -2438,7 +2446,7 @@ class _DevMessagesScreenState extends State<DevMessagesScreen> {
                               GestureDetector(
                                 behavior: HitTestBehavior.opaque,
                                 onTap: () => _openUser(context, '${c.first['publicId']}'),
-                                child: const Padding(padding: EdgeInsets.all(4), child: RoundIcon(Icons.person_outline_rounded, size: 46)),
+                                child: Padding(padding: const EdgeInsets.all(4), child: Monogram(name: '${c.first['name'] ?? ''}', uid: '${c.first['uid'] ?? ''}', hue: _n(c.first['hue']), size: 46)),
                               ),
                               const SizedBox(width: 12),
                               Expanded(
