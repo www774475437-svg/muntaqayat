@@ -23,6 +23,7 @@ import 'majlis_plus.dart';
 import 'mutun.dart';
 import 'poem.dart';
 import 'chatinfo.dart';
+import 'voicenote.dart';
 import 'qawafi.dart' show titlePresets, earlyTitle, bronze, MemberScreen, DraftsScreen, Monogram;
 import 'sharh.dart';
 import 'shawahid.dart' show ShahidPieceScreen;
@@ -1961,7 +1962,8 @@ class _ChatInput extends StatelessWidget {
 
   /// Sends a picture, when pictures are offered here.
   final VoidCallback? onPic;
-  const _ChatInput({required this.ctl, required this.busy, required this.hint, required this.onSend, this.extra, this.quick = false, this.onPic});
+  final VoidCallback? onVoice;
+  const _ChatInput({required this.ctl, required this.busy, required this.hint, required this.onSend, this.extra, this.quick = false, this.onPic, this.onVoice});
   @override
   Widget build(BuildContext context) => SafeArea(
         top: false,
@@ -1993,6 +1995,7 @@ class _ChatInput extends StatelessWidget {
             ),
             const SizedBox(width: 8),
             if (extra != null) ...[extra!, const SizedBox(width: 4)],
+            if (onVoice != null) IconButton(tooltip: 'تسجيل صوتي', onPressed: busy ? null : onVoice, icon: Icon(Icons.mic_none_rounded, color: C.accent(context))),
             IconButton.filled(onPressed: busy ? null : onSend, icon: const Icon(Icons.send_rounded)),
           ]);
 }
@@ -2788,6 +2791,13 @@ class _DevChatScreenState extends State<DevChatScreen> {
     if (id != null) await _send(Pics.mark(id));
   }
 
+  Future<void> _sendVoice() async {
+    final to = '${user?['uid'] ?? (msgs.isEmpty ? '' : msgs.first['uid'])}';
+    if (to.isEmpty || busy) return;
+    final id = await VoiceNotes.recordAndUpload(context, 'dm', to: to);
+    if (id != null && mounted) await _send(Pics.mark(id));
+  }
+
   Future<void> _send([String? ready]) async {
     final text = ready ?? c.text.trim();
     if (text.isEmpty) return;
@@ -3043,7 +3053,7 @@ class _DevChatScreenState extends State<DevChatScreen> {
           if (Cloud.i.isDev && _suggestion != null) _suggestBar(context),
           if (_fix != null) _fixBar(context),
           if (Cloud.i.isDev && _askedTests) _testBar(context),
-          _ChatInput(ctl: c, busy: busy, hint: 'اكتب رسالتك له', onSend: _send, quick: true, onPic: _sendPic, extra: user == null ? null : _limitButton(context)),
+          _ChatInput(ctl: c, busy: busy, hint: 'اكتب رسالتك له', onSend: _send, quick: true, onPic: _sendPic, onVoice: VoiceNotes.canSend ? _sendVoice : null, extra: user == null ? null : _limitButton(context)),
         ]),
       );
 }
@@ -3115,7 +3125,7 @@ class _ModerationScreenState extends State<ModerationScreen> {
 /// The developer adds supervisors by email or number, and opens each to choose what he may do.
 class ModsScreen extends StatelessWidget {
   const ModsScreen({super.key});
-  static const perms = ['حظر', 'إيقاف', 'بلاغات', 'رسائل', 'تصحيح', 'مراجعة', 'صور', 'منع من الخلفيات', 'حذف خلفية', 'توقيت', 'توقيت موثّق', 'إلقاء', 'توثيق', 'تحرير', 'تحرير المختارات', 'تحرير الشواهد', 'متون', 'إخفاء', 'تعديل الاقتباسات', 'إخفاء الاقتباسات', 'شارات', 'سجلّ المشرفين', 'القرّاء', 'أشهر الأبيات', 'علامات الأبيات', 'علامة النسبة', 'بيت اليوم', 'ترتيب الأزرار', 'معلومات الشعراء', 'غريب الألفاظ'];
+  static const perms = ['حظر', 'إيقاف', 'بلاغات', 'رسائل', 'تصحيح', 'مراجعة', 'صور', 'منع من الخلفيات', 'حذف خلفية', 'توقيت', 'توقيت موثّق', 'إلقاء', 'توثيق', 'تحرير', 'تحرير المختارات', 'تحرير الشواهد', 'متون', 'إخفاء', 'تعديل الاقتباسات', 'إخفاء الاقتباسات', 'شارات', 'سجلّ المشرفين', 'القرّاء', 'أشهر الأبيات', 'علامات الأبيات', 'علامة النسبة', 'بيت اليوم', 'ترتيب الأزرار', 'معلومات الشعراء', 'غريب الألفاظ', 'تسجيل صوتي'];
 
   /// Every power a supervisor can be given.
   static List<String> get allPerms => [...perms, 'شواهد', for (final s in Library.shawahidScholars) 'شواهد: $s', 'كتب الشعر', 'منتدى'];
@@ -3151,6 +3161,7 @@ class ModsScreen extends StatelessWidget {
     'أشهر الأبيات': 'يضع علامة «أشهر أبياته» على بيت الشاعر وينزعها',
     'علامات الأبيات': 'يضيف العلامات الحمراء («حرف ناقص»، «بلا تشكيل»…) ويعدّلها ويحذفها',
     'علامة النسبة': 'يغيّر علامة النسبة («ثابت النسبة»، «يُنسب»…) أو يحذفها',
+    'تسجيل صوتي': 'يرسل تسجيلاً صوتياً في المحادثات والمنتدى ورسائل المشرفين',
     'غريب الألفاظ': 'يكتب تحت البيت معاني كلماته الغريبة، وكيف يُنطق على الوزن',
     'معلومات الشعراء': 'يصحّح اسم الشاعر وعصره وتاريخ وفاته ونبذته، فيتغيّر ذلك في كل مكان',
     'ترتيب الأزرار': 'يرتّب أزرار «تصفّح» ويخفيها ويغيّر أحجامها، ويُظهر «خريطة الشعر» ويخفيها',

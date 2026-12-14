@@ -15,6 +15,7 @@ import 'cloud_ui.dart';
 import 'lists.dart';
 import 'pics.dart';
 import 'chatinfo.dart';
+import 'voicenote.dart';
 import 'qawafi.dart' show MiniTitles, Monogram;
 
 // «المنتدى»: one page where the developer talks with the members and they with one another.
@@ -1034,6 +1035,29 @@ class _ForumScreenState extends State<ForumScreen> {
     return ok == true;
   }
 
+  /// The developer (or a supervisor given «تسجيل صوتي») sends a voice message.
+  Future<void> _sendVoice() async {
+    if (busy || !VoiceNotes.canSend) return;
+    if (!f.loaded) await f.refresh();
+    if (!mounted) return;
+    final id = await VoiceNotes.recordAndUpload(context, 'forum');
+    if (id == null || !mounted) return;
+    setState(() => busy = true);
+    final note = await f.send(ctl.text.trim(), reply: reply, pic: id);
+    if (!mounted) return;
+    setState(() {
+      busy = false;
+      if (note == null) {
+        ctl.clear();
+        reply = null;
+      }
+    });
+    if (note != null) {
+      Pics.delete(id);
+      toast(context, note);
+    }
+  }
+
   /// The developer or a supervisor sends a picture, with what is written in the field as its caption.
   Future<void> _sendPic() async {
     if (busy || !Pics.canSend) return;
@@ -1352,6 +1376,12 @@ class _ForumScreenState extends State<ForumScreen> {
                   tooltip: 'أرسل صورة',
                   onPressed: busy ? null : _sendPic,
                   icon: Icon(Icons.add_photo_alternate_outlined, color: C.accent(context)),
+                ),
+              if (VoiceNotes.canSend && Cloud.i.isStaff)
+                IconButton(
+                  tooltip: 'تسجيل صوتي',
+                  onPressed: busy ? null : _sendVoice,
+                  icon: Icon(Icons.mic_none_rounded, color: C.accent(context)),
                 ),
               Expanded(
                 child: TextField(

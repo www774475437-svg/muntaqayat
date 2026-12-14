@@ -11,6 +11,7 @@ import 'cloud_ui.dart' show ago, ModsScreen;
 import 'lists.dart' show push;
 import 'newstuff.dart' show RedLine;
 import 'pics.dart';
+import 'voicenote.dart';
 
 /// «رسائل المشرفين»: one room where the developer and the supervisors talk together.
 /// Nobody else sees it, and only the developer closes or opens it.
@@ -132,6 +133,20 @@ class _ModChatScreenState extends State<ModChatScreen> {
     if (ok) {
       t.clear();
     } else if (id != null) {
+      Pics.delete(id);
+      toast(context, 'تعذّر الإرسال. تحقّق من الإنترنت.');
+    }
+  }
+
+  Future<void> _sendVoice() async {
+    if (busy) return;
+    final id = await VoiceNotes.recordAndUpload(context, 'mod');
+    if (id == null || !mounted) return;
+    setState(() => busy = true);
+    final ok = await ModChat.send('', pic: id);
+    if (!mounted) return;
+    setState(() => busy = false);
+    if (!ok) {
       Pics.delete(id);
       toast(context, 'تعذّر الإرسال. تحقّق من الإنترنت.');
     }
@@ -421,6 +436,7 @@ class _ModChatScreenState extends State<ModChatScreen> {
                     IconButton(tooltip: 'أرسل صورة', onPressed: busy ? null : _sendPic, icon: Icon(Icons.add_photo_alternate_outlined, color: C.accent(context))),
                     Expanded(child: TextField(controller: t, minLines: 1, maxLines: 4, decoration: const InputDecoration(hintText: 'اكتب للمشرفين…'))),
                     const SizedBox(width: 6),
+                    if (VoiceNotes.canSend) IconButton(tooltip: 'تسجيل صوتي', onPressed: busy ? null : _sendVoice, icon: Icon(Icons.mic_none_rounded, color: C.accent(context))),
                     IconButton.filled(onPressed: busy ? null : _send, icon: const Icon(Icons.send_rounded)),
                   ]),
                 ),
