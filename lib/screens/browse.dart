@@ -20,6 +20,7 @@ import 'proverbs_quiz.dart';
 import 'shawahid.dart';
 import 'whosaid.dart';
 import 'plus.dart';
+import 'qasaid.dart';
 
 class BrowseScreen extends StatelessWidget {
   const BrowseScreen({super.key});
@@ -147,6 +148,7 @@ class BrowseScreen extends StatelessWidget {
       'occasions': () => push(context, const OccasionsScreen()),
       'khatma': () => push(context, const KhatmaScreen()),
       'vote': () => push(context, const VoteScreen()),
+      'qasaid': () => push(context, const QasaidScreen()),
     };
     String sub(BrowsePick x) => switch (x.id) {
           'book' => 'العلامة الخضراء · ${Ar.num(Library.bookPoems.length)}',
@@ -473,6 +475,7 @@ class BrowsePick {
     BrowsePick('shawahid', Icons.format_quote_rounded, 'مما استشهد به العلماء', 'بالكتاب والصفحة'),
     BrowsePick('whosaid', Icons.manage_search_rounded, 'من قائل هذا البيت؟', 'الصق وابحث'),
     BrowsePick('books', Icons.auto_stories_outlined, 'كتب استُخرجت أشعارها', 'أولها «نهاية الأرب» للنويري', wide: true),
+    BrowsePick('qasaid', Icons.view_quilt_outlined, 'القصائد', 'كل قصيدة بأجمل أبياتها، بالعصر والشاعر والغرض والقافية', wide: true),
   ];
 
   /// In the developer's order; a button added to the app later keeps its first place after them.

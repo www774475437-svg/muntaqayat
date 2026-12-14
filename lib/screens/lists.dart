@@ -4,6 +4,7 @@ import '../data.dart';
 import '../main.dart';
 import '../services/cloud.dart';
 import '../ui.dart';
+import 'qasaid.dart';
 import 'shawahid.dart';
 import 'recitals.dart';
 
@@ -130,6 +131,7 @@ class _PoetScreenState extends State<PoetScreen> {
     final chapters = <String>{for (final p in poems) p.chapterName};
     return Scaffold(
       appBar: AppBar(actions: [
+        IconButton(tooltip: 'قصائده بطاقات', onPressed: () => push(context, QasaidScreen(poet: name)), icon: const Icon(Icons.view_quilt_outlined)),
         if (name != 'بلا نسبة' && Cloud.i.canPoetInfo)
           IconButton(tooltip: 'عدّل معلومات الشاعر', onPressed: () => _editInfo(context, poet), icon: const Icon(Icons.edit_note_rounded)),
       ]),
