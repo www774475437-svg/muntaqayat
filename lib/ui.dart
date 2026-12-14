@@ -464,3 +464,43 @@ class MarkBadge extends StatelessWidget {
     );
   }
 }
+
+/// The phone's keyboard goes down as soon as the reader drags the page or touches anywhere
+/// outside a writing box, in every page of the app (as in WhatsApp).
+class KeyboardAway extends StatefulWidget {
+  final Widget child;
+  const KeyboardAway({super.key, required this.child});
+  @override
+  State<KeyboardAway> createState() => _KeyboardAwayState();
+}
+
+class _KeyboardAwayState extends State<KeyboardAway> {
+  double _drag = 0;
+
+  void _away() {
+    final f = FocusManager.instance.primaryFocus;
+    if (f != null && f.context?.findAncestorStateOfType<EditableTextState>() != null) f.unfocus();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return NotificationListener<ScrollNotification>(
+      onNotification: (n) {
+        if (n is ScrollStartNotification) _drag = 0;
+        if (n is ScrollUpdateNotification && n.dragDetails != null) {
+          _drag += (n.scrollDelta ?? 0).abs();
+          if (_drag > 14) _away();
+        } else if (n is OverscrollNotification && n.dragDetails != null) {
+          _drag += n.overscroll.abs();
+          if (_drag > 14) _away();
+        }
+        return false;
+      },
+      child: GestureDetector(
+        behavior: HitTestBehavior.translucent,
+        onTap: _away,
+        child: widget.child,
+      ),
+    );
+  }
+}

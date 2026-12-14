@@ -509,17 +509,78 @@ class _QawafiScreenState extends State<QawafiScreen> {
     return true;
   }
 
+  // Members' posts are spread out: the same member never comes twice running, and when many
+  // members post he comes back only after some thirty to fifty others. Every renewal deals a
+  // new order, so a post does not keep its place.
+  final _lastOf = <String, int>{};
+  int _dealt = 0;
+
+  /// The posts in the order they are shown; a null is a place for a verse from the library,
+  /// put in when only members who posted a moment ago are left.
+  List<Doc?> _spread(List<Doc> src) {
+    final byUid = <String, List<Doc>>{};
+    final at = <Doc, int>{};
+    for (var i = 0; i < src.length; i++) {
+      at[src[i]] = i;
+      byUid.putIfAbsent('${src[i]['uid']}', () => []).add(src[i]);
+    }
+    final names = {..._lastOf.keys, ...byUid.keys}.length;
+    var gap = filter == 3 ? min(2, names - 1) : min(30 + _rnd.nextInt(21), names - 1);
+    if (gap < 0) gap = 0;
+    final out = <Doc?>[];
+    var left = src.length, idle = 0;
+    String? prev;
+    while (left > 0) {
+      final ready = [
+        for (final e in byUid.entries)
+          if (e.value.isNotEmpty && _dealt - (_lastOf[e.key] ?? -100000) > gap) e.key
+      ];
+      String? who;
+      if (ready.isNotEmpty) {
+        // the newer posts first, with a little chance among the newest few
+        ready.sort((a, b) => at[byUid[a]!.first]!.compareTo(at[byUid[b]!.first]!));
+        who = ready[_rnd.nextInt(min(4, ready.length))];
+      } else if (idle < 6) {
+        out.add(null);
+        _dealt++;
+        idle++;
+        continue;
+      } else {
+        // only the same few remain: the one who waited longest, and not the last one if another is left
+        final rest = [for (final e in byUid.entries) if (e.value.isNotEmpty) e.key]
+          ..sort((a, b) => (_lastOf[a] ?? 0).compareTo(_lastOf[b] ?? 0));
+        who = rest.firstWhere((k) => k != prev, orElse: () => rest.first);
+      }
+      idle = 0;
+      out.add(byUid[who]!.removeAt(0));
+      _lastOf[who] = _dealt++;
+      prev = who;
+      left--;
+    }
+    return out;
+  }
+
   void _rebuild() {
     _seen.clear();
-    final mine = [
-      for (final d in posts)
-        if (_keep(d) && !(filter == 0 && _old('p${d['id']}'))) WallItem.post(d)
-    ];
+    _lastOf.clear();
+    _dealt = 0;
     final out = <WallItem>[];
     final mix = filter == 0 || filter == 2;
-    for (var i = 0; i < mine.length; i++) {
-      out.add(mine[i]);
-      if (mix && i.isOdd) {
+    final dealt = _spread([
+      for (final d in posts)
+        if (_keep(d) && !(filter == 0 && _old('p${d['id']}'))) d
+    ]);
+    var n = 0;
+    for (final d in dealt) {
+      if (d == null) {
+        if (mix) {
+          final l = _libraryVerse();
+          if (l != null) out.add(l);
+        }
+        continue;
+      }
+      out.add(WallItem.post(d));
+      if (mix && (n++).isOdd) {
         final l = _libraryVerse();
         if (l != null) out.add(l);
       }
@@ -552,10 +613,20 @@ class _QawafiScreenState extends State<QawafiScreen> {
       if (!mounted) return;
     }
     setState(() {
-      for (final d in posts.skip(before)) {
-        if (_keep(d) && !(filter == 0 && _old('p${d['id']}'))) items.add(WallItem.post(d));
+      final mix = filter == 0 || filter == 2;
+      final dealt = _spread([
+        for (final d in posts.skip(before))
+          if (_keep(d) && !(filter == 0 && _old('p${d['id']}'))) d
+      ]);
+      for (final d in dealt) {
+        if (d != null) {
+          items.add(WallItem.post(d));
+        } else if (mix) {
+          final l = _libraryVerse();
+          if (l != null) items.add(l);
+        }
       }
-      if (filter == 0 || filter == 2) _more(items, 16);
+      if (mix) _more(items, 16);
     });
   }
 

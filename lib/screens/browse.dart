@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../data.dart';
+import '../services/cloud.dart';
 import '../main.dart';
 import '../ui.dart';
 import 'arud.dart';
@@ -100,7 +101,7 @@ class BrowseScreen extends StatelessWidget {
         const ArudBanner(),
         if (Store.i.feature('map')) const MapBanner(),
         const SectionTitle('مختارات'),
-        if (Store.i.developer)
+        if (Store.i.developer || Cloud.i.modCan('ترتيب الأزرار'))
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
             child: Align(
@@ -108,7 +109,7 @@ class BrowseScreen extends StatelessWidget {
               child: OutlinedButton.icon(
                 onPressed: () => push(context, const BrowseEditScreen()),
                 icon: const Icon(Icons.swap_vert_rounded, size: 18),
-                label: const Text('رتّب الأزرار وأخفِ ما تشاء (للمطوّر)'),
+                label: const Text('رتّب الأزرار وأخفِ ما تشاء'),
               ),
             ),
           ),

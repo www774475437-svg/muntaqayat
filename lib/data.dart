@@ -648,7 +648,7 @@ class Library {
     final list = full.isEmpty ? all : full;
     var i = (_dayIndex(day) * 37) % list.length;
     // a verse the developer took out of the coming days gives its day to the one after it
-    final skip = Store.i.daySkip;
+    final skip = Store.i.allDaySkip;
     for (var n = 0; n < list.length && skip.contains(list[i].id); n++) {
       i = (i + 1) % list.length;
     }
@@ -762,6 +762,7 @@ class Store extends ChangeNotifier {
     _p.setString('features', jsonEncode(features));
     notifyListeners();
     cloudPush?.call();
+    if (k == 'map') cloudBrowse?.call(map: v);
   }
 
   /// Set by the cloud service: a subscriber has no limit on collections.
@@ -881,11 +882,26 @@ class Store extends ChangeNotifier {
     _p.setString('browse', jsonEncode({'order': browseOrder, 'hidden': browseHidden.toList(), 'sizes': browseSizes, 'skip': daySkip.toList()}));
     notifyListeners();
     cloudPush?.call();
+    cloudBrowse?.call();
   }
+
+  /// Set by the cloud service: a supervisor given «ترتيب الأزرار» sends the «تصفّح» buttons (and the map's switch).
+  static void Function({bool? map})? cloudBrowse;
 
   /// Verses the developer does not want as «بيت اليوم»: he reads the coming days ahead and takes
   /// out what does not suit. They travel with the «تصفّح» settings, so no extra read is spent.
   Set<int> daySkip = {};
+
+  /// Days a supervisor given «بيت اليوم» took out: kept beside the hidden marks on the server,
+  /// which every reader reads already.
+  Set<int> modDaySkip = {};
+  Set<int> get allDaySkip => {...daySkip, ...modDaySkip};
+  void setModDaySkip(Iterable<int> s) {
+    modDaySkip = {...s};
+    _p.setStringList('modDaySkip', [for (final x in modDaySkip) '$x']);
+    notifyListeners();
+  }
+
   void setDaySkip(Set<int> s) {
     daySkip = {...s};
     setBrowse(browseOrder, browseHidden);
@@ -1004,6 +1020,7 @@ class Store extends ChangeNotifier {
     shHidden = (_p.getStringList('shHidden') ?? []).toSet();
     hidden = (_p.getStringList('hidden') ?? []).toSet();
     modHidden = (_p.getStringList('modHidden') ?? []).toSet();
+    modDaySkip = {for (final x in _p.getStringList('modDaySkip') ?? const <String>[]) if (int.tryParse(x) != null) int.parse(x)};
     deleted = (_p.getStringList('deleted') ?? []).toSet();
     seen = _p.getStringList('seen') ?? [];
     try {
@@ -1387,6 +1404,7 @@ class Store extends ChangeNotifier {
   }
 
   static void Function(String key, bool on)? cloudFamous;
+  static void Function(String key, bool on)? cloudVerified;
 
   /// The reader opened this poem: kept in «سجلّ قراءتي» (the last hundred, on this phone only).
   void noteRead(int id) {
@@ -1461,10 +1479,12 @@ class Store extends ChangeNotifier {
 
   bool isVerified(String key) => verified.contains(key);
   void toggleVerified(String key) {
-    verified.contains(key) ? verified.remove(key) : verified.add(key);
+    final on = !verified.contains(key);
+    on ? verified.add(key) : verified.remove(key);
     _p.setStringList('verified', verified.toList());
     notifyListeners();
     cloudPush?.call();
+    cloudVerified?.call(key, on);
   }
 
   void _readDiwan(Map<String, dynamic> j) {

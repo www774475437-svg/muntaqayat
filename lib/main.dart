@@ -68,7 +68,7 @@ class MuntaqayatApp extends StatelessWidget {
         navigatorKey: navKey,
         builder: (context, child) => ListenableBuilder(
           listenable: Cloud.i,
-          builder: (context, _) => Cloud.i.deviceBanned ? const BlockedScreen() : WideFrame(child: child!),
+          builder: (context, _) => Cloud.i.deviceBanned ? const BlockedScreen() : KeyboardAway(child: WideFrame(child: child!)),
         ),
         locale: const Locale('ar'),
         supportedLocales: const [Locale('ar')],

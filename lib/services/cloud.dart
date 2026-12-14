@@ -87,6 +87,8 @@ class Cloud extends ChangeNotifier {
       Store.isDevAccount = () => isDev;
       Store.cloudHidden = _hiddenChanged;
       Store.cloudFamous = _famousChanged;
+      Store.cloudVerified = _verifiedChanged;
+      Store.cloudBrowse = _browseChanged;
       FirebaseAuth.instance.authStateChanges().listen(_onUser);
       unawaited(pullConfig());
       _listenLive();
@@ -519,6 +521,7 @@ class Cloud extends ChangeNotifier {
         if (a['force'] is String) _p.setString('force', a['force'] as String);
       }
       if (marks.exists) Store.i.setModHidden(List<String>.from(m['modHidden'] as List? ?? []));
+      if (marks.exists) Store.i.setModDaySkip([for (final x in m['daySkip'] as List? ?? const []) if (x is num) x.toInt()]);
       if (marks.exists) _takeHidBy(m['hidBy']);
       if (a['devUid'] is String) _p.setString('devUid', a['devUid'] as String);
       if (isDev && app.exists && a['devUid'] != uid) {
@@ -584,6 +587,7 @@ class Cloud extends ChangeNotifier {
       final m = d.data() ?? {};
       try {
         Store.i.setModHidden(List<String>.from(m['modHidden'] as List? ?? []));
+        Store.i.setModDaySkip([for (final x in m['daySkip'] as List? ?? const []) if (x is num) x.toInt()]);
         _takeHidBy(m['hidBy']);
         Store.i.applyCloud(
           famous: m['famous'] is List ? List<String>.from(m['famous'] as List) : null,
@@ -2074,8 +2078,55 @@ class Cloud extends ChangeNotifier {
     } catch (_) {}
   }
 
+  /// Takes a verse out of «بيت اليوم» (or puts it back): the developer keeps his list with the app's
+  /// settings; a supervisor given «بيت اليوم» writes it beside the hidden marks, which every reader reads.
+  void skipDay(int id, {bool back = false, String verse = ''}) {
+    final s = Store.i;
+    if (s.developer || isDev) {
+      final d = {...s.daySkip};
+      back ? d.remove(id) : d.add(id);
+      s.setDaySkip(d);
+      if (back && s.modDaySkip.contains(id)) {
+        s.setModDaySkip(s.modDaySkip.where((x) => x != id));
+        _db.collection('config').doc('marks').update({'daySkip': FieldValue.arrayRemove([id])}).then((_) {}, onError: (_) {});
+      }
+      return;
+    }
+    if (!ready || !signedIn || !can('بيت اليوم')) return;
+    s.setModDaySkip(back ? s.modDaySkip.where((x) => x != id) : {...s.modDaySkip, id});
+    _db.collection('config').doc('marks').update({'daySkip': back ? FieldValue.arrayRemove([id]) : FieldValue.arrayUnion([id])}).then((_) {}, onError: (_) {});
+    logMod(back ? 'أرجع بيتاً إلى بيت اليوم' : 'أبعد بيتاً من بيت اليوم', 'day:$id', verse);
+  }
+
+  /// The developer brings back every verse taken out, his and the supervisors'.
+  void unskipAllDays() {
+    if (!(Store.i.developer || isDev)) return;
+    Store.i.setDaySkip({});
+    Store.i.setModDaySkip(const []);
+    _db.collection('config').doc('marks').update({'daySkip': <int>[]}).then((_) {}, onError: (_) {});
+  }
+
   /// A verse was hidden or shown again: the supervisor's own list on the server follows.
   /// A supervisor with «أشهر الأبيات» marks a poet's best-known verse: one small write of his own.
+  /// A supervisor given «ترتيب الأزرار» orders, hides and sizes the «تصفّح» buttons, and shows or hides the map.
+  void _browseChanged({bool? map}) {
+    if (!ready || !signedIn || isDev || !can('ترتيب الأزرار')) return;
+    final s = Store.i;
+    final up = <String, dynamic>{
+      if (map == null) 'browse': jsonEncode({'order': s.browseOrder, 'hidden': s.browseHidden.toList(), 'sizes': s.browseSizes, 'skip': s.daySkip.toList()}),
+      if (map != null) 'features.map': map,
+    };
+    _db.collection('config').doc('app').update(up).then((_) {}, onError: (_) {});
+    logMod(map == null ? 'رتّب أزرار «تصفّح»' : (map ? 'أظهر خريطة الشعر' : 'أخفى خريطة الشعر'), 'browse', '');
+  }
+
+  /// A supervisor given «توثيق» puts or takes off the blue mark: one small write of his own.
+  void _verifiedChanged(String key, bool on) {
+    if (!ready || !signedIn || isDev || !can('توثيق')) return;
+    _db.collection('config').doc('marks').update({'verified': on ? FieldValue.arrayUnion([key]) : FieldValue.arrayRemove([key])}).then((_) {}, onError: (_) {});
+    logMod(on ? 'توثيق' : 'إلغاء توثيق', key, '');
+  }
+
   void _famousChanged(String key, bool on) {
     if (!ready || !signedIn || isDev || !can('أشهر الأبيات')) return;
     _db.collection('config').doc('marks').update({'famous': on ? FieldValue.arrayUnion([key]) : FieldValue.arrayRemove([key])}).then((_) {}, onError: (_) {});

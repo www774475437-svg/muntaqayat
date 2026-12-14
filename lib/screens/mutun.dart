@@ -322,7 +322,7 @@ class MatnScreen extends StatelessWidget {
           ),
         Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Expanded(child: VerseLines(matn.lines[i], size: 22, number: i + 1)),
-          if (Store.i.developer)
+          if (Store.i.developer || Cloud.i.modCan('توثيق'))
             Column(mainAxisSize: MainAxisSize.min, children: [
               VerifyButton('m:${matn.id}:${i + 1}', what: 'هذا البيت'),
               Text('توثيق', style: TextStyle(fontSize: 11, color: Colors.orange.shade800)),

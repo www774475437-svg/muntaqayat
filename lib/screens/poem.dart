@@ -357,7 +357,7 @@ class _PoemScreenState extends State<PoemScreen> {
                               padding: EdgeInsets.only(top: 10),
                               child: Tooltip(message: 'من أشهر أبياته', child: Icon(Icons.military_tech_rounded, size: 20, color: Color(0xFFB8860B))),
                             ),
-                          if (Store.i.developer) VerifyButton('p:${p.id}:${i + 1}', what: 'هذا البيت'),
+                          if (Store.i.developer || Cloud.i.modCan('توثيق')) VerifyButton('p:${p.id}:${i + 1}', what: 'هذا البيت'),
                           if (Cloud.i.modCan('إخفاء')) ...[
                             IconButton(
                               tooltip: p.hiddenVerse(i + 1) ? 'إظهار البيت' : 'إخفاء البيت',
