@@ -653,7 +653,7 @@ class _RecitalScreenState extends State<RecitalScreen> {
     final v = _verseOf[i];
     final first = _verseOf.indexOf(v), last = _verseOf.lastIndexOf(v);
     final t = _times;
-    showModalBottomSheet<void>(
+    showGlassSheet<void>(
       context: context,
       showDragHandle: true,
       builder: (s) => SafeArea(

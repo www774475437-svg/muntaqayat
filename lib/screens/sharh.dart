@@ -83,7 +83,7 @@ class _PoemSharhScreenState extends State<PoemSharhScreen> {
     final p = widget.poem;
     var verse = 0;
     final t = TextEditingController();
-    final ok = await showModalBottomSheet<bool>(
+    final ok = await showGlassSheet<bool>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,

@@ -642,7 +642,7 @@ class _QawafiScreenState extends State<QawafiScreen> {
   }
 
   Future<void> _pickPurpose() async {
-    final r = await showModalBottomSheet<String>(
+    final r = await showGlassSheet<String>(
       context: context,
       showDragHandle: true,
       builder: (c) => SafeArea(
@@ -670,7 +670,7 @@ class _QawafiScreenState extends State<QawafiScreen> {
 
   Future<void> _publish() async {
     HapticFeedback.selectionClick();
-    final r = await showModalBottomSheet<int>(
+    final r = await showGlassSheet<int>(
       context: context,
       showDragHandle: true,
       builder: (c) => SafeArea(
@@ -964,7 +964,7 @@ class _WallPageState extends State<WallPage> with TickerProviderStateMixin {
             onTap();
           },
         );
-    showModalBottomSheet(
+    showGlassSheet(
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
@@ -2148,7 +2148,7 @@ class _MemberScreenState extends State<MemberScreen> {
   void _mineMenu(BuildContext context, Doc p) {
     final own = p['kind'] == 'own';
     final hidden = p['hidden'] == true;
-    showModalBottomSheet(
+    showGlassSheet(
       context: context,
       showDragHandle: true,
       builder: (s) => SafeArea(
@@ -2200,7 +2200,7 @@ class _MemberScreenState extends State<MemberScreen> {
   Future<void> _grantTitles(BuildContext context) async {
     final chosen = [...titlesOf(u)];
     final custom = TextEditingController();
-    final saved = await showModalBottomSheet<List<String>>(
+    final saved = await showGlassSheet<List<String>>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
@@ -2257,7 +2257,7 @@ class _MemberScreenState extends State<MemberScreen> {
 
   void _menu(BuildContext context) {
     final c = Cloud.i;
-    showModalBottomSheet(
+    showGlassSheet(
       context: context,
       showDragHandle: true,
       builder: (s) => SafeArea(

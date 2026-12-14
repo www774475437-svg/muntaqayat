@@ -58,7 +58,7 @@ class _PoetScreenState extends State<PoetScreen> {
     final death = TextEditingController(text: poet?.death ?? '');
     final bio = TextEditingController(text: poet?.bio ?? '');
     final edited = Store.i.edits.containsKey('pi:${Library.origNameOf(name)}');
-    final r = await showModalBottomSheet<String>(
+    final r = await showGlassSheet<String>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
@@ -233,7 +233,7 @@ class _PoetScreenState extends State<PoetScreen> {
               const SizedBox(width: 10),
               OutlinedButton.icon(
                 style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 14)),
-                onPressed: () => showModalBottomSheet(
+                onPressed: () => showGlassSheet(
                   context: context,
                   showDragHandle: true,
                   builder: (_) => const Padding(
@@ -491,7 +491,7 @@ class DiwanScreen extends StatelessWidget {
   /// Developer: where this name goes.
   static void choose(BuildContext context, String name) {
     final now = Store.i.diwanOf(name);
-    showModalBottomSheet(
+    showGlassSheet(
       context: context,
       showDragHandle: true,
       builder: (c) => SafeArea(

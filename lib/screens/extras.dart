@@ -365,7 +365,7 @@ class _AnswersState extends State<AnswersScreen> {
 
   void _gloss(BuildContext context, Map<String, dynamic> p) {
     final book = _data!['book'] as String;
-    showModalBottomSheet(
+    showGlassSheet(
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
@@ -494,7 +494,7 @@ void wordMeanings(BuildContext context, List<String> line) {
     final c = w.replaceAll(RegExp(r'[؟?!.،,:؛«»"()\[\]…*]'), '');
     if (Ar.plain(c).length > 2 && !words.contains(c)) words.add(c);
   }
-  showModalBottomSheet(
+  showGlassSheet(
     context: context,
     showDragHandle: true,
     builder: (b) => SafeArea(

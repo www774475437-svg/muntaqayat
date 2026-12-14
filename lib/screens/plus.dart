@@ -10,7 +10,7 @@ import 'cloud_ui.dart';
 import '../ui.dart';
 
 void soonSheet(BuildContext context, String title, String text) {
-  showModalBottomSheet(
+  showGlassSheet(
     context: context,
     showDragHandle: true,
     builder: (_) => Padding(

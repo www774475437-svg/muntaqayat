@@ -368,7 +368,7 @@ class _TeacherScreenState extends State<TeacherScreen> with SingleTickerProvider
   /// Review face to face: pick what he memorized, then listen to him verse by verse.
   void _reviewWith(BuildContext context, String id) {
     final ready = Library.mutun.where((m) => m.ready).toList();
-    showModalBottomSheet(
+    showGlassSheet(
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
@@ -490,10 +490,76 @@ class TestLinkScreen extends StatelessWidget {
 
 // ------------------------------------------------------------ developer hub
 
-Widget _devHead(BuildContext context, String t) => Padding(
-      padding: const EdgeInsets.fromLTRB(4, 16, 4, 6),
-      child: Text(t, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: C.accent(context))),
-    );
+/// Each part of «خانة المطوّر» has its own gentle colour, so the buttons are told apart at a glance.
+const _devTints = {
+  'الإشراف والمشرفين': Color(0xFF9A4A2C),
+  'القرّاء': Color(0xFF2E6E62),
+  'التطبيق والمحتوى': Color(0xFF3F5D8A),
+  'أخرى': Color(0xFF75507E),
+};
+
+Widget _devHead(BuildContext context, String t) {
+  final tint = _devTints[t] ?? C.accent(context);
+  return Padding(
+    padding: const EdgeInsets.fromLTRB(4, 18, 4, 8),
+    child: Row(children: [
+      Container(width: 5, height: 20, decoration: BoxDecoration(color: tint, borderRadius: BorderRadius.circular(3))),
+      const SizedBox(width: 8),
+      Text(t, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: tint)),
+    ]),
+  );
+}
+
+/// A button of «خانة المطوّر» in its part's colour: a soft gradient, a filled round icon, a firm edge.
+Widget _trow(BuildContext context, String part, IconData icon, String title, String sub, VoidCallback onTap) {
+  final tint = _devTints[part] ?? C.accent(context);
+  final dark = Theme.of(context).brightness == Brightness.dark;
+  return Padding(
+    padding: const EdgeInsets.only(bottom: 9),
+    child: Material(
+      color: Colors.transparent,
+      borderRadius: BorderRadius.circular(24),
+      child: Ink(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(24),
+          gradient: LinearGradient(
+            begin: AlignmentDirectional.centerStart,
+            end: AlignmentDirectional.centerEnd,
+            colors: [tint.withValues(alpha: dark ? 0.30 : 0.16), tint.withValues(alpha: dark ? 0.12 : 0.05)],
+          ),
+          border: Border.all(color: tint.withValues(alpha: 0.30)),
+          boxShadow: [BoxShadow(color: tint.withValues(alpha: 0.10), blurRadius: 12, offset: const Offset(0, 4))],
+        ),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(24),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Row(children: [
+              Container(
+                width: 46,
+                height: 46,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [tint, Color.lerp(tint, Colors.black, 0.25)!]),
+                ),
+                child: Icon(icon, color: Colors.white, size: 23),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(title, style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800, color: C.ink(context))),
+                  if (sub.isNotEmpty) Text(sub, style: TextStyle(fontSize: 13.5, color: C.muted(context), height: 1.5)),
+                ]),
+              ),
+              Icon(Icons.chevron_left_rounded, color: tint),
+            ]),
+          ),
+        ),
+      ),
+    ),
+  );
+}
 
 class DeveloperHub extends StatelessWidget {
   const DeveloperHub({super.key});
@@ -587,26 +653,26 @@ class DeveloperHub extends StatelessWidget {
             ),
             const ModsStopCard(),
             _devHead(context, 'الإشراف والمشرفين'),
-            _row(context, Icons.admin_panel_settings_outlined, 'المشرفون', 'أضف مشرفين ببريدهم أو من صفحاتهم وحدّد صلاحياتهم', () => push(context, const ModsScreen())),
-            _row(context, Icons.history_rounded, 'سجلّ المشرفين', 'ما صنعه كل مشرف: تحرير وإخفاء وإظهار', () => push(context, const ModLogScreen())),
-            _row(context, Icons.groups_2_outlined, 'رسائل المشرفين', 'حديثك مع المشرفين، وتغلقه متى شئت', () => push(context, const ModChatScreen())),
-            _row(context, Icons.gpp_bad_outlined, 'المخالفون', 'المحظورون والموقوفون مؤقتاً والمنذَرون', () => push(context, const ModerationScreen())),
-            _row(context, Icons.flag_outlined, 'البلاغات', 'الأسماء والمنشورات المبلّغ عنها، والحظر', () => push(context, const DevReportsScreen())),
+            _trow(context, 'الإشراف والمشرفين', Icons.admin_panel_settings_outlined, 'المشرفون', 'أضف مشرفين ببريدهم أو من صفحاتهم وحدّد صلاحياتهم', () => push(context, const ModsScreen())),
+            _trow(context, 'الإشراف والمشرفين', Icons.history_rounded, 'سجلّ المشرفين', 'ما صنعه كل مشرف: تحرير وإخفاء وإظهار', () => push(context, const ModLogScreen())),
+            _trow(context, 'الإشراف والمشرفين', Icons.groups_2_outlined, 'رسائل المشرفين', 'حديثك مع المشرفين، وتغلقه متى شئت', () => push(context, const ModChatScreen())),
+            _trow(context, 'الإشراف والمشرفين', Icons.gpp_bad_outlined, 'المخالفون', 'المحظورون والموقوفون مؤقتاً والمنذَرون', () => push(context, const ModerationScreen())),
+            _trow(context, 'الإشراف والمشرفين', Icons.flag_outlined, 'البلاغات', 'الأسماء والمنشورات المبلّغ عنها، والحظر', () => push(context, const DevReportsScreen())),
             _devHead(context, 'القرّاء'),
-            _row(context, Icons.mark_email_unread_outlined, 'الرسائل', 'رسائل المستخدمين وطلبات الاختبارات', () => push(context, const DevMessagesScreen())),
-            _row(context, Icons.workspace_premium_outlined, 'المشتركون', 'قائمتهم ومدة اشتراكهم ومزاياهم', () => push(context, const SubscribersScreen())),
-            _row(context, Icons.workspace_premium_outlined, 'الشارات وأصحابها', 'كل شارة ومن منحتها له', () => push(context, const BadgeHoldersScreen())),
-            _row(context, Icons.image_search_outlined, 'مراجعة الصور', 'خلفيات القرّاء: لا تظهر صورة حتى تُقبل', () => push(context, const PendingBackgroundsScreen())),
-            _row(context, Icons.lightbulb_outline_rounded, 'الأبيات المقترحة', 'ما قبلتَه من اقتراحات القرّاء', () => push(context, const SuggestedScreen())),
-            _row(context, Icons.auto_stories_outlined, 'طلبات تصميم الكتب', 'من دفع ٢٠ دولاراً للتصميم', () => push(context, const DevOrdersScreen())),
+            _trow(context, 'القرّاء', Icons.mark_email_unread_outlined, 'الرسائل', 'رسائل المستخدمين وطلبات الاختبارات', () => push(context, const DevMessagesScreen())),
+            _trow(context, 'القرّاء', Icons.workspace_premium_outlined, 'المشتركون', 'قائمتهم ومدة اشتراكهم ومزاياهم', () => push(context, const SubscribersScreen())),
+            _trow(context, 'القرّاء', Icons.workspace_premium_outlined, 'الشارات وأصحابها', 'كل شارة ومن منحتها له', () => push(context, const BadgeHoldersScreen())),
+            _trow(context, 'القرّاء', Icons.image_search_outlined, 'مراجعة الصور', 'خلفيات القرّاء: لا تظهر صورة حتى تُقبل', () => push(context, const PendingBackgroundsScreen())),
+            _trow(context, 'القرّاء', Icons.lightbulb_outline_rounded, 'الأبيات المقترحة', 'ما قبلتَه من اقتراحات القرّاء', () => push(context, const SuggestedScreen())),
+            _trow(context, 'القرّاء', Icons.auto_stories_outlined, 'طلبات تصميم الكتب', 'من دفع ٢٠ دولاراً للتصميم', () => push(context, const DevOrdersScreen())),
             _devHead(context, 'التطبيق والمحتوى'),
-            _row(context, Icons.inventory_2_outlined, 'المخفيات', 'كل ما أُخفي عن القرّاء، بتبويبات، وإرجاعه بضغطة', () => push(context, const HiddenScreen())),
-            _row(context, Icons.verified_outlined, 'الموثّقة وغير الموثّقة', 'وثّق بالعلامة الزرقاء، أو أخفِ، ثم احذف', () => push(context, const MarksScreen())),
-            _row(context, Icons.campaign_outlined, 'إعلان للجميع', Cloud.i.ann['on'] == true ? 'ظاهر الآن: ${Cloud.i.ann['text']}' : 'سطر أحمر فوق «بيت الذهب»، تفتحه وتغلقه', () => push(context, const AnnounceScreen())),
-            _row(context, Icons.system_update_rounded, 'التحديث الإجباري', Cloud.i.force['on'] == true ? 'يعمل الآن — اضغط لإيقافه' : 'مطفأ، ولا يعمل حتى تفعّله أنت', () => push(context, const ForceUpdateScreen())),
-            _row(context, Icons.data_usage_rounded, 'استهلاك Firebase', 'كم قراءة وكتابة اليوم من المجاني (٥٠ ألف قراءة و٢٠ ألف كتابة)', () => push(context, const FirebaseUsageScreen())),
+            _trow(context, 'التطبيق والمحتوى', Icons.inventory_2_outlined, 'المخفيات', 'كل ما أُخفي عن القرّاء، بتبويبات، وإرجاعه بضغطة', () => push(context, const HiddenScreen())),
+            _trow(context, 'التطبيق والمحتوى', Icons.verified_outlined, 'الموثّقة وغير الموثّقة', 'وثّق بالعلامة الزرقاء، أو أخفِ، ثم احذف', () => push(context, const MarksScreen())),
+            _trow(context, 'التطبيق والمحتوى', Icons.campaign_outlined, 'إعلان للجميع', Cloud.i.ann['on'] == true ? 'ظاهر الآن: ${Cloud.i.ann['text']}' : 'سطر أحمر فوق «بيت الذهب»، تفتحه وتغلقه', () => push(context, const AnnounceScreen())),
+            _trow(context, 'التطبيق والمحتوى', Icons.system_update_rounded, 'التحديث الإجباري', Cloud.i.force['on'] == true ? 'يعمل الآن — اضغط لإيقافه' : 'مطفأ، ولا يعمل حتى تفعّله أنت', () => push(context, const ForceUpdateScreen())),
+            _trow(context, 'التطبيق والمحتوى', Icons.data_usage_rounded, 'استهلاك Firebase', 'كم قراءة وكتابة اليوم من المجاني (٥٠ ألف قراءة و٢٠ ألف كتابة)', () => push(context, const FirebaseUsageScreen())),
             _devHead(context, 'أخرى'),
-            _row(context, Icons.link_rounded, 'رابط الدفع لتصميم الكتاب', Store.i.payLink.isEmpty ? 'لم يُضف بعد: زر الدفع يفتح المعاينة' : Store.i.payLink, () {
+            _trow(context, 'أخرى', Icons.link_rounded, 'رابط الدفع لتصميم الكتاب', Store.i.payLink.isEmpty ? 'لم يُضف بعد: زر الدفع يفتح المعاينة' : Store.i.payLink, () {
               final t = TextEditingController(text: Store.i.payLink);
               showDialog(
                 context: context,
@@ -626,7 +692,7 @@ class DeveloperHub extends StatelessWidget {
                 ),
               );
             }),
-            _row(context, Icons.save_alt_rounded, 'نسخة احتياطية لتعديلاتي', 'ملف فيه كل ما حرّرته وأظهرته وأخفيته ووثّقته ورتّبته', () async {
+            _trow(context, 'أخرى', Icons.save_alt_rounded, 'نسخة احتياطية لتعديلاتي', 'ملف فيه كل ما حرّرته وأظهرته وأخفيته ووثّقته ورتّبته', () async {
               final text = const JsonEncoder.withIndent(' ').convert(Store.i.devBackup());
               final day = DateTime.now().toIso8601String().substring(0, 10);
               try {

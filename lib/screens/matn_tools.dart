@@ -60,7 +60,7 @@ class MemoryMapScreen extends StatelessWidget {
     final s = Store.i.stateOf(matn.id, v);
     final c = s == 2 ? green : (s == 1 ? yellow : C.line(context));
     return InkWell(
-      onTap: () => showModalBottomSheet(
+      onTap: () => showGlassSheet(
         context: context,
         showDragHandle: true,
         builder: (_) => Padding(

@@ -523,7 +523,7 @@ class _PoemScreenState extends State<PoemScreen> {
       );
 
   void _verseActions(BuildContext context, List<String> line) {
-    showModalBottomSheet(
+    showGlassSheet(
       context: context,
       showDragHandle: true,
       builder: (c) => SafeArea(
@@ -714,7 +714,7 @@ class _PoemScreenState extends State<PoemScreen> {
 
   void _note(BuildContext context) {
     final c = TextEditingController(text: Store.i.noteOf(p.id));
-    showModalBottomSheet(
+    showGlassSheet(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
@@ -746,7 +746,7 @@ class _PoemScreenState extends State<PoemScreen> {
   }
 
   void _font(BuildContext context) {
-    showModalBottomSheet(
+    showGlassSheet(
       context: context,
       showDragHandle: true,
       builder: (c) => ListenableBuilder(
@@ -775,7 +775,7 @@ class _PoemScreenState extends State<PoemScreen> {
 
 /// يعرض لكل بيت زرّ «اشرح البيت» يطلب الشرح من الذكاء الاصطناعي (فايربيس).
 void explainSheet(BuildContext context, Poem p) {
-  showModalBottomSheet(
+  showGlassSheet(
     context: context,
     isScrollControlled: true,
     builder: (b) => SafeArea(
@@ -856,7 +856,7 @@ class _ExplainRowState extends State<_ExplainRow> {
 }
 
 void _soon(BuildContext context, String text) {
-  showModalBottomSheet(
+  showGlassSheet(
     context: context,
     showDragHandle: true,
     builder: (_) => Padding(
@@ -872,7 +872,7 @@ void suggest(BuildContext context, String start, {int? poem}) {
   final text = TextEditingController();
   final poet = TextEditingController();
   var sending = false;
-  showModalBottomSheet(
+  showGlassSheet(
     context: context,
     showDragHandle: true,
     isScrollControlled: true,
@@ -957,7 +957,7 @@ void suggest(BuildContext context, String start, {int? poem}) {
 }
 
 void collectionSheet(BuildContext context, Poem p) {
-  showModalBottomSheet(
+  showGlassSheet(
     context: context,
     showDragHandle: true,
     isScrollControlled: true,

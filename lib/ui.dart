@@ -1,3 +1,5 @@
+import 'dart:ui' show ImageFilter;
+
 import 'package:flutter/cupertino.dart' show CupertinoPageTransitionsBuilder;
 import 'package:flutter/material.dart';
 
@@ -66,6 +68,50 @@ ThemeData buildTheme(Brightness b) {
       titleTextStyle: TextStyle(fontFamily: uiFont, fontSize: 21, fontWeight: FontWeight.w700, color: ink),
     ),
     textTheme: Typography.material2021().black.apply(fontFamily: uiFont, bodyColor: ink, displayColor: ink),
+    // firmer buttons across the app: a clear weight, a full height, rounded like the cards
+    filledButtonTheme: FilledButtonThemeData(
+      style: FilledButton.styleFrom(
+        minimumSize: const Size(48, 48),
+        textStyle: const TextStyle(fontFamily: uiFont, fontSize: 15.5, fontWeight: FontWeight.w700),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        elevation: 0,
+      ).copyWith(
+        shadowColor: WidgetStatePropertyAll(accent.withValues(alpha: 0.35)),
+        elevation: const WidgetStatePropertyAll(2),
+      ),
+    ),
+    outlinedButtonTheme: OutlinedButtonThemeData(
+      style: OutlinedButton.styleFrom(
+        minimumSize: const Size(48, 46),
+        foregroundColor: accent,
+        textStyle: const TextStyle(fontFamily: uiFont, fontSize: 15, fontWeight: FontWeight.w700),
+        side: BorderSide(color: accent.withValues(alpha: 0.55), width: 1.4),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        backgroundColor: accent.withValues(alpha: dark ? 0.10 : 0.05),
+      ),
+    ),
+    textButtonTheme: TextButtonThemeData(
+      style: TextButton.styleFrom(textStyle: const TextStyle(fontFamily: uiFont, fontSize: 15, fontWeight: FontWeight.w700)),
+    ),
+    // the menus that open from «⋮» and «☰»: a light glass-like card, rounded and lifted
+    popupMenuTheme: PopupMenuThemeData(
+      color: (dark ? const Color(0xFF2A2621) : Colors.white).withValues(alpha: 0.94),
+      surfaceTintColor: Colors.transparent,
+      elevation: 10,
+      shadowColor: Colors.black38,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20), side: BorderSide(color: ink.withValues(alpha: 0.08))),
+      textStyle: TextStyle(fontFamily: uiFont, fontSize: 15.5, color: ink),
+    ),
+    bottomSheetTheme: BottomSheetThemeData(
+      surfaceTintColor: Colors.transparent,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(30))),
+      modalBarrierColor: Colors.black.withValues(alpha: 0.28),
+      clipBehavior: Clip.antiAlias,
+    ),
+    dialogTheme: DialogThemeData(
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+    ),
     snackBarTheme: SnackBarThemeData(
       behavior: SnackBarBehavior.floating,
       backgroundColor: dark ? const Color(0xFF2F6B4F) : const Color(0xFF2F6B4F),
@@ -500,6 +546,72 @@ class _KeyboardAwayState extends State<KeyboardAway> {
         behavior: HitTestBehavior.translucent,
         onTap: _away,
         child: widget.child,
+      ),
+    );
+  }
+}
+
+
+/// A sheet that rises from the bottom like the new iPhone's: frosted glass that lets the page show
+/// faintly behind it, with the small handle on top. Takes the same arguments as [showModalBottomSheet].
+Future<T?> showGlassSheet<T>({
+  required BuildContext context,
+  required WidgetBuilder builder,
+  bool isScrollControlled = false,
+  bool showDragHandle = false,
+  bool useSafeArea = false,
+  bool isDismissible = true,
+  bool enableDrag = true,
+  BoxConstraints? constraints,
+  Color? backgroundColor,
+}) {
+  return showModalBottomSheet<T>(
+    context: context,
+    isScrollControlled: isScrollControlled,
+    useSafeArea: useSafeArea,
+    isDismissible: isDismissible,
+    enableDrag: enableDrag,
+    constraints: constraints,
+    backgroundColor: Colors.transparent,
+    elevation: 0,
+    builder: (c) => GlassPanel(handle: showDragHandle, tint: backgroundColor, child: builder(c)),
+  );
+}
+
+class GlassPanel extends StatelessWidget {
+  final Widget child;
+  final bool handle;
+  final Color? tint;
+  const GlassPanel({super.key, required this.child, this.handle = false, this.tint});
+  @override
+  Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final base = tint ?? (dark ? const Color(0xFF221F1B) : const Color(0xFFFBF8F3));
+    return ClipRRect(
+      borderRadius: const BorderRadius.vertical(top: Radius.circular(30)),
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 22, sigmaY: 22),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: base.withValues(alpha: dark ? 0.86 : 0.84),
+            border: Border(top: BorderSide(color: Colors.white.withValues(alpha: dark ? 0.12 : 0.7), width: 1)),
+          ),
+          child: Material(
+            type: MaterialType.transparency,
+            child: Stack(children: [
+              Padding(padding: EdgeInsets.only(top: handle ? 26 : 0), child: child),
+              if (handle)
+                Positioned(
+                  top: 10,
+                  left: 0,
+                  right: 0,
+                  child: Center(
+                    child: Container(width: 40, height: 5, decoration: BoxDecoration(color: C.muted(context).withValues(alpha: 0.45), borderRadius: BorderRadius.circular(3))),
+                  ),
+                ),
+            ]),
+          ),
+        ),
       ),
     );
   }

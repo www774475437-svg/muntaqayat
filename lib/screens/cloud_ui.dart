@@ -95,7 +95,7 @@ String ago(dynamic ms) {
 /// Asks the reader to sign in with Google when a feature needs an account.
 Future<bool> needAccount(BuildContext context, [String why = '']) async {
   if (Cloud.i.signedIn) return true;
-  final go = await showModalBottomSheet<String>(
+  final go = await showGlassSheet<String>(
     context: context,
     showDragHandle: true,
     builder: (c) => Padding(
@@ -306,7 +306,7 @@ class MyAccount extends StatelessWidget {
       if (c.blocked.isNotEmpty) _row(context, Icons.block_rounded, 'المحجوبون', 'من حجبتهم: لا ترى ما يكتبون', () => push(context, const BlockedUsersScreen())),
       _row(context, Icons.graphic_eq_rounded, 'القرّاء', 'قصائد بإلقاء أسامة النهاري وأسامة الواعظ', () => push(context, const RecitersScreen())),
       if (Vault.backgrounds) _row(context, Icons.wallpaper_rounded, 'صورتي', 'صورة من جهازك تظهر في دائرتك وأعلى صفحتك', () => push(context, const MyBackgroundScreen())),
-      if (Cloud.i.isDev) _row(context, Icons.event_note_outlined, 'أبيات الأيام القادمة', 'راجع بيت اليوم لمئتَي يوم، وأبعد ما لا يناسب', () => push(context, const UpcomingDaysScreen())),
+      if (Cloud.i.isDev || Cloud.i.modCan('بيت اليوم')) _row(context, Icons.event_note_outlined, 'أبيات الأيام القادمة', 'راجع بيت اليوم لمئتَي يوم، وأبعد ما لا يناسب', () => push(context, const UpcomingDaysScreen())),
       if (Voices.available && Voices.reviewer) _row(context, Icons.mic_none_rounded, 'مراجعة الإلقاءات', 'ما أرسله القرّاء من إلقائهم وينتظر القبول', () => push(context, const VoiceReviewScreen())),
       if (Vault.backgrounds && Vault.reviewer) _row(context, Icons.image_search_outlined, 'مراجعة الصور', 'خلفيات القرّاء التي تنتظر القبول', () => push(context, const PendingBackgroundsScreen())),
       if (c.isStaff) _row(context, Icons.groups_2_outlined, 'رسائل المشرفين', 'حديث المطوّر والمشرفين فيما بينهم', () => push(context, const ModChatScreen())),
@@ -517,7 +517,7 @@ class _UserScreenState extends State<UserScreen> {
   Future<void> _pickTitles() async {
     final chosen = [..._titles];
     final custom = TextEditingController();
-    final saved = await showModalBottomSheet<List<String>>(
+    final saved = await showGlassSheet<List<String>>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
@@ -1751,7 +1751,7 @@ class _BubblesState extends State<_Bubbles> {
     final k = Cloud.i;
     final deleted = m.delNote.isNotEmpty;
     final pic = Pics.idIn(m.text) != null;
-    final act = await showModalBottomSheet<String>(
+    final act = await showGlassSheet<String>(
       context: context,
       showDragHandle: true,
       builder: (c) => SafeArea(
@@ -2005,7 +2005,7 @@ class QuickReplies extends StatelessWidget {
       );
     }
 
-    showModalBottomSheet<void>(
+    showGlassSheet<void>(
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
@@ -3808,7 +3808,7 @@ class _ModLogScreenState extends State<ModLogScreen> {
     final t = target('${x['key'] ?? ''}');
     final b = _json(x['b']), a = _json(x['a']);
     final undone = x['undone'] is Map ? x['undone'] as Map : null;
-    await showModalBottomSheet(
+    await showGlassSheet(
       context: context,
       isScrollControlled: true,
       builder: (sheet) => DraggableScrollableSheet(
@@ -4267,7 +4267,7 @@ class _DevReportsScreenState extends State<DevReportsScreen> {
       push(context, MemberScreen(uid: of, name: '${r['text'] ?? ''}'.split('\n').first, publicId: ''));
       return;
     }
-    showModalBottomSheet<void>(
+    showGlassSheet<void>(
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
@@ -4377,7 +4377,7 @@ class _DevReportsScreenState extends State<DevReportsScreen> {
           },
         );
 
-    showModalBottomSheet<void>(
+    showGlassSheet<void>(
       context: context,
       showDragHandle: true,
       isScrollControlled: true,

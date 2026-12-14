@@ -358,7 +358,7 @@ Widget shahidSharh(BuildContext context, Shahid x) => Column(crossAxisAlignment:
         child: TextButton.icon(
           icon: const Icon(Icons.menu_book_outlined, size: 18),
           label: Text(x.sharh.isNotEmpty ? 'شرح الأبيات (${Ar.num(x.sharh.length)})' : 'الشرح كاملاً'),
-          onPressed: () => showModalBottomSheet<void>(
+          onPressed: () => showGlassSheet<void>(
             context: context,
             isScrollControlled: true,
             showDragHandle: true,

@@ -315,7 +315,7 @@ class _MapScreenState extends State<MapScreen> {
   void _placesSheet() {
     final d = this.d!;
     final list = [for (final p in d.places) if ((by[p.id] ?? const []).isNotEmpty) p]..sort((a, b) => by[b.id]!.length.compareTo(by[a.id]!.length));
-    showModalBottomSheet<void>(
+    showGlassSheet<void>(
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
@@ -347,7 +347,7 @@ class _MapScreenState extends State<MapScreen> {
     final d = this.d!;
     final all = [for (final l in d.byPlace().entries) if (l.key.isNotEmpty) ...l.value];
     final ctlQ = TextEditingController();
-    final pick = await showModalBottomSheet<Poet>(
+    final pick = await showGlassSheet<Poet>(
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
@@ -430,7 +430,7 @@ class _MapScreenState extends State<MapScreen> {
 
   void _sheet(String title, List<Poet> list, {String? note}) {
     final sorted = [...list]..sort((a, b) => b.count.compareTo(a.count));
-    showModalBottomSheet<void>(
+    showGlassSheet<void>(
       context: context,
       showDragHandle: true,
       isScrollControlled: true,

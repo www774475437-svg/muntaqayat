@@ -402,7 +402,7 @@ class PieceMarks extends StatelessWidget {
 String _title(Poem p) => '${p.poet}: ${p.firstVerse.first}';
 
 /// The red marks of one piece: ready ones, or any word; shown to every reader the moment they are saved.
-Future<void> tagsSheet(BuildContext context, Poem p) => showModalBottomSheet(
+Future<void> tagsSheet(BuildContext context, Poem p) => showGlassSheet(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
@@ -417,7 +417,7 @@ Future<void> tagsSheet(BuildContext context, Poem p) => showModalBottomSheet(
     );
 
 /// The attribution mark of one piece.
-Future<void> statusSheet(BuildContext context, Poem p) => showModalBottomSheet(
+Future<void> statusSheet(BuildContext context, Poem p) => showGlassSheet(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,

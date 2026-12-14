@@ -1400,7 +1400,7 @@ class _ForumScreenState extends State<ForumScreen> {
 
   /// The three-lines menu: everyone this reader blocked, each with a button that lifts the block.
   void _blockedSheet(BuildContext context) {
-    showModalBottomSheet<void>(
+    showGlassSheet<void>(
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
@@ -1455,7 +1455,7 @@ class _ForumScreenState extends State<ForumScreen> {
   void _menu(BuildContext context, Doc m) {
     final mine = m['uid'] == Cloud.i.uid && Cloud.i.uid.isNotEmpty;
     final body = '${m['text'] ?? ''}'.isEmpty ? '${m['a'] ?? ''}\n${m['b'] ?? ''}'.trim() : '${m['text']}';
-    showModalBottomSheet<void>(
+    showGlassSheet<void>(
       context: context,
       showDragHandle: true,
       builder: (c) => SafeArea(
@@ -1933,7 +1933,7 @@ class _ForumListScreenState extends State<ForumListScreen> {
             ),
           ],
           TextButton(
-            onPressed: () => showModalBottomSheet<void>(
+            onPressed: () => showGlassSheet<void>(
               context: context,
               showDragHandle: true,
               builder: (c) => SafeArea(child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: staffTiles(context, c, m).skip(1).toList()))),
