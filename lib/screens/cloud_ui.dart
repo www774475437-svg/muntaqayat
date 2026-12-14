@@ -22,6 +22,7 @@ import 'majlis.dart';
 import 'majlis_plus.dart';
 import 'mutun.dart';
 import 'poem.dart';
+import 'chatinfo.dart';
 import 'qawafi.dart' show titlePresets, earlyTitle, bronze, MemberScreen, DraftsScreen, Monogram;
 import 'sharh.dart';
 import 'shawahid.dart' show ShahidPieceScreen;
@@ -1709,6 +1710,19 @@ List<_Msg> _thread(List<Doc> msgs, [List inbox = const []]) {
   return out;
 }
 
+/// A conversation's messages as its own page lists them.
+List<ChatItem> _chatItems(List<_Msg> t, String other) => [
+      for (final m in t)
+        if (m.delNote.isEmpty)
+          ChatItem(
+            name: m.staff ? (m.role == 'mod' ? 'المشرف' : 'المطوّر') : other,
+            text: Pics.idIn(m.text) != null ? '' : m.text,
+            pic: Pics.idIn(m.text) ?? '',
+            at: m.at,
+            forwarded: (m.doc?['tod'] as List? ?? const []).isNotEmpty && !m.staff,
+          ),
+    ];
+
 String _short(String t) {
   final x = Pics.idIn(t) != null ? 'صورة' : t.replaceAll('\n', ' ').trim();
   return x.length > 90 ? '${x.substring(0, 90)}…' : x;
@@ -1725,7 +1739,10 @@ class _Bubbles extends StatefulWidget {
 
   /// After a message was rewritten, deleted or passed on: the page draws itself again.
   final VoidCallback? onChanged;
-  const _Bubbles(this.items, {this.dev = false, this.onReply, this.onChanged});
+
+  /// Which conversation this is, and what it is called: kept with what the reader saves from it.
+  final String chat, title;
+  const _Bubbles(this.items, {this.dev = false, this.onReply, this.onChanged, this.chat = 'dm', this.title = 'الرسائل'});
   @override
   State<_Bubbles> createState() => _BubblesState();
 }
@@ -1759,15 +1776,20 @@ class _BubblesState extends State<_Bubbles> {
     final k = Cloud.i;
     final deleted = m.delNote.isNotEmpty;
     final pic = Pics.idIn(m.text) != null;
+    final can = _canAct(m);
+    final item = ChatItem(name: m.staff ? (m.role == 'mod' ? 'المشرف' : 'المطوّر') : widget.title, text: pic ? '' : m.text, pic: Pics.idIn(m.text) ?? '', at: m.at);
+    final kept = await SavedMsgs.has(widget.chat, item);
+    if (!mounted) return;
     final act = await showGlassSheet<String>(
       context: context,
       showDragHandle: true,
       builder: (c) => SafeArea(
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          if (deleted) ListTile(leading: const Icon(Icons.restore_rounded), title: const Text('أرجِع الرسالة'), onTap: () => Navigator.pop(c, 'undo')),
-          if (!deleted && !pic) ListTile(leading: const Icon(Icons.edit_outlined), title: const Text('تعديل'), onTap: () => Navigator.pop(c, 'edit')),
-          if (!deleted) ListTile(leading: const Icon(Icons.delete_outline_rounded, color: Color(0xFFB3261E)), title: const Text('حذف', style: TextStyle(color: Color(0xFFB3261E))), onTap: () => Navigator.pop(c, 'del')),
-          if (!deleted && widget.dev && !k.isDev && m.doc!['pv'] != true)
+          if (!deleted) ListTile(leading: Icon(kept ? Icons.bookmark_remove_outlined : Icons.bookmark_add_outlined), title: Text(kept ? 'أزلها من المحفوظات' : 'احفظ'), onTap: () => Navigator.pop(c, 'save')),
+          if (deleted && can) ListTile(leading: const Icon(Icons.restore_rounded), title: const Text('أرجِع الرسالة'), onTap: () => Navigator.pop(c, 'undo')),
+          if (!deleted && !pic && can) ListTile(leading: const Icon(Icons.edit_outlined), title: const Text('تعديل'), onTap: () => Navigator.pop(c, 'edit')),
+          if (!deleted && can) ListTile(leading: const Icon(Icons.delete_outline_rounded, color: Color(0xFFB3261E)), title: const Text('حذف', style: TextStyle(color: Color(0xFFB3261E))), onTap: () => Navigator.pop(c, 'del')),
+          if (!deleted && can && widget.dev && !k.isDev && m.doc!['pv'] != true)
             ListTile(leading: const Icon(Icons.forward_to_inbox_outlined), title: const Text('حوِّلها إلى المطوّر'), onTap: () => Navigator.pop(c, 'up')),
           if (!deleted) ListTile(leading: const Icon(Icons.copy_rounded), title: const Text('نسخ'), onTap: () => Navigator.pop(c, 'copy')),
         ]),
@@ -1775,6 +1797,10 @@ class _BubblesState extends State<_Bubbles> {
     );
     if (act == null || !mounted) return;
     var ok = true;
+    if (act == 'save') {
+      await saveMessage(context, widget.chat, widget.title, item);
+      return;
+    }
     if (act == 'copy') {
       await Clipboard.setData(ClipboardData(text: m.text));
       if (mounted) toast(context, 'نُسخت');
@@ -1837,7 +1863,7 @@ class _BubblesState extends State<_Bubbles> {
               alignment: mine ? AlignmentDirectional.centerStart : AlignmentDirectional.centerEnd,
               child: Column(crossAxisAlignment: mine ? CrossAxisAlignment.start : CrossAxisAlignment.end, mainAxisSize: MainAxisSize.min, children: [
                 GestureDetector(
-                  onLongPress: _canAct(m) ? () => _menu(m) : null,
+                  onLongPress: m.doc == null && m.delNote.isEmpty ? null : () => _menu(m),
                   child: Opacity(
                     opacity: m.delNote.isNotEmpty ? 0.55 : 1,
                     child: AnimatedContainer(
@@ -1868,7 +1894,7 @@ class _BubblesState extends State<_Bubbles> {
                     if (Pics.idIn(m.text) != null)
                       SizedBox(width: 240, child: PicView(Pics.idIn(m.text)!))
                     else
-                      SelectableText(m.text, style: TextStyle(fontSize: 16.5, height: 1.6, color: mine ? Colors.white : C.ink(context))),
+                      LinkText(m.text, style: TextStyle(fontSize: 16.5, height: 1.6, color: mine ? Colors.white : C.ink(context)), linkColor: mine ? Colors.white : null),
                     Text(ago(m.at), style: TextStyle(fontSize: 11, color: mine ? Colors.white70 : C.muted(context))),
                   ]),
                 ))),
@@ -2160,7 +2186,12 @@ class _MessageDevScreenState extends State<MessageDevScreen> {
           final left = k.messagesLeft < 0 ? 0 : k.messagesLeft;
           final inbox = pv ? const [] : (k.grants['inbox'] as List? ?? []);
           return Scaffold(
-            appBar: AppBar(title: Text(pv ? 'راسل المطوّر شخصياً' : 'راسلنا'), actions: [
+            appBar: AppBar(
+                title: InkWell(
+                  onTap: () => push(context, ChatInfoScreen(title: pv ? 'المطوّر شخصياً' : 'راسلنا', chat: pv ? 'me:pv' : 'me', items: _chatItems(_thread(msgs ?? const [], inbox), k.name))),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [Flexible(child: Text(pv ? 'راسل المطوّر شخصياً' : 'راسلنا')), const SizedBox(width: 4), const Icon(Icons.info_outline_rounded, size: 18)]),
+                ),
+                actions: [
               IconButton(tooltip: 'تحديث', onPressed: _load, icon: const Icon(Icons.refresh_rounded)),
               if (!pv)
                 PopupMenuButton<int>(
@@ -2197,7 +2228,7 @@ class _MessageDevScreenState extends State<MessageDevScreen> {
                         ? const Center(child: CircularProgressIndicator())
                         : msgs!.isEmpty && inbox.isEmpty
                             ? const EmptyNote(Icons.forum_outlined, 'لا رسائل بعد. اكتب رسالتك في الأسفل.')
-                            : _Bubbles(_thread(msgs!, inbox), onReply: (q) => setState(() => re = q), onChanged: () => setState(() {})),
+                            : _Bubbles(_thread(msgs!, inbox), onReply: (q) => setState(() => re = q), onChanged: () => setState(() {}), chat: pv ? 'me:pv' : 'me', title: pv ? 'المطوّر شخصياً' : 'راسلنا'),
               ),
               if (re.isNotEmpty) _ReplyingTo(re, () => setState(() => re = '')),
               _ChatInput(ctl: c, busy: busy, hint: pv ? 'اكتب رسالتك للمطوّر' : 'اكتب رسالتك', onSend: _send, onPic: k.signedIn && !k.isDev ? _sendPic : null),
@@ -2916,10 +2947,13 @@ class _DevChatScreenState extends State<DevChatScreen> {
   @override
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(
-          title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(name),
-            Text('رقمه: $publicId', style: TextStyle(fontSize: 12.5, color: C.muted(context))),
-          ]),
+          title: InkWell(
+            onTap: () => push(context, ChatInfoScreen(title: name, chat: 'dm:$publicId', items: _chatItems(_thread(msgs, inbox), name))),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(mainAxisSize: MainAxisSize.min, children: [Flexible(child: Text(name, overflow: TextOverflow.ellipsis)), const SizedBox(width: 4), const Icon(Icons.info_outline_rounded, size: 17)]),
+              Text('رقمه: $publicId', style: TextStyle(fontSize: 12.5, color: C.muted(context))),
+            ]),
+          ),
           actions: [
             if (Cloud.i.isDev && msgs.isNotEmpty && !pv) IconButton(tooltip: 'حوِّل إلى مشرف', onPressed: _forward, icon: const Icon(Icons.forward_to_inbox_outlined)),
             if (Cloud.i.isDev && (user != null || msgs.isNotEmpty))
@@ -3002,7 +3036,7 @@ class _DevChatScreenState extends State<DevChatScreen> {
           Expanded(
             child: msgs.isEmpty && inbox.isEmpty
                 ? const EmptyNote(Icons.forum_outlined, 'اكتب له أول رسالة. تصله في «راسلنا».')
-                : _Bubbles(_thread(msgs, inbox), dev: true, onReply: msgs.isEmpty ? null : (q) => setState(() => re = q), onChanged: () => setState(() {})),
+                : _Bubbles(_thread(msgs, inbox), dev: true, onReply: msgs.isEmpty ? null : (q) => setState(() => re = q), onChanged: () => setState(() {}), chat: 'dm:$publicId', title: name),
           ),
           if (_seenLine.isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: 2), child: Text(_seenLine, style: TextStyle(fontSize: 12.5, color: C.muted(context)))),
           if (re.isNotEmpty) _ReplyingTo(re, () => setState(() => re = '')),

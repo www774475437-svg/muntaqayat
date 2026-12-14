@@ -14,6 +14,7 @@ import '../ui.dart';
 import 'cloud_ui.dart';
 import 'lists.dart';
 import 'pics.dart';
+import 'chatinfo.dart';
 import 'qawafi.dart' show MiniTitles, Monogram;
 
 // «المنتدى»: one page where the developer talks with the members and they with one another.
@@ -1101,8 +1102,16 @@ class _ForumScreenState extends State<ForumScreen> {
         listenable: Listenable.merge([f, Cloud.i, Store.i]),
         builder: (context, _) => Scaffold(
           appBar: AppBar(
-            title: Row(mainAxisSize: MainAxisSize.min, children: [
+            title: InkWell(
+              // the forum's own page: links, pictures, files, what was passed on, and what you kept
+              onTap: () => Navigator.of(context).push(MaterialPageRoute(
+                  builder: (_) => ChatInfoScreen(title: 'المنتدى', chat: 'forum', items: [
+                        for (final m in f.messages) ChatItem(name: '${m['name'] ?? 'قارئ'}', text: '${m['text'] ?? ''}', at: ((m['at'] ?? 0) as num).toInt(), pic: '${m['pic'] ?? ''}'),
+                      ]))),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
               const Text('المنتدى'),
+              const SizedBox(width: 3),
+              const Icon(Icons.info_outline_rounded, size: 17),
               const SizedBox(width: 8),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
@@ -1110,6 +1119,7 @@ class _ForumScreenState extends State<ForumScreen> {
                 child: Text(f.open ? 'مفتوح' : 'مغلق', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: f.open ? forumRed : C.muted(context))),
               ),
             ]),
+            ),
             actions: [
               IconButton(
                 tooltip: 'ابحث في الرسائل',
@@ -1284,7 +1294,7 @@ class _ForumScreenState extends State<ForumScreen> {
                         ]),
                       ),
                     ),
-                  if ('${m['text'] ?? ''}'.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: Text('${m['text']}', style: TextStyle(fontSize: 15.5, height: 1.6, color: C.ink(context)))),
+                  if ('${m['text'] ?? ''}'.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: LinkText('${m['text']}', style: TextStyle(fontSize: 15.5, height: 1.6, color: C.ink(context)))),
                   const SizedBox(height: 3),
                   Row(mainAxisSize: MainAxisSize.min, children: [
                     Text(ago(m['at']), style: TextStyle(fontSize: 11, color: C.muted(context))),
@@ -1467,6 +1477,14 @@ class _ForumScreenState extends State<ForumScreen> {
               onTap: () {
                 Navigator.pop(c);
                 setState(() => reply = m);
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.bookmark_add_outlined),
+              title: const Text('احفظ / أزلها من المحفوظات'),
+              onTap: () {
+                Navigator.pop(c);
+                saveMessage(context, 'forum', 'المنتدى', ChatItem(name: '${m['name'] ?? 'قارئ'}', text: body, at: ((m['at'] ?? 0) as num).toInt(), pic: '${m['pic'] ?? ''}'));
               },
             ),
             ListTile(

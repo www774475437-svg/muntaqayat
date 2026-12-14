@@ -1,11 +1,14 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../data.dart';
 import '../services/cloud.dart';
 import '../ui.dart';
+import 'chatinfo.dart';
 import 'cloud_ui.dart' show ago, ModsScreen;
+import 'lists.dart' show push;
 import 'newstuff.dart' show RedLine;
 import 'pics.dart';
 
@@ -165,7 +168,9 @@ class _ModChatScreenState extends State<ModChatScreen> {
                                 final mine = m['uid'] == c.uid;
                                 return Align(
                                   alignment: mine ? AlignmentDirectional.centerStart : AlignmentDirectional.centerEnd,
-                                  child: Container(
+                                  child: GestureDetector(
+                                    onLongPress: () => _hold(context, m),
+                                    child: Container(
                                     constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.8),
                                     margin: const EdgeInsets.symmetric(vertical: 4),
                                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
@@ -185,7 +190,7 @@ class _ModChatScreenState extends State<ModChatScreen> {
                                           child: Text('${m['re']}', maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: C.muted(context))),
                                         ),
                                       if (m['pic'] != null) PicView('${m['pic']}'),
-                                      if ('${m['text'] ?? ''}'.isNotEmpty) SelectableText('${m['text']}', style: TextStyle(fontSize: 16, height: 1.6, color: C.ink(context))),
+                                      if ('${m['text'] ?? ''}'.isNotEmpty) LinkText('${m['text']}', style: TextStyle(fontSize: 16, height: 1.6, color: C.ink(context))),
                                       Row(mainAxisSize: MainAxisSize.min, children: [
                                         Text(ago(m['at']), style: TextStyle(fontSize: 11, color: C.muted(context))),
                                         const SizedBox(width: 12),
@@ -199,9 +204,38 @@ class _ModChatScreenState extends State<ModChatScreen> {
                                       ]),
                                     ]),
                                   ),
+                                  ),
                                 );
                               },
                             );
+  }
+
+  /// A long press on a message: keep it, copy it, or answer it.
+  Future<void> _hold(BuildContext context, Map m) async {
+    final item = ChatItem(name: '${m['name'] ?? 'مشرف'}', text: '${m['text'] ?? ''}', at: ((m['at'] ?? 0) as num).toInt(), pic: '${m['pic'] ?? ''}');
+    final kept = await SavedMsgs.has('modchat', item);
+    if (!context.mounted) return;
+    final act = await showGlassSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (c) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          ListTile(leading: Icon(kept ? Icons.bookmark_remove_outlined : Icons.bookmark_add_outlined), title: Text(kept ? 'أزلها من المحفوظات' : 'احفظ'), onTap: () => Navigator.pop(c, 'save')),
+          ListTile(leading: const Icon(Icons.reply_rounded), title: const Text('ردّ'), onTap: () => Navigator.pop(c, 'reply')),
+          if (item.text.isNotEmpty) ListTile(leading: const Icon(Icons.copy_rounded), title: const Text('نسخ'), onTap: () => Navigator.pop(c, 'copy')),
+        ]),
+      ),
+    );
+    if (!context.mounted || act == null) return;
+    if (act == 'save') await saveMessage(context, 'modchat', 'رسائل المشرفين', item);
+    if (act == 'copy') {
+      await Clipboard.setData(ClipboardData(text: item.text));
+      if (context.mounted) toast(context, 'نُسخت');
+    }
+    if (act == 'reply') {
+      final x = item.text.replaceAll('\n', ' ').trim();
+      setState(() => re = '${item.name}: ${x.isEmpty ? 'صورة' : (x.length > 80 ? '${x.substring(0, 80)}…' : x)}');
+    }
   }
 
   Widget _closedCard(BuildContext context, String note) => Container(
@@ -304,7 +338,15 @@ class _ModChatScreenState extends State<ModChatScreen> {
         final open = data['open'] != false;
         final msgs = <Map>[for (final m in data['msgs'] as List? ?? []) if (m is Map) m].reversed.toList();
         return Scaffold(
-          appBar: AppBar(title: const Text('رسائل المشرفين'), actions: [
+          appBar: AppBar(
+              title: InkWell(
+                // the room's own page: its links, pictures, files, what was passed on, and what you kept
+                onTap: () => push(context, ChatInfoScreen(title: 'رسائل المشرفين', chat: 'modchat', items: [
+                  for (final m in msgs.reversed) ChatItem(name: '${m['name'] ?? 'مشرف'}', text: '${m['text'] ?? ''}', at: ((m['at'] ?? 0) as num).toInt(), pic: '${m['pic'] ?? ''}'),
+                ])),
+                child: const Row(mainAxisSize: MainAxisSize.min, children: [Text('رسائل المشرفين'), SizedBox(width: 4), Icon(Icons.info_outline_rounded, size: 18)]),
+              ),
+              actions: [
             if (c.isDev)
               TextButton.icon(
                 onPressed: () async {
