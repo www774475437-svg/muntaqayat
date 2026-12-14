@@ -99,7 +99,7 @@ class BrowseScreen extends StatelessWidget {
         ),
         const ErasWheel(),
         const ArudBanner(),
-        if (Store.i.feature('map')) const MapBanner(),
+        const MapBanner(),
         const SectionTitle('مختارات'),
         if (Store.i.developer || Cloud.i.modCan('ترتيب الأزرار'))
           Padding(
