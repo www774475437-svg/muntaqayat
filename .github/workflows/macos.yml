@@ -37,7 +37,8 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Version
-        run: echo "MAC_VER=$(grep '^version:' pubspec.yaml | sed -E 's/version: ([0-9.]+).*/\1/')" >> $GITHUB_ENV
+        run: |
+          echo "MAC_VER=$(grep '^version:' pubspec.yaml | sed -E 's/version: ([0-9.]+).*/\1/')" >> $GITHUB_ENV
 
       - name: Installer certificate (made once; the key is kept encrypted)
         run: |
