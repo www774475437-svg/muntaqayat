@@ -1011,6 +1011,10 @@ class Store extends ChangeNotifier {
     }
   }
 
+  /// Where a piece stands in the developer's review: '' not reviewed yet, 'ok' trusted, or 'doubt|<why>'.
+  /// Readers never see this; it sorts the lists at the top of a poet's page for the developer and his supervisors.
+  String reviewOf(Poem p) => '${edits['rv:${p.fromShahid ? 's${p.shahidId}' : 'p${p.id}'}']?['poet'] ?? ''}';
+
   /// «تحرير المنظومة»: the edit of a whole poem for memorizing, as [Matn.pack] wrote it.
   void setMatnEdit(String id, Map<String, dynamic>? edit) {
     if (edit == null) {

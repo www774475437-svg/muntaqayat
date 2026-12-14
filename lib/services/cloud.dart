@@ -1906,6 +1906,13 @@ class Cloud extends ChangeNotifier {
     }
   }
 
+  /// Who sorts a poet's pieces into «موثوق» and «مشكوك فيه».
+  bool get canReview => modCan('مراجعة القصائد');
+
+  /// Marks a piece trusted ('ok'), doubtful ('doubt|why') or not reviewed ('').
+  Future<bool> setReview(Poem p, String state) =>
+      setEdit('rv:${p.fromShahid ? 's${p.shahidId}' : 'p${p.id}'}', poet: state.isEmpty ? null : state, lines: state.isEmpty ? null : const [], note: p.firstVerse.join(' … '));
+
   /// Who may write the hard words of a verse and how it is read on its meter.
   bool get canVerseNotes => modCan('تحرير') || modCan('غريب الألفاظ');
 

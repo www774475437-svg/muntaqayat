@@ -153,6 +153,7 @@ class _PoetScreenState extends State<PoetScreen> {
             ),
           ]),
         ),
+        if (Cloud.i.canReview) _reviewBar(context),
         const SizedBox(height: 18),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -271,6 +272,46 @@ class _PoetScreenState extends State<PoetScreen> {
         else
           TwoColumns(poems: poems, onTap: (p) => openPoem(context, p)),
       ]),
+    );
+  }
+
+  static const _doubts = ['بذاءة', 'عُري أو غزل فاحش', 'كفر أو مخالفة للعقيدة', 'هجاء وسبّ', 'نسبته غير ثابتة', 'خطأ في النص', 'مخالفة لسياستنا'];
+
+  /// Seen by the developer and whoever he gave «مراجعة القصائد»: the poet's pieces sorted by review.
+  /// A reader sees every piece as an ordinary one.
+  Widget _reviewBar(BuildContext context) {
+    final mine = [for (final p in [...Library.all, ...Library.shownPieces]) if (p.poet == name) p];
+    bool gone(Poem p) => p.allGone;
+    final groups = <String, List<Poem>>{
+      'غير مراجَع': [for (final p in mine) if (!gone(p) && Store.i.reviewOf(p).isEmpty) p],
+      'موثوق': [for (final p in mine) if (!gone(p) && Store.i.reviewOf(p) == 'ok') p],
+      'مشكوك فيه': [for (final p in mine) if (!gone(p) && Store.i.reviewOf(p).startsWith('doubt')) p],
+      'المخفي': [for (final p in mine) if (gone(p)) p],
+    };
+    const colors = {'غير مراجَع': Color(0xFFB7791F), 'موثوق': Color(0xFF2F6B4F), 'مشكوك فيه': Color(0xFFB3261E), 'المخفي': Color(0xFF6B6B6B)};
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
+      child: Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(color: C.card(context), borderRadius: BorderRadius.circular(20), border: Border.all(color: C.line(context))),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Icon(Icons.fact_check_outlined, size: 19, color: C.accent(context)),
+            const SizedBox(width: 6),
+            Expanded(child: Text('المراجعة (لا يراها القرّاء)', style: TextStyle(fontWeight: FontWeight.w800, color: C.ink(context)))),
+          ]),
+          const SizedBox(height: 8),
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            for (final g in groups.entries)
+              ActionChip(
+                backgroundColor: colors[g.key]!.withValues(alpha: 0.10),
+                side: BorderSide(color: colors[g.key]!.withValues(alpha: 0.45)),
+                label: Text('${g.key} ${Ar.num(g.value.length)}', style: TextStyle(fontWeight: FontWeight.w700, color: colors[g.key])),
+                onPressed: g.value.isEmpty ? null : () => push(context, ReviewListScreen(poet: name, title: g.key)),
+              ),
+          ]),
+        ]),
+      ),
     );
   }
 
@@ -690,6 +731,89 @@ class _DiwanPickState extends State<DiwanPickScreen> {
                       ),
               ),
             ]),
+          );
+        },
+      );
+}
+
+
+/// One of a poet's review lists, with the choices beside each piece: trusted, doubtful (with why), not reviewed.
+class ReviewListScreen extends StatelessWidget {
+  final String poet, title;
+  const ReviewListScreen({super.key, required this.poet, required this.title});
+
+  bool _in(Poem p) {
+    final r = Store.i.reviewOf(p);
+    return switch (title) {
+      'المخفي' => p.allGone,
+      'موثوق' => !p.allGone && r == 'ok',
+      'مشكوك فيه' => !p.allGone && r.startsWith('doubt'),
+      _ => !p.allGone && r.isEmpty,
+    };
+  }
+
+  Future<void> _set(BuildContext context, Poem p, String state) async {
+    final ok = await Cloud.i.setReview(p, state);
+    if (context.mounted) toast(context, ok ? 'حُفظ' : 'تعذّر الحفظ. تحقّق من الإنترنت.');
+  }
+
+  Future<void> _doubt(BuildContext context, Poem p) async {
+    final other = TextEditingController();
+    final why = await showGlassSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (c) => Padding(
+        padding: EdgeInsets.fromLTRB(18, 0, 18, MediaQuery.viewInsetsOf(c).bottom + 20),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text('لماذا هي مشكوك فيها؟', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: C.ink(c))),
+          const SizedBox(height: 10),
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            for (final d in _PoetScreenState._doubts) ActionChip(label: Text(d), onPressed: () => Navigator.pop(c, d)),
+          ]),
+          const SizedBox(height: 10),
+          Row(children: [
+            Expanded(child: TextField(controller: other, decoration: const InputDecoration(hintText: 'سبب آخر تكتبه'))),
+            IconButton.filled(onPressed: () => Navigator.pop(c, other.text.trim()), icon: const Icon(Icons.check_rounded)),
+          ]),
+        ]),
+      ),
+    );
+    if (why != null && why.isNotEmpty && context.mounted) await _set(context, p, 'doubt|$why');
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: Store.i,
+        builder: (context, _) {
+          final list = [for (final p in [...Library.all, ...Library.shownPieces]) if (p.poet == poet && _in(p)) p];
+          return Scaffold(
+            appBar: AppBar(title: Text('$title · ${Ar.num(list.length)}')),
+            body: list.isEmpty
+                ? const EmptyNote(Icons.inbox_outlined, 'لا شيء في هذه القائمة.')
+                : ListView(padding: pagePad(context, const EdgeInsets.fromLTRB(16, 0, 16, 140)), children: [
+                    for (final p in list)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: SoftCard(
+                          padding: const EdgeInsets.fromLTRB(14, 10, 14, 8),
+                          onTap: () => openPoem(context, p),
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            VerseLines(p.firstVerse, size: 18),
+                            Text('${Ar.verses(p.lines.length)}${p.chapterName.isEmpty ? '' : ' · ${p.chapterName}'}', style: TextStyle(fontSize: 12.5, color: C.muted(context))),
+                            if (Store.i.reviewOf(p).startsWith('doubt|'))
+                              Text('السبب: ${Store.i.reviewOf(p).substring(6)}', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: Color(0xFFB3261E))),
+                            const SizedBox(height: 4),
+                            Wrap(spacing: 6, children: [
+                              if (title != 'موثوق') TextButton.icon(onPressed: () => _set(context, p, 'ok'), icon: const Icon(Icons.verified_outlined, size: 18), label: const Text('موثوق'), style: TextButton.styleFrom(foregroundColor: const Color(0xFF2F6B4F))),
+                              if (title != 'مشكوك فيه') TextButton.icon(onPressed: () => _doubt(context, p), icon: const Icon(Icons.report_gmailerrorred_rounded, size: 18), label: const Text('مشكوك فيه'), style: TextButton.styleFrom(foregroundColor: const Color(0xFFB3261E))),
+                              if (title == 'موثوق' || title == 'مشكوك فيه') TextButton.icon(onPressed: () => _set(context, p, ''), icon: const Icon(Icons.undo_rounded, size: 18), label: const Text('غير مراجَع')),
+                              TextButton.icon(onPressed: () => openPoem(context, p), icon: const Icon(Icons.open_in_new_rounded, size: 18), label: Text(title == 'المخفي' ? 'افتحها لإظهارها' : 'افتحها')),
+                            ]),
+                          ]),
+                        ),
+                      ),
+                  ]),
           );
         },
       );
