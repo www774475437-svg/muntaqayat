@@ -1,3 +1,8 @@
+import 'dart:io' show File;
+
+import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
+import 'package:path_provider/path_provider.dart';
+import 'screens/qasaid.dart';
 import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
@@ -33,6 +38,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Future.wait([Library.load(), Store.i.load(), LikeCounts.i.load()]);
   await IntroScreen.load();
+  if (storeShots) IntroScreen.needed = false;
   await Review.load();
   Review.applyPending();
   Library.refresh();
@@ -48,6 +54,39 @@ Future<void> main() async {
   // accepted recitations of readers (from the storage repository), and one of mine waiting to leave
   Future.delayed(const Duration(seconds: 9), Voices.i.load);
   Future.delayed(const Duration(seconds: 25), Voices.tick);
+  if (storeShots) Future.delayed(const Duration(seconds: 6), takeStoreShots);
+}
+
+/// The whole app's picture, for the store pictures the app draws of itself (built with SHOTS=1 only).
+final shotKey = GlobalKey();
+const storeShots = bool.fromEnvironment('SHOTS');
+
+Future<void> takeStoreShots() async {
+  final dir = await getApplicationDocumentsDirectory();
+  Future<void> snap(String name) async {
+    await Future.delayed(const Duration(seconds: 4));
+    final b = shotKey.currentContext?.findRenderObject();
+    if (b is! RenderRepaintBoundary) return;
+    final img = await b.toImage(pixelRatio: 2);
+    final data = await img.toByteData(format: ui.ImageByteFormat.png);
+    if (data == null) return;
+    await File('${dir.path}/shot_$name.png').writeAsBytes(data.buffer.asUint8List());
+    // ignore: avoid_print
+    print('SAVED $name');
+  }
+
+  final nav = navKey.currentState;
+  shellTab.value = 0;
+  await snap('1today');
+  shellTab.value = 1;
+  await snap('2browse');
+  nav?.push(MaterialPageRoute(builder: (_) => const QasaidScreen()));
+  await snap('3qasaid');
+  nav?.pop();
+  final p = Library.poems.firstWhere((x) => x.lines.length >= 5, orElse: () => Library.poems.first);
+  nav?.push(MaterialPageRoute(builder: (_) => PoemScreen(poem: p)));
+  await snap('4poem');
+  nav?.pop();
 }
 
 /// Shared between the shell and the laptop side panel.
@@ -68,7 +107,7 @@ class MuntaqayatApp extends StatelessWidget {
         navigatorKey: navKey,
         builder: (context, child) => ListenableBuilder(
           listenable: Cloud.i,
-          builder: (context, _) => Cloud.i.deviceBanned ? const BlockedScreen() : KeyboardAway(child: WideFrame(child: child!)),
+          builder: (context, _) => Cloud.i.deviceBanned ? const BlockedScreen() : RepaintBoundary(key: shotKey, child: KeyboardAway(child: WideFrame(child: child!))),
         ),
         locale: const Locale('ar'),
         supportedLocales: const [Locale('ar')],

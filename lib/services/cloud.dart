@@ -53,7 +53,7 @@ class Cloud extends ChangeNotifier {
   static String get signInLabel => onApple ? 'ادخل بحسابك' : 'ادخل بحساب جوجل';
 
   /// On an iPhone or iPad: «الدخول بحساب Apple» is offered beside Google.
-  static bool get onApple => !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
+  static bool get onApple => !kIsWeb && (defaultTargetPlatform == TargetPlatform.iOS || defaultTargetPlatform == TargetPlatform.macOS);
 
   bool ready = false;
   User? user;

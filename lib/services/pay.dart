@@ -22,7 +22,7 @@ class Pay extends ChangeNotifier {
   String error = '';
   StreamSubscription<List<PurchaseDetails>>? _sub;
 
-  bool get supported => !kIsWeb && (defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.iOS);
+  bool get supported => !kIsWeb && (defaultTargetPlatform == TargetPlatform.android || (defaultTargetPlatform == TargetPlatform.iOS || defaultTargetPlatform == TargetPlatform.macOS));
   String priceOf(String id) => products[id]?.price ?? '';
 
   /// Listens to the store from the start (a renewal or a purchase finished while the app was closed arrives here),
@@ -90,10 +90,10 @@ class Pay extends ChangeNotifier {
         final now = DateTime.now().millisecondsSinceEpoch;
         final at = int.tryParse(p.transactionDate ?? '') ?? now;
         // the App Store gives every month's renewal with its own date; Google Play gives only what is running now
-        final until = defaultTargetPlatform == TargetPlatform.iOS
+        final until = (defaultTargetPlatform == TargetPlatform.iOS || defaultTargetPlatform == TargetPlatform.macOS)
             ? at + days * 86400000
             : (p.status == PurchaseStatus.purchased ? now + days * 86400000 : now + 4 * 86400000);
-        await Cloud.i.setPaid(defaultTargetPlatform == TargetPlatform.iOS ? 'apple' : 'google', p.purchaseID ?? '', until, fresh: p.status == PurchaseStatus.purchased, plan: p.productID);
+        await Cloud.i.setPaid((defaultTargetPlatform == TargetPlatform.iOS || defaultTargetPlatform == TargetPlatform.macOS) ? 'apple' : 'google', p.purchaseID ?? '', until, fresh: p.status == PurchaseStatus.purchased, plan: p.productID);
       } else if (p.status == PurchaseStatus.error) {
         error = p.error?.message ?? 'تعذّر الدفع';
       }

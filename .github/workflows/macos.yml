@@ -1,0 +1,170 @@
+name: Build Mac
+
+# The Mac version (Intel and Apple chips): built, tried on the runner, signed and sent to the Mac App Store,
+# with its store pictures drawn by the app itself. Run by hand.
+on:
+  workflow_dispatch:
+    inputs:
+      upload:
+        description: 'Sign and send to the Mac App Store'
+        type: boolean
+        default: true
+      page:
+        description: 'Store page: none, prepare, submit'
+        type: string
+        default: 'prepare'
+      first:
+        description: 'First Mac version (no «what is new» text)'
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 120
+    env:
+      APPLE_TEAM_ID: 373H2CNKHF
+      ASC_KEY_ID: 2HD57BJA65
+      ASC_ISSUER_ID: cdd9bda3-fcc0-46af-904a-266cb39164c7
+      ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+      KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+      MAC_BUILD: ${{ github.run_number }}
+      BID: com.muntaqayat.muntaqayat
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Version
+        run: echo "MAC_VER=$(grep '^version:' pubspec.yaml | sed -E 's/version: ([0-9.]+).*/\1/')" >> $GITHUB_ENV
+
+      - name: Installer certificate (made once; the key is kept encrypted)
+        run: |
+          python3 -m pip install pyjwt cryptography pillow --break-system-packages -q || python3 -m pip install pyjwt cryptography pillow -q
+          if [ ! -f signing/mac_installer.cer ]; then
+            openssl genrsa -out "$RUNNER_TEMP/inst.key" 2048
+            openssl req -new -key "$RUNNER_TEMP/inst.key" -out "$RUNNER_TEMP/inst.csr" -subj "/CN=Muntaqayat Mac Installer/C=US"
+            python3 tool/mac_asc.py cert "$RUNNER_TEMP/inst.csr" signing/mac_installer.cer
+            openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -in "$RUNNER_TEMP/inst.key" -out signing/mac_installer.key.enc -pass env:KEY_PASSWORD
+            git config user.name "${{ github.repository_owner }}"
+            git config user.email "${{ github.repository_owner_id }}+${{ github.repository_owner }}@users.noreply.github.com"
+            git add signing/mac_installer.cer signing/mac_installer.key.enc
+            git commit -m "شهادة توقيع مثبّت نسخة الماك (المفتاح مشفّر) [skip ci]"
+            for i in 1 2 3; do git pull -q --rebase origin ${{ github.ref_name }} && git push -q origin HEAD:${{ github.ref_name }} && break; sleep 5; done
+          fi
+          python3 tool/mac_asc.py probe
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Create Mac project
+        run: |
+          flutter create --org com.muntaqayat --project-name muntaqayat --platforms macos .
+          python3 tool/patch_macos.py
+          D=macos/Runner/Assets.xcassets/AppIcon.appiconset
+          for n in 16 32 64 128 256 512 1024; do sips -z $n $n tool/launcher/main_icon.png --out $D/app_icon_$n.png >/dev/null; done
+
+      - run: flutter pub get
+
+      - name: Build (Intel and Apple chips together)
+        run: flutter build macos --release --build-name=$MAC_VER --build-number=$MAC_BUILD --dart-define=BUILD=$MAC_BUILD --dart-define=STORE=play
+
+      - name: Try the app on this Mac
+        run: |
+          cd build/macos/Build/Products/Release
+          APP="$PWD/$(ls -d *.app | head -1)"; echo "APP=$APP" >> $GITHUB_ENV
+          lipo -info "$APP/Contents/MacOS/"*
+          mkdir -p $GITHUB_WORKSPACE/shots
+          "$APP/Contents/MacOS/Muntaqayat" > $GITHUB_WORKSPACE/shots/run.log 2>&1 &
+          PID=$!
+          sleep 25; screencapture -x $GITHUB_WORKSPACE/shots/screen_25.png || true
+          kill -0 $PID && echo "still running after 25s" || echo "APP EXITED"
+          kill $PID || true
+          tail -60 $GITHUB_WORKSPACE/shots/run.log
+
+      - name: Sign and send to the Mac App Store
+        if: ${{ inputs.upload }}
+        run: |
+          K="$RUNNER_TEMP/ci.keychain-db"
+          security create-keychain -p ci "$K"; security set-keychain-settings -lut 21600 "$K"; security unlock-keychain -p ci "$K"
+          add() {
+            openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in "$1" -out "$RUNNER_TEMP/k.key" -pass env:KEY_PASSWORD
+            openssl x509 -inform DER -in "$2" -out "$RUNNER_TEMP/c.pem"
+            openssl pkcs12 -export -legacy -inkey "$RUNNER_TEMP/k.key" -in "$RUNNER_TEMP/c.pem" -out "$RUNNER_TEMP/c.p12" -passout pass:ci || \
+              openssl pkcs12 -export -inkey "$RUNNER_TEMP/k.key" -in "$RUNNER_TEMP/c.pem" -out "$RUNNER_TEMP/c.p12" -passout pass:ci
+            security import "$RUNNER_TEMP/c.p12" -P ci -A -k "$K"
+            rm -f "$RUNNER_TEMP/k.key"
+          }
+          git pull -q origin ${{ github.ref_name }} || true
+          add signing/ios_dist.key.enc signing/ios_dist.cer
+          add signing/mac_installer.key.enc signing/mac_installer.cer
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k ci "$K" > /dev/null
+          security list-keychains -d user -s "$K" login.keychain-db
+          security find-identity -v "$K"
+          SIGN=$(security find-identity -v -p codesigning "$K" | grep "Apple Distribution" | head -1 | awk '{print $2}')
+          INST=$(security find-identity -v "$K" | grep -E "Installer" | head -1 | sed -E 's/.*"(.*)".*/\1/')
+          echo "sign=$SIGN inst=$INST"
+          python3 -c "import json,os;e=os.environ;json.dump({'key_id':e['ASC_KEY_ID'],'issuer_id':e['ASC_ISSUER_ID'],'key':e['ASC_KEY_P8'],'in_house':False},open(os.path.join(e['RUNNER_TEMP'],'asc.json'),'w'))"
+          fastlane sigh --platform macos --api_key_path "$RUNNER_TEMP/asc.json" --app_identifier $BID \
+            --provisioning_name "Muntaqayat Mac Store" --force --output_path "$RUNNER_TEMP/pp"
+          rm -f "$RUNNER_TEMP/asc.json"
+          cp "$(ls "$RUNNER_TEMP"/pp/*.provisionprofile | head -1)" "$APP/Contents/embedded.provisionprofile"
+          python3 - <<'PY'
+          import plistlib, os
+          e = plistlib.load(open('macos/Runner/Release.entitlements', 'rb'))
+          t = os.environ['APPLE_TEAM_ID']
+          e['com.apple.application-identifier'] = t + '.' + os.environ['BID']
+          e['com.apple.developer.team-identifier'] = t
+          plistlib.dump(e, open(os.environ['RUNNER_TEMP'] + '/app.entitlements', 'wb'))
+          print(sorted(e))
+          PY
+          find "$APP/Contents/Frameworks" -depth \( -name "*.framework" -o -name "*.dylib" \) | while read f; do
+            codesign -f -s "$SIGN" --keychain "$K" "$f"
+          done
+          codesign -f -s "$SIGN" --keychain "$K" --entitlements "$RUNNER_TEMP/app.entitlements" "$APP"
+          codesign --verify --deep --strict "$APP" && echo "signature ok"
+          productbuild --component "$APP" /Applications --sign "$INST" --keychain "$K" "$RUNNER_TEMP/Muntaqayat.pkg"
+          mkdir -p ~/.appstoreconnect/private_keys
+          printf '%s\n' "$ASC_KEY_P8" > ~/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8
+          xcrun altool --validate-app -f "$RUNNER_TEMP/Muntaqayat.pkg" -t macos --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID" || true
+          xcrun altool --upload-app -f "$RUNNER_TEMP/Muntaqayat.pkg" -t macos --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID"
+          rm -rf ~/.appstoreconnect
+
+      - name: Store pictures (the app draws them itself)
+        if: ${{ inputs.page != 'none' }}
+        run: |
+          flutter build macos --release --build-name=$MAC_VER --build-number=$MAC_BUILD --dart-define=STORE=play --dart-define=SHOTS=1
+          APP="$PWD/build/macos/Build/Products/Release/Muntaqayat.app"
+          D=~/Library/Containers/com.muntaqayat.muntaqayat/Data/Documents
+          rm -f $D/shot_*.png
+          "$APP/Contents/MacOS/Muntaqayat" > shots/shots_run.log 2>&1 &
+          PID=$!
+          for i in $(seq 1 120); do [ "$(grep -c SAVED shots/shots_run.log)" -ge 4 ] && break; sleep 1; done
+          kill $PID || true
+          grep -E "SAVED" shots/shots_run.log || true
+          cp $D/shot_*.png shots/ || cp ~/Documents/shot_*.png shots/ || true
+          ls -la shots
+          python3 tool/mac_shots.py
+
+      - name: Keep the pictures on the mac-shots branch
+        if: always()
+        run: |
+          mkdir -p shots mac_store && cp -r mac_store shots/ || true
+          cd shots
+          git init -q -b mac-shots
+          git config user.name "${{ github.repository_owner }}"
+          git config user.email "${{ github.repository_owner_id }}+${{ github.repository_owner }}@users.noreply.github.com"
+          git add -A && git commit -q -m "صور نسخة الماك"
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" mac-shots
+
+      - name: Store page
+        if: ${{ inputs.page != 'none' }}
+        env:
+          DO: ${{ inputs.page }}
+          WAIT_MIN: '30'
+          MIN_BUILD: ${{ github.run_number }}
+          FIRST: ${{ inputs.first && '1' || '0' }}
+        run: python3 tool/mac_page.py

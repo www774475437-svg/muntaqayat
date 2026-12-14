@@ -22,9 +22,9 @@ const appStoreUrl = 'https://apps.apple.com/app/id$appStoreId';
 const playUrl = 'https://play.google.com/store/apps/details?id=com.muntaqayat.muntaqayat';
 
 /// Turns true once the app is public on Google Play; until then nothing sends a reader there.
-const playPublic = false;
+const playPublic = true;
 
-bool get onIPhone => !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
+bool get onIPhone => !kIsWeb && (defaultTargetPlatform == TargetPlatform.iOS || defaultTargetPlatform == TargetPlatform.macOS);
 bool get onAndroid => !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 bool get _playBuild => const String.fromEnvironment('STORE') == 'play';
 
