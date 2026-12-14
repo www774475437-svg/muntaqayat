@@ -51,6 +51,9 @@ class _PoetScreenState extends State<PoetScreen> {
   late String _name = widget.name;
   String get name => _name;
 
+  /// 0 = everything mixed, 1 = his poems, 2 = what the scholars cited of him; and how many show so far.
+  int tab = 0, limit = 40;
+
   /// The developer or a supervisor corrects the poet's name, era, year of death and a word about him;
   /// it changes on every page where he appears, for every reader.
   Future<void> _editInfo(BuildContext context, Poet? poet) async {
@@ -129,6 +132,27 @@ class _PoetScreenState extends State<PoetScreen> {
     final verses = poems.fold<int>(0, (s, p) => s + p.verseCount) + shown.fold<int>(0, (s, x) => s + x.lines.length);
     final follows = Store.i.follows(name);
     final chapters = <String>{for (final p in poems) p.chapterName};
+    // his poems (the book's selections and his diwans), and what the scholars cited of his verse
+    final mine = name == 'بلا نسبة' ? const <Poem>[] : [for (final p in Library.shownPieces) if (p.poet == name) p];
+    bool isCited(Poem p) => !(Library.shahidOf(p.shahidId)?.fromBook ?? true);
+    final qasaid = [...poems, for (final p in mine) if (!isCited(p)) p];
+    final cited = [for (final p in mine) if (isCited(p)) p];
+    // «الكل» mixes them: a cited verse after every few poems, so neither kind is buried
+    final mixed = <Poem>[];
+    for (var i = 0, c = 0; i < qasaid.length || c < cited.length;) {
+      for (var k = 0; k < 3 && i < qasaid.length; k++) {
+        mixed.add(qasaid[i++]);
+      }
+      if (c < cited.length) mixed.add(cited[c++]);
+    }
+    final tabs = [
+      (0, 'الكل', mixed.length, Icons.apps_rounded),
+      if (qasaid.isNotEmpty && cited.isNotEmpty) (1, 'القصائد', qasaid.length, Icons.menu_book_rounded),
+      if (qasaid.isNotEmpty && cited.isNotEmpty) (2, 'الشواهد', cited.length, Icons.format_quote_rounded),
+    ];
+    final now = tabs.length > 1 ? tab : 0;
+    final list = now == 1 ? qasaid : (now == 2 ? cited : mixed);
+    final part = list.take(limit).toList();
     return Scaffold(
       appBar: AppBar(actions: [
         IconButton(tooltip: 'قصائده بطاقات', onPressed: () => push(context, QasaidScreen(poet: name)), icon: const Icon(Icons.view_quilt_outlined)),
@@ -252,25 +276,75 @@ class _PoetScreenState extends State<PoetScreen> {
               ),
             ]),
           ),
-        const SectionTitle('مختاراته في الكتاب'),
-        if (poems.length > 2)
+        // Everything of his in one place: the whole, his poems alone, or what the scholars cited of him.
+        if (tabs.length > 1)
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+            padding: const EdgeInsets.fromLTRB(16, 6, 16, 4),
+            child: Container(
+              padding: const EdgeInsets.all(4),
+              decoration: BoxDecoration(color: C.soft(context), borderRadius: BorderRadius.circular(18)),
+              child: Row(children: [
+                for (final (i, t, n, ic) in tabs)
+                  Expanded(
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(14),
+                      onTap: () => setState(() {
+                        tab = i;
+                        limit = 40;
+                      }),
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 180),
+                        padding: const EdgeInsets.symmetric(vertical: 9),
+                        decoration: BoxDecoration(
+                          color: now == i ? C.card(context) : Colors.transparent,
+                          borderRadius: BorderRadius.circular(14),
+                          boxShadow: now == i ? [BoxShadow(color: Colors.black.withValues(alpha: 0.06), blurRadius: 8, offset: const Offset(0, 2))] : null,
+                        ),
+                        child: Column(children: [
+                          Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                            Icon(ic, size: 17, color: now == i ? C.accent(context) : C.muted(context)),
+                            const SizedBox(width: 5),
+                            Text(t, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: now == i ? C.accent(context) : C.muted(context))),
+                          ]),
+                          Text(Ar.num(n), style: TextStyle(fontSize: 12, color: C.muted(context))),
+                        ]),
+                      ),
+                    ),
+                  ),
+              ]),
+            ),
+          )
+        else
+          SectionTitle(cited.isNotEmpty && qasaid.isEmpty ? 'مما استشهد به العلماء من شعره' : 'شعره'),
+        if (list.length > 2)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
             child: Wrap(spacing: 8, children: [
               for (final (i, t) in const [(0, 'الأشهر أولاً'), (1, 'بالقافية'), (2, 'بالأبواب')])
                 ChoiceChip(label: Text(t), selected: order == i, onSelected: (_) => setState(() => order = i)),
             ]),
           ),
-        if (order == 1)
-          for (final r in {for (final p in poems) p.rhyme}) ...[
+        if (list.isEmpty)
+          const Padding(padding: EdgeInsets.all(30), child: EmptyNote(Icons.inbox_outlined, 'لا شيء هنا بعد.'))
+        else if (order == 1)
+          for (final r in {for (final p in part) p.rhyme}) ...[
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 6, 20, 8),
               child: Text(r.isEmpty ? 'بلا قافية مسجّلة' : 'قافية $r', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: C.accent(context))),
             ),
-            TwoColumns(poems: [for (final p in poems) if (p.rhyme == r) p], onTap: (p) => openPoem(context, p)),
+            TwoColumns(poems: [for (final p in part) if (p.rhyme == r) p], onTap: (p) => openPoem(context, p)),
           ]
         else
-          TwoColumns(poems: poems, onTap: (p) => openPoem(context, p)),
+          TwoColumns(poems: part, onTap: (p) => openPoem(context, p)),
+        if (list.length > limit)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+            child: OutlinedButton.icon(
+              onPressed: () => setState(() => limit += 60),
+              icon: const Icon(Icons.expand_more_rounded),
+              label: Text('أظهر المزيد (بقي ${Ar.num(list.length - limit)})'),
+            ),
+          ),
       ]),
     );
   }
