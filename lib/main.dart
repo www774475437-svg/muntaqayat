@@ -31,6 +31,7 @@ import 'screens/vault.dart' show Vault;
 import 'screens/voices.dart' show Voices, VoiceLink;
 import 'screens/recitals.dart' show Recitals, RecitalLink;
 import 'services/cloud.dart';
+import 'services/diwans.dart';
 import 'services/device.dart';
 import 'ui.dart';
 
@@ -41,8 +42,10 @@ Future<void> main() async {
   if (storeShots) IntroScreen.needed = false;
   await Review.load();
   Review.applyPending();
+  await Diwans.load();
   Library.refresh();
   runApp(const MuntaqayatApp());
+  Diwans.sync();
   Device.init();
   Cloud.i.init();
   Device.checkUpdate();

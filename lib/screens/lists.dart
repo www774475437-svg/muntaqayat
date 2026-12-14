@@ -280,8 +280,8 @@ class _PoetScreenState extends State<PoetScreen> {
   /// Seen by the developer and whoever he gave «مراجعة القصائد»: the poet's pieces sorted by review.
   /// A reader sees every piece as an ordinary one.
   Widget _reviewBar(BuildContext context) {
-    final mine = [for (final p in [...Library.all, ...Library.shownPieces]) if (p.poet == name) p];
-    bool gone(Poem p) => p.allGone;
+    final mine = ReviewListScreen.piecesOf(name);
+    bool gone(Poem p) => ReviewListScreen.isHidden(p);
     final groups = <String, List<Poem>>{
       'غير مراجَع': [for (final p in mine) if (!gone(p) && Store.i.reviewOf(p).isEmpty) p],
       'موثوق': [for (final p in mine) if (!gone(p) && Store.i.reviewOf(p) == 'ok') p],
@@ -742,14 +742,31 @@ class ReviewListScreen extends StatelessWidget {
   final String poet, title;
   const ReviewListScreen({super.key, required this.poet, required this.title});
 
+  /// Everything of the poet the reviewer sorts: what readers see, and what was put away.
+  static List<Poem> piecesOf(String poet) => [
+        for (final p in [...Library.all, ...Library.shownPieces]) if (p.poet == poet) p,
+        for (final x in Library.shawahid) if (x.pub && x.hidden && x.poet == poet) Poem.ofShahid(x),
+      ];
+
+  /// A piece of a whole diwan that the developer put away.
+  static bool _away(Poem p) => p.fromShahid && (Library.shahidOf(p.shahidId)?.pub ?? false) && Store.i.shHidden.contains(p.shahidId);
+  static bool _whole(Poem p) => p.fromShahid && (Library.shahidOf(p.shahidId)?.pub ?? false);
+  static bool isHidden(Poem p) => p.allGone || _away(p);
+
   bool _in(Poem p) {
     final r = Store.i.reviewOf(p);
+    final gone = isHidden(p);
     return switch (title) {
-      'المخفي' => p.allGone,
-      'موثوق' => !p.allGone && r == 'ok',
-      'مشكوك فيه' => !p.allGone && r.startsWith('doubt'),
-      _ => !p.allGone && r.isEmpty,
+      'المخفي' => gone,
+      'موثوق' => !gone && r == 'ok',
+      'مشكوك فيه' => !gone && r.startsWith('doubt'),
+      _ => !gone && r.isEmpty,
     };
+  }
+
+  Future<void> _show(BuildContext context, Poem p, bool on) async {
+    final ok = await Cloud.i.setShahid(p.shahidId, on ? 0 : -1);
+    if (context.mounted) toast(context, ok ? (on ? 'أُظهرت للقرّاء' : 'أُخفيت عن القرّاء') : 'تعذّر الحفظ. تحقّق من الإنترنت.');
   }
 
   Future<void> _set(BuildContext context, Poem p, String state) async {
@@ -786,7 +803,7 @@ class ReviewListScreen extends StatelessWidget {
   Widget build(BuildContext context) => ListenableBuilder(
         listenable: Store.i,
         builder: (context, _) {
-          final list = [for (final p in [...Library.all, ...Library.shownPieces]) if (p.poet == poet && _in(p)) p];
+          final list = [for (final p in piecesOf(poet)) if (_in(p)) p];
           return Scaffold(
             appBar: AppBar(title: Text('$title · ${Ar.num(list.length)}')),
             body: list.isEmpty
@@ -799,6 +816,7 @@ class ReviewListScreen extends StatelessWidget {
                           padding: const EdgeInsets.fromLTRB(14, 10, 14, 8),
                           onTap: () => openPoem(context, p),
                           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            if (p.title.isNotEmpty) Text(p.title, style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800, color: C.accent(context))),
                             VerseLines(p.firstVerse, size: 18),
                             Text('${Ar.verses(p.lines.length)}${p.chapterName.isEmpty ? '' : ' · ${p.chapterName}'}', style: TextStyle(fontSize: 12.5, color: C.muted(context))),
                             if (Store.i.reviewOf(p).startsWith('doubt|'))
@@ -808,7 +826,9 @@ class ReviewListScreen extends StatelessWidget {
                               if (title != 'موثوق') TextButton.icon(onPressed: () => _set(context, p, 'ok'), icon: const Icon(Icons.verified_outlined, size: 18), label: const Text('موثوق'), style: TextButton.styleFrom(foregroundColor: const Color(0xFF2F6B4F))),
                               if (title != 'مشكوك فيه') TextButton.icon(onPressed: () => _doubt(context, p), icon: const Icon(Icons.report_gmailerrorred_rounded, size: 18), label: const Text('مشكوك فيه'), style: TextButton.styleFrom(foregroundColor: const Color(0xFFB3261E))),
                               if (title == 'موثوق' || title == 'مشكوك فيه') TextButton.icon(onPressed: () => _set(context, p, ''), icon: const Icon(Icons.undo_rounded, size: 18), label: const Text('غير مراجَع')),
-                              TextButton.icon(onPressed: () => openPoem(context, p), icon: const Icon(Icons.open_in_new_rounded, size: 18), label: Text(title == 'المخفي' ? 'افتحها لإظهارها' : 'افتحها')),
+                              if (_whole(p) && title != 'المخفي') TextButton.icon(onPressed: () => _show(context, p, false), icon: const Icon(Icons.visibility_off_outlined, size: 18), label: const Text('أخفِها'), style: TextButton.styleFrom(foregroundColor: const Color(0xFF6B6B6B))),
+                              if (_away(p)) TextButton.icon(onPressed: () => _show(context, p, true), icon: const Icon(Icons.visibility_outlined, size: 18), label: const Text('أظهرها')),
+                              if (!_away(p)) TextButton.icon(onPressed: () => openPoem(context, p), icon: const Icon(Icons.open_in_new_rounded, size: 18), label: Text(title == 'المخفي' ? 'افتحها لإظهارها' : 'افتحها')),
                             ]),
                           ]),
                         ),

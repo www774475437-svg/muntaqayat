@@ -279,6 +279,11 @@ class _PoemScreenState extends State<PoemScreen> {
             padding: const EdgeInsets.fromLTRB(22, 18, 22, 0),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               ListenBar(poem: p),
+              if (p.title.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: Text(p.title, style: TextStyle(fontFamily: verseFont, fontSize: 24, fontWeight: FontWeight.w700, height: 1.5, color: C.accent(context))),
+                ),
               Row(children: [
                 Flexible(
                   child: InkWell(

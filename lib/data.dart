@@ -62,6 +62,9 @@ class Poem {
   final String shahidId;
   bool get fromShahid => shahidId.isNotEmpty;
 
+  /// The poem's own title, when it came from a whole diwan.
+  String get title => fromShahid ? (Library.shahidOf(shahidId)?.title ?? '') : '';
+
   /// A piece the developer showed from the citations or from a book of verses, as a selection,
   /// so it stands in its era, its rhyme and the search beside the selections of the book.
   factory Poem.ofShahid(Shahid x) {
@@ -355,9 +358,17 @@ class Shahid {
   /// A one-volume book gives the page alone.
   final bool oneVol;
 
+  /// A whole diwan published on its poet's page: every piece shows unless the developer hid it.
+  final bool pub;
+
+  /// The poem's own title, and the diwan it stands in.
+  final String title, diwan;
+
   /// A verse of a book whose verses were gathered: [key] is the book's short name.
-  Shahid.ofBook(Map<String, dynamic> j, String key, this.author, this.edition, {this.oneVol = false, this.sharhAsset = ''})
+  Shahid.ofBook(Map<String, dynamic> j, String key, this.author, this.edition, {this.oneVol = false, this.sharhAsset = '', this.pub = false})
       : id = j['id'] as String,
+        title = (j['title'] as String?) ?? '',
+        diwan = (j['diwan'] as String?) ?? '',
         scholar = key,
         vol = (j['vol'] as String?) ?? '',
         page = (j['page'] as String?) ?? '',
@@ -400,12 +411,15 @@ class Shahid {
         sharhStart = '',
         chk = '',
         oneVol = false,
+        pub = false,
+        title = '',
+        diwan = '',
         lines = [
           for (final l in (j['lines'] as List)) [for (final h in (l as List)) h as String]
         ];
 
   /// Readers see it only after the developer pressed «إظهار».
-  bool get shown => Store.i.shShown.contains(id);
+  bool get shown => pub ? !Store.i.shHidden.contains(id) : Store.i.shShown.contains(id);
 
   /// The developer pressed «إخفاء»: out of the draft, kept in his hidden list.
   bool get hidden => Store.i.shHidden.contains(id);
@@ -416,7 +430,7 @@ class Shahid {
   static final Map<String, bool> _multi = {};
 
   /// The line under it in the feed.
-  String get citeLine => own ? 'من شعر $scholar في «$book»${place.isEmpty ? '' : ' $place'}' : fromBook ? (oneVol ? 'من «${Library.verseBooks[scholar] ?? scholar}» $place' : 'من كتاب «$scholar» ${author.startsWith('ال') ? 'لل${author.substring(2)}' : 'لـ$author'} $place') : 'استشهد به $scholar في «$book»${place.isEmpty ? '' : ' $place'}';
+  String get citeLine => pub ? (diwan.isEmpty ? 'من ديوانه' : 'من ديوان «$diwan»') : own ? 'من شعر $scholar في «$book»${place.isEmpty ? '' : ' $place'}' : fromBook ? (oneVol ? 'من «${Library.verseBooks[scholar] ?? scholar}» $place' : 'من كتاب «$scholar» ${author.startsWith('ال') ? 'لل${author.substring(2)}' : 'لـ$author'} $place') : 'استشهد به $scholar في «$book»${place.isEmpty ? '' : ' $place'}';
 
   /// Where it stands: the book and the page.
   String get where => fromBook ? '«$scholar» $place' : '«$book» $place';
@@ -687,6 +701,25 @@ class Library {
       verseBooks[key] = m['title'] as String;
       shawahid.addAll([for (final x in m['items'] as List) Shahid.ofBook(x as Map<String, dynamic>, key, m['author'] as String, (m['ed'] as String?) ?? '', oneVol: m['diwan'] == true, sharhAsset: (m['sharhAsset'] as String?) ?? '')]);
     }
+  }
+
+  /// A whole diwan kept outside the app (read once from the store, then from the phone).
+  /// Adding it again replaces what it held before.
+  static void addDiwan(String key, Map<String, dynamic> j) {
+    final poet = (j['poet'] as String?) ?? '';
+    shawahid.removeWhere((x) => x.pub && x.scholar == key);
+    verseBooks[key] = (j['title'] as String?) ?? key;
+    shawahid.addAll([
+      for (final x in j['poems'] as List)
+        Shahid.ofBook({
+          ...(x as Map<String, dynamic>),
+          'poet': poet,
+          'died': j['died'] ?? '',
+          'era': j['era'] ?? '',
+          'lines': [for (final l in x['lines'] as List) if (!((l as List).length == 1 && l[0] == '***')) l],
+        }, key, poet, '', oneVol: true, pub: true)
+    ]);
+    _shahidById.clear();
   }
 
   static List<Poem> ofPoet(String name) => poems.where((p) => p.poet == name).toList();
@@ -1356,6 +1389,9 @@ class Store extends ChangeNotifier {
     notifyListeners();
     cloudPush?.call();
   }
+
+  /// Something outside the store changed what the pages show (a diwan arrived).
+  void touch() => notifyListeners();
 
   void setPayLink(String v) {
     payLink = v.trim();

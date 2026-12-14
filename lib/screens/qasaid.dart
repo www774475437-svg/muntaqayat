@@ -108,6 +108,11 @@ class _QasaidScreenState extends State<QasaidScreen> {
           child: Padding(
             padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              if (p.title.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 4),
+                  child: Text(p.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: C.accent(context))),
+                ),
               for (final h in v) Text(h, style: TextStyle(fontFamily: verseFont, fontSize: 17.5, height: 1.75, color: C.ink(context))),
               const SizedBox(height: 8),
               Text.rich(TextSpan(children: [
