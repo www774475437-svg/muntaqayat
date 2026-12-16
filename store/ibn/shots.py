@@ -98,16 +98,13 @@ def tour():
     tap(100, 60, 5)            # «تخطي»: past the welcome pages
     tab("home", 6)
     shot("l_home")
-    adb("shell input swipe 603 1900 603 900 900"); time.sleep(3)
-    shot("l_home2")
-    adb("shell input swipe 603 900 603 1900 900"); time.sleep(3)
     tap(804, 804, 8); shot("l_read"); back()           # the newest post of the channel
     tap(804, 1729, 8); shot("l_chapter")               # a chapter (باب) of answers
     tap(603, 1150, 8); shot("l_read2"); back(); back()
-    for name in ("books", "saved", "ask", "scholars", "more"):
+    for name in ("books", "scholars", "more"):
         tab(name)
         shot(f"l_{name}")
-    for key, y in (("mushaf", 631), ("khatma", 872), ("prayer", 1113), ("adhkar", 1355)):
+    for key, y in (("mushaf", 619), ("adhkar", 1315)):
         tab("more", 4)
         tap(603, y, 9)
         shot(f"l_{key}")
@@ -118,7 +115,7 @@ def tour():
     shot("d_home")
     tap(804, 804, 8); shot("d_read"); back()
     tab("more"); shot("d_more")
-    tab("more", 4); tap(603, 631, 9); shot("d_mushaf"); back()
+    tap(603, 619, 9); shot("d_mushaf"); back()
     tab("home", 4); tap(270, 100, 4)   # back to light
 
 
