@@ -72,43 +72,58 @@ def launch(wait=45):
     dismiss()
 
 
+# The app draws its own bottom bar (Flutter), so its buttons are tapped by place:
+# screen 402x874 dp at 3 px/dp; the bar is 66 dp high, 10 dp above the bottom, 12 dp in from
+# each side; the round search button (66 dp) is on the left, and the six places fill the rest
+# from the right: home, books, saved, ask, scholars, more.
+BAR_Y = (874 - 10 - 33) * 3
+def bar(i):
+    return int((390 - 5 - (i + 0.5) * (302 - 10) / 6) * 3)
+
+TABS = ["home", "books", "saved", "ask", "scholars", "more"]
+
+
+def tab(name, wait=7):
+    adb(f"shell input tap {bar(TABS.index(name))} {BAR_Y}")
+    time.sleep(wait)
+
+
+def tap(x, y, wait=7):
+    adb(f"shell input tap {x} {y}")
+    time.sleep(wait)
+
+
 def tour(mode):
     """mode: 'light' or 'dark'"""
     p = mode[0]
     launch()
-    shot(f"{p}_home"); tree(f"{p}_home")
+    shot(f"{p}_home")
     adb("shell input swipe 603 1900 603 900 900"); time.sleep(3)
-    shot(f"{p}_home2"); tree(f"{p}_home2")
+    shot(f"{p}_home2")
     adb("shell input swipe 603 900 603 1900 900"); time.sleep(3)
-    for lab in ("الكتب", "المحفوظات", "اسأل الشيخ", "المشايخ الثقات", "المزيد"):
-        if tap_text(lab, below=2100, wait=7):
-            key = {"الكتب": "books", "المحفوظات": "saved", "اسأل الشيخ": "ask", "المشايخ الثقات": "scholars", "المزيد": "more"}[lab]
-            shot(f"{p}_{key}"); tree(f"{p}_{key}")
-    # From «المزيد»: the tools the sheikh's readers use most.
-    for lab, key in (("المصحف", "mushaf"), ("الأذكار", "adhkar"), ("الختمة", "khatma"), ("أوقات الصلاة", "prayer"), ("الدروس", "lessons")):
-        tap_text("المزيد", below=2100, wait=5)
-        if tap_text(lab, below=250, wait=8):
-            shot(f"{p}_{key}"); tree(f"{p}_{key}")
-            back()
-    # Home: open the first answer / article shown.
-    tap_text("الرئيسية", below=2100, wait=5)
-    x = tree()
-    cands = [n for n in nodes(x) if len(n[0]) > 60 and 500 < n[2] < 2000]
-    if cands:
-        _, cx, cy, _, _ = cands[0]
-        adb(f"shell input tap {cx} {cy}"); time.sleep(7)
-        shot(f"{p}_read"); tree(f"{p}_read")
+    for name in TABS[1:]:
+        tab(name)
+        shot(f"{p}_{name}")
+    tab("more")
+    adb("shell input swipe 603 1900 603 1000 900"); time.sleep(3)
+    shot(f"{p}_more2")
+    adb("shell input swipe 603 1000 603 1900 900"); time.sleep(3)
+    # «المزيد» from the top: my page, then the mushaf card, the khatma, prayer, adhkar.
+    for key, y in TAPS.get("more", []):
+        tab("more", 4)
+        tap(603, y, 8)
+        shot(f"{p}_{key}")
         back()
-    # A chapter (باب) of answers
-    if tap_text("الأخلاق", "العقيدة", "الصيام", "النكاح", below=900, wait=7):
-        shot(f"{p}_chapter"); tree(f"{p}_chapter")
-        if not os.path.exists(f"{OUT}/{p}_read.png"):
-            cands = [n for n in nodes(tree()) if len(n[0]) > 60 and 600 < n[2] < 2100]
-            if cands:
-                adb(f"shell input tap {cands[0][1]} {cands[0][2]}"); time.sleep(7)
-                shot(f"{p}_read"); tree(f"{p}_read"); back()
+    tab("home", 5)
+    for key, y in TAPS.get("home", []):
+        tap(603, y, 8)
+        shot(f"{p}_{key}")
         back()
 
+
+# Places inside pages (y in px), filled in after looking at the first pictures.
+import json
+TAPS = json.loads(os.environ.get("TAPS", "{}"))
 
 adb("shell settings put secure immersive_mode_confirmations confirmed")
 adb("shell settings put global policy_control immersive.full=*")

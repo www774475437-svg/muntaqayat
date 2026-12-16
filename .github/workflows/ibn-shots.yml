@@ -4,6 +4,10 @@ name: «ابن الشابرة» store pictures (screens)
 # picture of each main page, light and dark, on the ibn-shots branch (store/ibn/shots.py).
 on:
   workflow_dispatch:
+    inputs:
+      taps:
+        description: places to open inside pages (json)
+        default: '{}'
 
 permissions:
   contents: write
@@ -36,12 +40,12 @@ jobs:
           api-level: 29
           arch: x86_64
           disk-size: 4096M
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -skin 1206x2622
           script: |
-            adb shell wm size 1206x2622
             adb shell wm density 480
             adb install app.apk
             sleep 5
-            python3 store/ibn/shots.py
+            TAPS='${{ inputs.taps }}' python3 store/ibn/shots.py
       - name: The store pictures (phone and iPad) in the manner of «تبيان القرآن»
         if: always()
         run: |
