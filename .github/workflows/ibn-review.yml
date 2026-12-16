@@ -9,6 +9,9 @@ on:
       pics:
         description: Upload the pictures again (yes/no)
         default: 'no'
+      cancel:
+        description: Take the version out of review first (yes/no)
+        default: 'no'
 
 jobs:
   submit:
@@ -22,4 +25,5 @@ jobs:
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
           BUILD_VERSION: ${{ inputs.build_version }}
           PICS: ${{ inputs.pics }}
+          CANCEL: ${{ inputs.cancel }}
         run: python3 store/ibn/asc_ibn.py

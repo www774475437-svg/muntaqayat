@@ -11,6 +11,9 @@ jobs:
   upload:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: store/ibn/play
       - id: auth
         uses: google-github-actions/auth@v2
         with:
@@ -35,9 +38,18 @@ jobs:
           cat up.json
           CODE=$(python3 -c "import json;print(json.load(open('up.json')).get('versionCode',''))")
           test -n "$CODE"
+          # The store pictures (store/ibn/play, 1080x2160), for every language of the listing.
+          for L in $(curl -s -H "$H" "$A/edits/$EDIT/listings" | python3 -c "import sys,json;print(' '.join(l['language'] for l in json.load(sys.stdin).get('listings',[])))"); do
+            curl -s -X DELETE -H "$H" "$A/edits/$EDIT/listings/$L/phoneScreenshots" > /dev/null
+            for f in $(ls store/ibn/play/*.jpg | sort -V); do
+              curl -s -X POST -H "$H" -H "Content-Type: image/jpeg" --data-binary @$f \
+                "https://androidpublisher.googleapis.com/upload/androidpublisher/v3/applications/$PKG/edits/$EDIT/listings/$L/phoneScreenshots?uploadType=media" \
+                | python3 -c "import sys,json;d=json.load(sys.stdin);print('$L', '$f', 'ok' if 'image' in d else d)"
+            done
+          done
           python3 - "$CODE" > track.body <<'PY'
           import json, sys
-          notes = "هوية جديدة «حبر وذهب»: أزرق الحبر وذهب العناوين، بالوضعين الفاتح والداكن. شريط سفلي عائم بزجاج شفاف أنقى، تمرّ الصفحة تحته بلطف دون أن تزاحم أيقوناته. صفحات الفتاوى والمقالات والكتب باقية على خلفيتها الصافية لوضوح القراءة. وتُختار الألوان السابقة متى شئت من الإعدادات."
+          notes = "هوية جديدة «حبر وذهب»: أزرق الحبر وذهب العناوين، بالوضعين الفاتح والداكن. شريط سفلي عائم بزجاج شفاف أنقى، تمرّ الصفحة تحته بلطف دون أن تزاحم أيقوناته. صفحات الفتاوى والمقالات والكتب باقية على خلفيتها الصافية لوضوح القراءة. وتُختار الألوان السابقة متى شئت من الإعدادات. وعادت بطاقات المصحف والختمة وأوقات الصلاة والأذكار في «المزيد» بألوان متناسقة."
           print(json.dumps({"track": "production", "releases": [{"versionCodes": [sys.argv[1]], "status": "completed",
                  "releaseNotes": [{"language": "ar", "text": notes}]}]}))
           PY

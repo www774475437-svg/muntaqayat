@@ -39,6 +39,21 @@ def every(path):
     return out
 
 
+# ---------------------------------------------------------------- out of review first (CANCEL=yes)
+# A version waiting for review cannot take new pictures or a new build: take it out, wait until
+# Apple gives it back as editable, then go on as usual.
+if K.get("CANCEL", "no") == "yes":
+    for sub in (api("GET", f"/v1/reviewSubmissions?filter[app]={APP}&filter[platform]=IOS&limit=20") or {"data": []})["data"]:
+        if sub["attributes"].get("state") in ("WAITING_FOR_REVIEW", "IN_REVIEW", "UNRESOLVED_ISSUES"):
+            r = api("PATCH", f"/v1/reviewSubmissions/{sub['id']}", {"data": {"type": "reviewSubmissions", "id": sub["id"], "attributes": {"canceled": True}}})
+            print("taken out of review:", sub["id"], r is not None)
+    for _ in range(30):
+        st = [v["attributes"]["appStoreState"] for v in api("GET", f"/v1/apps/{APP}/appStoreVersions?filter[platform]=IOS&limit=5")["data"]]
+        print("states:", st, flush=True)
+        if not any(x in ("WAITING_FOR_REVIEW", "IN_REVIEW") for x in st):
+            break
+        time.sleep(20)
+
 # ---------------------------------------------------------------- the version
 vs = api("GET", f"/v1/apps/{APP}/appStoreVersions?filter[platform]=IOS&limit=5")["data"]
 EDITABLE = ("PREPARE_FOR_SUBMISSION", "DEVELOPER_REJECTED", "REJECTED", "METADATA_REJECTED")
@@ -55,7 +70,7 @@ V = ver["id"]
 print("version", VERSION_BUILD, V, ver["attributes"]["appStoreState"])
 
 # «ما الجديد» (asked for every update after the first version)
-WHATS_NEW = K.get("WHATS_NEW") or 'هوية جديدة «حبر وذهب»: أزرق الحبر وذهب العناوين، بالوضعين الفاتح والداكن. شريط سفلي عائم بزجاج شفاف أنقى، تمرّ الصفحة تحته بلطف دون أن تزاحم أيقوناته. صفحات الفتاوى والمقالات والكتب باقية على خلفيتها الصافية لوضوح القراءة. وتُختار الألوان السابقة متى شئت من الإعدادات.'
+WHATS_NEW = K.get("WHATS_NEW") or 'هوية جديدة «حبر وذهب»: أزرق الحبر وذهب العناوين، بالوضعين الفاتح والداكن. شريط سفلي عائم بزجاج شفاف أنقى، تمرّ الصفحة تحته بلطف دون أن تزاحم أيقوناته. صفحات الفتاوى والمقالات والكتب باقية على خلفيتها الصافية لوضوح القراءة. وتُختار الألوان السابقة متى شئت من الإعدادات. وعادت بطاقات المصحف والختمة وأوقات الصلاة والأذكار في «المزيد» بألوان متناسقة.'
 for loc in api("GET", f"/v1/appStoreVersions/{V}/appStoreVersionLocalizations")["data"]:
     r = api("PATCH", f"/v1/appStoreVersionLocalizations/{loc['id']}", {"data": {"type": "appStoreVersionLocalizations",
             "id": loc["id"], "attributes": {"whatsNew": WHATS_NEW}}}, quiet=True)
