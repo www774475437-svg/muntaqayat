@@ -93,43 +93,36 @@ def tap(x, y, wait=7):
     time.sleep(wait)
 
 
-def tour(mode):
-    """mode: 'light' or 'dark'"""
-    p = mode[0]
+def tour():
     launch()
-    shot(f"{p}_home")
+    tap(100, 60, 5)            # «تخطي»: past the welcome pages
+    tab("home", 6)
+    shot("l_home")
     adb("shell input swipe 603 1900 603 900 900"); time.sleep(3)
-    shot(f"{p}_home2")
+    shot("l_home2")
     adb("shell input swipe 603 900 603 1900 900"); time.sleep(3)
-    for name in TABS[1:]:
+    tap(804, 804, 8); shot("l_read"); back()           # the newest post of the channel
+    tap(804, 1729, 8); shot("l_chapter")               # a chapter (باب) of answers
+    tap(603, 1150, 8); shot("l_read2"); back(); back()
+    for name in ("books", "saved", "ask", "scholars", "more"):
         tab(name)
-        shot(f"{p}_{name}")
-    tab("more")
-    adb("shell input swipe 603 1900 603 1000 900"); time.sleep(3)
-    shot(f"{p}_more2")
-    adb("shell input swipe 603 1000 603 1900 900"); time.sleep(3)
-    # «المزيد» from the top: my page, then the mushaf card, the khatma, prayer, adhkar.
-    for key, y in TAPS.get("more", []):
+        shot(f"l_{name}")
+    for key, y in (("mushaf", 631), ("khatma", 872), ("prayer", 1113), ("adhkar", 1355)):
         tab("more", 4)
-        tap(603, y, 8)
-        shot(f"{p}_{key}")
+        tap(603, y, 9)
+        shot(f"l_{key}")
         back()
+    # the dark look, by the moon button at the top of home
     tab("home", 5)
-    for key, y in TAPS.get("home", []):
-        tap(603, y, 8)
-        shot(f"{p}_{key}")
-        back()
+    tap(270, 100, 6)
+    shot("d_home")
+    tap(804, 804, 8); shot("d_read"); back()
+    tab("more"); shot("d_more")
+    tab("more", 4); tap(603, 631, 9); shot("d_mushaf"); back()
+    tab("home", 4); tap(270, 100, 4)   # back to light
 
-
-# Places inside pages (y in px), filled in after looking at the first pictures.
-import json
-TAPS = json.loads(os.environ.get("TAPS", "{}"))
 
 adb("shell settings put secure immersive_mode_confirmations confirmed")
 adb("shell settings put global policy_control immersive.full=*")
-adb("shell cmd uimode night no")
-tour("light")
-adb("shell cmd uimode night yes")
-time.sleep(3)
-tour("dark")
+tour()
 print("alive:", adb(f"shell pidof {PKG}").strip() or "NOT RUNNING")
