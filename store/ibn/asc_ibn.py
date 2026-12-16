@@ -41,9 +41,25 @@ def every(path):
 
 # ---------------------------------------------------------------- the version
 vs = api("GET", f"/v1/apps/{APP}/appStoreVersions?filter[platform]=IOS&limit=5")["data"]
-ver = next(v for v in vs if v["attributes"]["appStoreState"] in ("PREPARE_FOR_SUBMISSION", "DEVELOPER_REJECTED", "REJECTED", "METADATA_REJECTED"))
+EDITABLE = ("PREPARE_FOR_SUBMISSION", "DEVELOPER_REJECTED", "REJECTED", "METADATA_REJECTED")
+ver = next((v for v in vs if v["attributes"]["appStoreState"] in EDITABLE), None)
+if ver is None:
+    # The last version is already on sale: open the next one (an update).
+    ver = api("POST", "/v1/appStoreVersions", {"data": {"type": "appStoreVersions",
+              "attributes": {"platform": "IOS", "versionString": VERSION_BUILD},
+              "relationships": {"app": {"data": {"type": "apps", "id": APP}}}}})["data"]
+elif ver["attributes"]["versionString"] != VERSION_BUILD:
+    api("PATCH", f"/v1/appStoreVersions/{ver['id']}", {"data": {"type": "appStoreVersions", "id": ver["id"],
+        "attributes": {"versionString": VERSION_BUILD}}})
 V = ver["id"]
-print("version", ver["attributes"]["versionString"], V, ver["attributes"]["appStoreState"])
+print("version", VERSION_BUILD, V, ver["attributes"]["appStoreState"])
+
+# «ما الجديد» (asked for every update after the first version)
+WHATS_NEW = K.get("WHATS_NEW") or 'هوية جديدة «حبر وذهب»: أزرق الحبر وذهب العناوين، بالوضعين الفاتح والداكن. شريط سفلي عائم بزجاج شفاف أنقى، تمرّ الصفحة تحته بلطف دون أن تزاحم أيقوناته. صفحات الفتاوى والمقالات والكتب باقية على خلفيتها الصافية لوضوح القراءة. وتُختار الألوان السابقة متى شئت من الإعدادات.'
+for loc in api("GET", f"/v1/appStoreVersions/{V}/appStoreVersionLocalizations")["data"]:
+    r = api("PATCH", f"/v1/appStoreVersionLocalizations/{loc['id']}", {"data": {"type": "appStoreVersionLocalizations",
+            "id": loc["id"], "attributes": {"whatsNew": WHATS_NEW}}}, quiet=True)
+    print("what's new", loc["attributes"]["locale"], "ok" if r is not None else "skipped")
 
 # ---------------------------------------------------------------- content rights
 r = api("PATCH", f"/v1/apps/{APP}", {"data": {"type": "apps", "id": APP,
