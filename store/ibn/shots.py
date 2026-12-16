@@ -122,6 +122,18 @@ def tour():
     tab("home", 4); tap(270, 100, 4)   # back to light
 
 
+# The emulator can take a while to be ready after boot: wait, and install (again) if needed.
+for _ in range(30):
+    sh("adb wait-for-device")
+    if adb("shell getprop sys.boot_completed").strip() == "1" and adb("shell pm path android").strip():
+        break
+    time.sleep(10)
+for _ in range(5):
+    if PKG in adb(f"shell pm list packages {PKG}"):
+        break
+    print(sh("adb install -r app.apk 2>&1"), flush=True)
+    time.sleep(10)
+adb("shell wm density 480")
 adb("shell settings put secure immersive_mode_confirmations confirmed")
 adb("shell settings put global policy_control immersive.full=*")
 tour()
