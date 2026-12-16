@@ -1,0 +1,10 @@
+[
+  {"shot": "l_home", "title": "أجوبة الشيخ قايد الشابرة في مكان واحد", "back": "l_chapter"},
+  {"shot": "l_read", "title": "اقرأ بخط واضح وألوان هادئة", "back": "l_home"},
+  {"shot": "d_home", "title": "تصميم ليلي مريح للعين", "dark": true, "back": "d_read"},
+  {"shot": "l_chapter", "title": "الأجوبة والمقالات مرتّبة على الأبواب", "back": "l_read"},
+  {"shot": "l_mushaf", "title": "المصحف كاملًا بلا إنترنت", "back": "l_khatma"},
+  {"shot": "l_more", "title": "المصحف والختمة والأذكار في صفحة واحدة", "back": "l_adhkar"},
+  {"shot": "l_adhkar", "title": "الأذكار من مختصر الشيخ", "back": "l_more"},
+  {"shot": "l_books", "title": "كتب الشيخ ورسائله تُقرأ داخل التطبيق", "back": "l_more"}
+]

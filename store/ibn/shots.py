@@ -66,6 +66,9 @@ def launch(wait=45):
     adb(f"shell am force-stop {PKG}")
     adb(f"shell monkey -p {PKG} -c android.intent.category.LAUNCHER 1")
     time.sleep(wait)
+    print("running:", adb(f"shell pidof {PKG}").strip() or "NO", "| screen:", adb("shell wm size").strip(), flush=True)
+    x = tree()
+    print("nodes:", len(list(nodes(x))), "app nodes:", x.count(PKG), flush=True)
     dismiss()
 
 
@@ -97,8 +100,13 @@ def tour(mode):
         shot(f"{p}_read"); tree(f"{p}_read")
         back()
     # A chapter (باب) of answers
-    if tap_text("الأخلاق", "العقيدة", "الصلاة", "الصيام", below=900, wait=7):
+    if tap_text("الأخلاق", "العقيدة", "الصيام", "النكاح", below=900, wait=7):
         shot(f"{p}_chapter"); tree(f"{p}_chapter")
+        if not os.path.exists(f"{OUT}/{p}_read.png"):
+            cands = [n for n in nodes(tree()) if len(n[0]) > 60 and 600 < n[2] < 2100]
+            if cands:
+                adb(f"shell input tap {cands[0][1]} {cands[0][2]}"); time.sleep(7)
+                shot(f"{p}_read"); tree(f"{p}_read"); back()
         back()
 
 
