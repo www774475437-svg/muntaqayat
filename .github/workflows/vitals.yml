@@ -96,3 +96,19 @@ jobs:
             curl -s -H "Authorization: Bearer $TOKEN" "$A/edits/$E/tracks" | python3 -c "import sys,json;[print('  ',t['track'],[(r.get('versionCodes'),r.get('status')) for r in t.get('releases',[])]) for t in json.load(sys.stdin).get('tracks',[])]"
             curl -s -X DELETE -H "Authorization: Bearer $TOKEN" "$A/edits/$E" >/dev/null
           done
+      - name: What people wrote on Google Play
+        env:
+          TOKEN: ${{ steps.pub.outputs.access_token }}
+        run: |
+          for PKG in com.muntaqayat.muntaqayat com.ibnalshabira.ibn_alshabira com.abualathari.smart_ledger com.alemad.alemad com.abualathari.smart_mushaf; do
+            echo "== $PKG"
+            curl -s -H "Authorization: Bearer $TOKEN" "https://androidpublisher.googleapis.com/androidpublisher/v3/applications/$PKG/reviews?maxResults=50" \
+              | python3 -c "
+          import sys,json
+          d=json.load(sys.stdin)
+          if 'error' in d: print('  ', d['error'].get('message','')[:200])
+          for r in d.get('reviews',[]):
+              c=r['comments'][0]['userComment']
+              print('  ', c.get('starRating'), c.get('appVersionCode'), (c.get('text') or '').strip().replace(chr(10),' ')[:300])
+          print('   reviews:', len(d.get('reviews',[])))"
+          done
