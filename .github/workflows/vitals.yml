@@ -64,7 +64,9 @@ jobs:
                       st = row['startTime']; vals = {m['metric']: (m.get('decimalValue', {}) or {}).get('value') for m in row.get('metrics', [])}
                       print('  %s-%s-%s' % (st['year'], st['month'], st['day']), vals)
               t0 = datetime.datetime.utcnow() - datetime.timedelta(days=29)
-              iv = {'interval.startTime.year': t0.year, 'interval.startTime.month': t0.month, 'interval.startTime.day': t0.day}
+              t1 = datetime.datetime.utcnow() - datetime.timedelta(days=1)
+              iv = {'interval.startTime.year': t0.year, 'interval.startTime.month': t0.month, 'interval.startTime.day': t0.day,
+                    'interval.endTime.year': t1.year, 'interval.endTime.month': t1.month, 'interval.endTime.day': t1.day}
               q = urllib.parse.urlencode({'pageSize': 8, **iv})
               iss = call(f'apps/{pkg}/errorIssues:search?' + q)
               print('issues raw', json.dumps(iss, ensure_ascii=False)[:300])
