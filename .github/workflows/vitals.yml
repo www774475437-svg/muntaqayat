@@ -1,0 +1,59 @@
+name: Android vitals (crashes and freezes)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  vitals:
+    runs-on: ubuntu-latest
+    steps:
+      - id: auth
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/581548975960/locations/global/workloadIdentityPools/github/providers/github
+          service_account: play-upload@muntaqayat.iam.gserviceaccount.com
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/playdeveloperreporting
+      - name: Rates and the worst errors of every app
+        env:
+          TOKEN: ${{ steps.auth.outputs.access_token }}
+        run: |
+          python3 - <<'PY'
+          import json, os, urllib.request, datetime
+          T = os.environ['TOKEN']; B = 'https://playdeveloperreporting.googleapis.com/v1beta1/'
+          def call(path, body=None):
+              req = urllib.request.Request(B + path, data=json.dumps(body).encode() if body is not None else None,
+                                           method='POST' if body is not None else 'GET',
+                                           headers={'Authorization': 'Bearer ' + T, 'Content-Type': 'application/json'})
+              try:
+                  return json.load(urllib.request.urlopen(req, timeout=60))
+              except urllib.error.HTTPError as e:
+                  return {'error': e.code, 'body': e.read().decode()[:400]}
+          apps = call('apps:search?pageSize=50')
+          print('APPS', json.dumps(apps, ensure_ascii=False)[:1500])
+          end = datetime.date.today() - datetime.timedelta(days=2)
+          start = end - datetime.timedelta(days=30)
+          d = lambda x: {'year': x.year, 'month': x.month, 'day': x.day}
+          for a in apps.get('apps', []):
+              pkg = a.get('packageName'); print('\n==========', pkg, a.get('displayName'))
+              for ms, metrics in (('crashRateMetricSet', ['crashRate', 'userPerceivedCrashRate', 'distinctUsers']),
+                                  ('anrRateMetricSet', ['anrRate', 'userPerceivedAnrRate', 'distinctUsers'])):
+                  r = call(f'apps/{pkg}/{ms}:query', {'timelineSpec': {'aggregationPeriod': 'DAILY',
+                      'startTime': d(start), 'endTime': d(end)}, 'metrics': metrics})
+                  rows = r.get('rows', [])
+                  print(ms, 'error' if 'error' in r else '', r.get('body', '') if 'error' in r else '')
+                  for row in rows[-10:]:
+                      st = row['startTime']; vals = {m['metric']: (m.get('decimalValue', {}) or {}).get('value') for m in row.get('metrics', [])}
+                      print('  %s-%s-%s' % (st['year'], st['month'], st['day']), vals)
+              iss = call(f'apps/{pkg}/errorIssues:search?pageSize=8')
+              if 'error' in iss: print('issues', iss)
+              for i in iss.get('errorIssues', []):
+                  print('\n  ISSUE', i.get('type'), i.get('errorReportCount'), i.get('distinctUsers'), '|', i.get('cause'), '|', i.get('location'), i.get('lastAppVersion'))
+                  rep = call(f'apps/{pkg}/errorReports:search?pageSize=1&filter=' + urllib.parse.quote('errorIssueId = ' + i['name'].split('/')[-1]))
+                  for x in rep.get('errorReports', [])[:1]:
+                      print('   ', (x.get('reportText') or '')[:1800].replace('\n', '\n    '))
+          PY
