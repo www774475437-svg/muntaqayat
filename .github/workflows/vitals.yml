@@ -11,6 +11,20 @@ jobs:
   vitals:
     runs-on: ubuntu-latest
     steps:
+      - id: cloud
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/581548975960/locations/global/workloadIdentityPools/github/providers/github
+          service_account: play-upload@muntaqayat.iam.gserviceaccount.com
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/cloud-platform
+      - name: Turn on the reporting API (once)
+        env:
+          TOKEN: ${{ steps.cloud.outputs.access_token }}
+        run: |
+          curl -s -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+            "https://serviceusage.googleapis.com/v1/projects/581548975960/services/playdeveloperreporting.googleapis.com:enable" | head -c 600; echo
+          sleep 60
       - id: auth
         uses: google-github-actions/auth@v2
         with:
