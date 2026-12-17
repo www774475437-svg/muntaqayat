@@ -78,3 +78,21 @@ jobs:
                   for x in rep.get('errorReports', [])[:1]:
                       print('   ', (x.get('reportText') or '')[:3500].replace('\n', '\n    '))
           PY
+      - id: pub
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/581548975960/locations/global/workloadIdentityPools/github/providers/github
+          service_account: play-upload@muntaqayat.iam.gserviceaccount.com
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/androidpublisher
+      - name: What each app has live on Google Play
+        env:
+          TOKEN: ${{ steps.pub.outputs.access_token }}
+        run: |
+          for PKG in com.muntaqayat.muntaqayat com.ibnalshabira.ibn_alshabira com.abualathari.smart_ledger com.alemad.alemad com.abualathari.smart_mushaf; do
+            A="https://androidpublisher.googleapis.com/androidpublisher/v3/applications/$PKG"
+            E=$(curl -s -X POST -H "Authorization: Bearer $TOKEN" "$A/edits" | python3 -c "import sys,json;print(json.load(sys.stdin).get('id',''))")
+            echo "== $PKG"
+            curl -s -H "Authorization: Bearer $TOKEN" "$A/edits/$E/tracks" | python3 -c "import sys,json;[print('  ',t['track'],[(r.get('versionCodes'),r.get('status')) for r in t.get('releases',[])]) for t in json.load(sys.stdin).get('tracks',[])]"
+            curl -s -X DELETE -H "Authorization: Bearer $TOKEN" "$A/edits/$E" >/dev/null
+          done
