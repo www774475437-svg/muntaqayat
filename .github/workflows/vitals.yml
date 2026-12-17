@@ -37,7 +37,7 @@ jobs:
           TOKEN: ${{ steps.auth.outputs.access_token }}
         run: |
           python3 - <<'PY'
-          import json, os, urllib.request, datetime
+          import json, os, urllib.request, urllib.parse, datetime
           T = os.environ['TOKEN']; B = 'https://playdeveloperreporting.googleapis.com/v1beta1/'
           def call(path, body=None):
               req = urllib.request.Request(B + path, data=json.dumps(body).encode() if body is not None else None,
@@ -63,11 +63,15 @@ jobs:
                   for row in rows[-10:]:
                       st = row['startTime']; vals = {m['metric']: (m.get('decimalValue', {}) or {}).get('value') for m in row.get('metrics', [])}
                       print('  %s-%s-%s' % (st['year'], st['month'], st['day']), vals)
-              iss = call(f'apps/{pkg}/errorIssues:search?pageSize=8')
+              s0 = (datetime.datetime.utcnow() - datetime.timedelta(days=29)).strftime('%Y-%m-%dT00:00:00Z')
+              q = urllib.parse.urlencode({'pageSize': 8, 'interval.startTime': s0, 'orderBy': 'errorReportCount desc'})
+              iss = call(f'apps/{pkg}/errorIssues:search?' + q)
+              print('issues raw', json.dumps(iss, ensure_ascii=False)[:300])
               if 'error' in iss: print('issues', iss)
               for i in iss.get('errorIssues', []):
                   print('\n  ISSUE', i.get('type'), i.get('errorReportCount'), i.get('distinctUsers'), '|', i.get('cause'), '|', i.get('location'), i.get('lastAppVersion'))
-                  rep = call(f'apps/{pkg}/errorReports:search?pageSize=1&filter=' + urllib.parse.quote('errorIssueId = ' + i['name'].split('/')[-1]))
+                  rep = call(f'apps/{pkg}/errorReports:search?' + urllib.parse.urlencode({'pageSize': 2, 'interval.startTime': s0, 'filter': 'errorIssueId = ' + i['name'].split('/')[-1]}))
+                  if 'error' in rep: print('   reports', rep)
                   for x in rep.get('errorReports', [])[:1]:
-                      print('   ', (x.get('reportText') or '')[:1800].replace('\n', '\n    '))
+                      print('   ', (x.get('reportText') or '')[:3500].replace('\n', '\n    '))
           PY
