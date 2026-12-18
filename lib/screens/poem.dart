@@ -211,6 +211,61 @@ class PoemScreen extends StatefulWidget {
 
 class _PoemScreenState extends State<PoemScreen> {
   Poem get p => widget.poem;
+
+  bool _same(Poem a, Poem b) => a.fromShahid == b.fromShahid && (a.fromShahid ? a.shahidId == b.shahidId : a.id == b.id);
+
+  /// Under the verses: where this piece belongs (its chapter, its rhyme, short pieces), each opening
+  /// the pieces like it, then the poet's piece before it and the one after it.
+  List<Widget> _around(BuildContext context) {
+    final all = Library.wide;
+    final mine = p.unattributed ? const <Poem>[] : [for (final x in all) if (x.poet == p.poet) x];
+    final at = mine.indexWhere((x) => _same(x, p));
+    final links = <(String, List<Poem> Function())>[
+      if (!p.fromShahid) (p.chapterName, () => [for (final x in all) if (!x.fromShahid && x.chapter == p.chapter) x]),
+      if (p.rhyme.isNotEmpty) ('قافية ${p.rhyme}', () => [for (final x in all) if (x.rhyme == p.rhyme) x]),
+      if (p.era.isNotEmpty) (p.era, () => [for (final x in all) if (x.era == p.era) x]),
+      if (p.verseCount <= 4) ('مقاطع قصيرة', () => [for (final x in all) if (x.verseCount <= 4) x]),
+    ];
+    Widget near(String label, IconData icon, Poem x) => Expanded(
+          child: InkWell(
+            borderRadius: BorderRadius.circular(16),
+            onTap: () => Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => PoemScreen(poem: x))),
+            child: Container(
+              padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+              decoration: BoxDecoration(color: C.card(context), borderRadius: BorderRadius.circular(16), border: Border.all(color: C.line(context))),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(children: [
+                  Icon(icon, size: 17, color: C.accent(context)),
+                  const SizedBox(width: 4),
+                  Text(label, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: C.accent(context))),
+                ]),
+                const SizedBox(height: 2),
+                Text(x.title.isNotEmpty ? x.title : Store.i.show(x.firstVerse.first),
+                    maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontFamily: verseFont, fontSize: 17, height: 1.7, color: C.ink(context))),
+              ]),
+            ),
+          ),
+        );
+    return [
+      if (links.isNotEmpty)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(18, 20, 18, 0),
+          child: Wrap(spacing: 8, runSpacing: 8, children: [
+            for (final (t, f) in links)
+              ActionChip(label: Text(t), onPressed: () => openList(context, t, f())),
+          ]),
+        ),
+      if (at >= 0 && mine.length > 1)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(18, 14, 18, 0),
+          child: Row(children: [
+            if (at > 0) near('السابقة', Icons.keyboard_double_arrow_right_rounded, mine[at - 1]) else const Spacer(),
+            const SizedBox(width: 10),
+            if (at < mine.length - 1) near('التالية', Icons.keyboard_double_arrow_left_rounded, mine[at + 1]) else const Spacer(),
+          ]),
+        ),
+    ];
+  }
   final Set<int> _sel = {}; // verses selected by long-press, for sharing
 
   @override
@@ -403,6 +458,7 @@ class _PoemScreenState extends State<PoemScreen> {
                 label: Text('نسخ الأبيات كلها (${Ar.verses(p.shown.length)})', style: const TextStyle(fontSize: 16)),
               ),
             ),
+          ..._around(context),
           Padding(
             padding: const EdgeInsets.fromLTRB(18, 22, 18, 0),
             child: Row(children: [

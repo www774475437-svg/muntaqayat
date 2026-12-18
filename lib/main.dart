@@ -19,7 +19,9 @@ import 'screens/about.dart' show AppGate;
 import 'screens/account.dart';
 import 'screens/browse.dart';
 import 'screens/cloud_ui.dart' show BlockedScreen;
-import 'screens/mutun.dart' show TestMode;
+import 'screens/mutun.dart' show TestMode, MutunScreen;
+import 'screens/lists.dart' show PoetScreen;
+import 'screens/shiirmap.dart' show MapScreen;
 import 'screens/social.dart' show TestLinkScreen;
 import 'screens/intro.dart';
 import 'screens/poem.dart';
@@ -67,10 +69,10 @@ const storeShots = bool.fromEnvironment('SHOTS');
 Future<void> takeStoreShots() async {
   final dir = await getApplicationDocumentsDirectory();
   Future<void> snap(String name) async {
-    await Future.delayed(const Duration(seconds: 4));
+    await Future.delayed(const Duration(seconds: 7));
     final b = shotKey.currentContext?.findRenderObject();
     if (b is! RenderRepaintBoundary) return;
-    final img = await b.toImage(pixelRatio: 2);
+    final img = await b.toImage(pixelRatio: 3);
     final data = await img.toByteData(format: ui.ImageByteFormat.png);
     if (data == null) return;
     await File('${dir.path}/shot_$name.png').writeAsBytes(data.buffer.asUint8List());
@@ -79,17 +81,40 @@ Future<void> takeStoreShots() async {
   }
 
   final nav = navKey.currentState;
+  Future<void> page(String name, Widget w) async {
+    nav?.push(MaterialPageRoute(builder: (_) => w));
+    await snap(name);
+    nav?.pop();
+    await Future.delayed(const Duration(milliseconds: 600));
+  }
+
+  Store.i.setTheme(1);
   shellTab.value = 0;
-  await snap('1today');
+  await snap('today');
   shellTab.value = 1;
-  await snap('2browse');
-  nav?.push(MaterialPageRoute(builder: (_) => const QasaidScreen()));
-  await snap('3qasaid');
-  nav?.pop();
-  final p = Library.poems.firstWhere((x) => x.lines.length >= 5, orElse: () => Library.poems.first);
-  nav?.push(MaterialPageRoute(builder: (_) => PoemScreen(poem: p)));
-  await snap('4poem');
-  nav?.pop();
+  await snap('browse');
+  await page('qasaid', const QasaidScreen());
+  // a poet whose page shows every tab (poems and what the scholars cited), the best known first
+  final names = <String>{for (final x in Library.poems) x.poet};
+  String named(String k) => names.firstWhere((n) => n.startsWith(k), orElse: () => '');
+  final known = [for (final k in ['الإمام الشافعي', 'المتنبي', 'أبو العتاهية']) named(k)].where((n) => n.isNotEmpty).toList();
+  final poet = known.firstWhere((n) => Library.shownPieces.any((x) => x.poet == n), orElse: () => known.isNotEmpty ? known.first : Library.poems.first.poet);
+  await page('poet', PoetScreen(name: poet));
+  final of = Library.ofPoet(poet);
+  final p = of.firstWhere((x) => x.lines.length >= 4 && x.lines.length <= 6, orElse: () => of.reduce((a, b) => a.lines.length >= b.lines.length ? a : b));
+  await page('poem', PoemScreen(poem: p));
+  await page('map', const MapScreen());
+  await page('mutun', const MutunScreen());
+  shellTab.value = 2;
+  await snap('qawafi');
+  Store.i.setTheme(2);
+  shellTab.value = 0;
+  await snap('night_today');
+  await page('night_poem', PoemScreen(poem: p));
+  await page('night_poet', PoetScreen(name: poet));
+  Store.i.setTheme(1);
+  // ignore: avoid_print
+  print('SHOTS DONE');
 }
 
 /// Shared between the shell and the laptop side panel.
