@@ -208,6 +208,8 @@ class MapBanner extends StatelessWidget {
                         child: IgnorePointer(
                           child: FlutterMap(
                             options: MapOptions(
+                              initialCenter: const LatLng(27.5, 27.0),
+                              initialZoom: 2.6,
                               initialCameraFit: CameraFit.bounds(bounds: LatLngBounds(const LatLng(14.0, -8.0), const LatLng(40.0, 58.0))),
                               interactionOptions: const InteractionOptions(flags: InteractiveFlag.none),
                             ),
@@ -407,6 +409,9 @@ class _MapScreenState extends State<MapScreen> {
               FlutterMap(
                 mapController: mc,
                 options: MapOptions(
+                  // a start inside the bounds below, before the fit to the Arab lands is worked out
+                  initialCenter: const LatLng(27.5, 27.0),
+                  initialZoom: 3.6,
                   initialCameraFit: CameraFit.bounds(bounds: _world, padding: const EdgeInsets.fromLTRB(10, 110, 10, 60)),
                   minZoom: 2.5,
                   maxZoom: 13,
