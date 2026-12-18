@@ -327,6 +327,9 @@ class Shahid {
   final bool own;
   List<List<String>> lines;
 
+  /// Where a long poem of a diwan is parted into sections: the number of verses before each break.
+  List<int> breaks = const [];
+
   /// A poet's own diwan: its pieces carry a line above them (title, occasion, meter).
   final String note;
 
@@ -709,16 +712,27 @@ class Library {
     final poet = (j['poet'] as String?) ?? '';
     shawahid.removeWhere((x) => x.pub && x.scholar == key);
     verseBooks[key] = (j['title'] as String?) ?? key;
-    shawahid.addAll([
-      for (final x in j['poems'] as List)
-        Shahid.ofBook({
-          ...(x as Map<String, dynamic>),
-          'poet': poet,
-          'died': j['died'] ?? '',
-          'era': j['era'] ?? '',
-          'lines': [for (final l in x['lines'] as List) if (!((l as List).length == 1 && l[0] == '***')) l],
-        }, key, poet, '', oneVol: true, pub: true)
-    ]);
+    bool isBreak(dynamic l) => (l as List).length == 1 && l[0] == '***';
+    for (final x in j['poems'] as List) {
+      final raw = (x as Map<String, dynamic>)['lines'] as List;
+      final cuts = <int>[];
+      var n = 0;
+      for (final l in raw) {
+        if (isBreak(l)) {
+          if (n > 0 && !cuts.contains(n)) cuts.add(n);
+        } else {
+          n++;
+        }
+      }
+      shawahid.add(Shahid.ofBook({
+        ...x,
+        'poet': poet,
+        'died': j['died'] ?? '',
+        'era': j['era'] ?? '',
+        'lines': [for (final l in raw) if (!isBreak(l)) l],
+      }, key, poet, '', oneVol: true, pub: true)
+        ..breaks = cuts);
+    }
     _shahidById.clear();
   }
 

@@ -1,7 +1,10 @@
+import 'dart:convert';
 import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/cupertino.dart' show CupertinoPageTransitionsBuilder;
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show rootBundle;
 
 import 'data.dart';
 import 'screens/newstuff.dart' show tagsSheet;
@@ -213,22 +216,123 @@ class Avatar extends StatelessWidget {
 }
 
 /// One verse: first hemistich from the right, second slightly indented.
+/// «غريب الألفاظ»: rare words of the book's verses with their meaning, each checked in «لسان العرب».
+/// assets/data/gharib.json: {"<piece>": {"<verse>": [[word without marks, meaning, root], …]}}
+class Gharib {
+  static Map<String, dynamic>? _all;
+
+  static Future<void> load() async {
+    if (_all != null) return;
+    try {
+      _all = jsonDecode(await rootBundle.loadString('assets/data/gharib.json')) as Map<String, dynamic>;
+    } catch (_) {
+      _all = {};
+    }
+  }
+
+  /// word without marks → (meaning, root), for one verse of a piece of the book
+  static Map<String, (String, String)> of(int piece, int verse) {
+    final v = (_all?['$piece'] as Map?)?['$verse'] as List?;
+    if (v == null) return const {};
+    return {for (final x in v) (x as List)[0] as String: (x[1] as String, x[2] as String)};
+  }
+
+  static final _marks = RegExp('[\u064B-\u065F\u0670\u0640]');
+  static final _notLetter = RegExp('[^\u0621-\u064A]');
+  static String bare(String t) => t.replaceAll(_marks, '').replaceAll(_notLetter, '');
+}
+
+/// A hemistich whose rare words carry a dotted line; a tap on one shows its meaning.
+class _GharibText extends StatefulWidget {
+  final String text;
+  final TextStyle style;
+  final TextAlign align;
+  final Map<String, (String, String)> words;
+  const _GharibText(this.text, this.style, this.align, this.words);
+  @override
+  State<_GharibText> createState() => _GharibTextState();
+}
+
+class _GharibTextState extends State<_GharibText> {
+  final List<TapGestureRecognizer> _taps = [];
+
+  void _clear() {
+    for (final t in _taps) {
+      t.dispose();
+    }
+    _taps.clear();
+  }
+
+  @override
+  void dispose() {
+    _clear();
+    super.dispose();
+  }
+
+  void _show(String word, (String, String) m) {
+    showGlassSheet(
+      context: context,
+      showDragHandle: true,
+      builder: (c) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(22, 0, 22, 22),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Text(word, style: TextStyle(fontFamily: verseFont, fontSize: 26, fontWeight: FontWeight.w700, color: C.accent(c))),
+            const SizedBox(height: 8),
+            Text(m.$1, style: TextStyle(fontSize: 17, height: 1.8, color: C.ink(c))),
+            const SizedBox(height: 10),
+            Text('لسان العرب، مادة «${m.$2}»', style: TextStyle(fontSize: 13, color: C.muted(c))),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    _clear();
+    final parts = widget.text.split(' ');
+    final spans = <InlineSpan>[];
+    for (var i = 0; i < parts.length; i++) {
+      final m = widget.words[Gharib.bare(parts[i])];
+      if (m == null) {
+        spans.add(TextSpan(text: parts[i]));
+      } else {
+        final word = parts[i];
+        final tap = TapGestureRecognizer()..onTap = () => _show(word, m);
+        _taps.add(tap);
+        spans.add(TextSpan(
+          text: word,
+          recognizer: tap,
+          style: TextStyle(decoration: TextDecoration.underline, decorationStyle: TextDecorationStyle.dotted, decorationColor: C.accent(context), decorationThickness: 1.6),
+        ));
+      }
+      if (i < parts.length - 1) spans.add(const TextSpan(text: ' '));
+    }
+    return Text.rich(TextSpan(children: spans), style: widget.style, textAlign: widget.align);
+  }
+}
+
 class VerseLines extends StatelessWidget {
   final List<String> line;
   final double size;
   final int? number;
   final Color? color;
-  const VerseLines(this.line, {super.key, this.size = 24, this.number, this.color});
+
+  /// Rare words of this verse (word without marks → meaning and root); empty everywhere but on the piece's own page.
+  final Map<String, (String, String)> gharib;
+  const VerseLines(this.line, {super.key, this.size = 24, this.number, this.color, this.gharib = const {}});
   @override
   Widget build(BuildContext context) {
     final st = TextStyle(fontFamily: verseFont, fontSize: size * Store.i.fontScale, height: 1.9, color: color ?? C.ink(context));
     final show = Store.i.show;
+    Widget t(String s, TextAlign a) => gharib.isEmpty ? Text(s, style: st, textAlign: a) : _GharibText(s, st, a, gharib);
     final body = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Text(show(line[0]), style: st, textAlign: line.length == 1 ? TextAlign.center : TextAlign.start),
+      t(show(line[0]), line.length == 1 ? TextAlign.center : TextAlign.start),
       if (line.length > 1)
         Padding(
           padding: EdgeInsetsDirectional.only(start: size * 1.6),
-          child: Text(show(line[1]), style: st, textAlign: TextAlign.start),
+          child: t(show(line[1]), TextAlign.start),
         ),
     ]);
     if (number == null) return body;

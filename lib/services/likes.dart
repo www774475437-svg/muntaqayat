@@ -110,6 +110,40 @@ class LikeCounts extends ChangeNotifier {
     }
   }
 
+  /// How many times a piece was opened. Its record is read at most once a day on this phone
+  /// (kept between runs), and a reader's first opening is sent with the likes' batch.
+  int views(String id) => count('v$id');
+
+  Future<void> seeViews(String id, {required bool first}) async {
+    final p = _p;
+    if (p == null) return;
+    final key = 'v$id';
+    if (first) add(key, true);
+    Map<String, dynamic> kept = {};
+    try {
+      kept = jsonDecode(p.getString('viewTotals') ?? '{}') as Map<String, dynamic>;
+    } catch (_) {}
+    final day = DateTime.now().millisecondsSinceEpoch ~/ 86400000;
+    final had = kept[key];
+    if (had is List && had.length == 2) {
+      _totals[key] = (had[0] as num).toInt();
+      if (had[1] == day) {
+        notifyListeners();
+        return;
+      }
+    }
+    try {
+      final s = await FirebaseFirestore.instance.collection('likeCounts').doc(key).get();
+      _totals[key] = ((s.data()?['n']) as num? ?? 0).toInt();
+      kept[key] = [_totals[key], day];
+      if (kept.length > 400) kept.remove(kept.keys.first);
+      await p.setString('viewTotals', jsonEncode(kept));
+    } catch (_) {
+      // no network: the number kept from before stays
+    }
+    notifyListeners();
+  }
+
   /// The totals of a few records, read once (yesterday's vote).
   Future<Map<String, int>?> read(List<String> ids) async {
     try {

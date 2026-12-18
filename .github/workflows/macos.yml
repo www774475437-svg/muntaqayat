@@ -143,7 +143,7 @@ jobs:
           rm -f $D/shot_*.png
           "$APP/Contents/MacOS/Muntaqayat" > shots/shots_run.log 2>&1 &
           PID=$!
-          for i in $(seq 1 120); do [ "$(grep -c SAVED shots/shots_run.log)" -ge 4 ] && break; sleep 1; done
+          for i in $(seq 1 240); do grep -q "SHOTS DONE" shots/shots_run.log && break; sleep 1; done
           kill $PID || true
           grep -E "SAVED" shots/shots_run.log || true
           cp $D/shot_*.png shots/ || cp ~/Documents/shot_*.png shots/ || true

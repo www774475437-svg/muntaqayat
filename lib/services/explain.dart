@@ -56,6 +56,33 @@ class Explain {
     return out;
   }
 
+  /// The whole piece explained once: its general meaning, then its rare words. Kept like a verse's.
+  static Future<String?> poem(String key, List<List<String>> lines, {String title = ''}) async {
+    final hit = await saved(key);
+    if (hit != null) return hit;
+    final text = [for (final l in lines.take(60)) l.where((h) => h.trim().isNotEmpty).join(' ... ')].join('\n');
+    if (text.trim().isEmpty) return null;
+    final prompt = 'اشرح هذه الأبيات من الشعر العربي شرحاً موجزاً للقارئ العادي. '
+        'ابدأ بفقرة قصيرة عنوانها «المعنى العام»، ثم فقرة عنوانها «غريب الألفاظ» فيها الكلمات الصعبة ومعانيها، كل كلمة في سطر. '
+        'اكتب بالعربية الفصحى، بلا رموز تنسيق ولا نجوم، ولا تذكر اسم الشاعر ولا تنسب الأبيات إلى أحد، ولا تزد على ما في الأبيات.'
+        '${title.isEmpty ? '' : '\n\nعنوان القصيدة: $title'}\n\nالأبيات:\n$text';
+    String? out;
+    try {
+      final r = await _m.generateContent([Content.text(prompt)]);
+      out = r.text?.trim().replaceAll('*', '').replaceAll('#', '');
+      if (out != null && out.isEmpty) out = null;
+    } catch (_) {
+      out = null;
+    }
+    if (out != null) {
+      final m = await _cache();
+      m[key] = out;
+      final p = await SharedPreferences.getInstance();
+      await p.setString(_cacheKey, jsonEncode(m));
+    }
+    return out;
+  }
+
   static Future<String?> _ask(List<String> line) async {
     final text = line.where((h) => h.trim().isNotEmpty).join(' ... ');
     if (text.isEmpty) return null;
