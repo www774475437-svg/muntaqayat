@@ -94,8 +94,9 @@ Future<void> takeStoreShots() async {
   shellTab.value = 1;
   await snap('browse');
   await page('qasaid', const QasaidScreen());
-  const poets = ['المتنبي', 'أبو الطيب المتنبي', 'الإمام الشافعي', 'الشافعي'];
-  final poet = poets.firstWhere((n) => Library.ofPoet(n).length > 8, orElse: () => Library.poems.first.poet);
+  // a poet with many pieces, the best known first
+  final names = <String>{for (final x in Library.poems) x.poet};
+  final poet = ['المتنبي', 'الإمام الشافعي'].map((k) => names.firstWhere((n) => n.startsWith(k), orElse: () => '')).firstWhere((n) => n.isNotEmpty, orElse: () => Library.poems.first.poet);
   await page('poet', PoetScreen(name: poet));
   final of = Library.ofPoet(poet);
   final p = of.firstWhere((x) => x.lines.length >= 4 && x.lines.length <= 7, orElse: () => of.first);
