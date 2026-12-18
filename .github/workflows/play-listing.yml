@@ -1,0 +1,31 @@
+name: Google Play page (texts and pictures)
+
+# Sends store/play (title, descriptions, phone pictures) to the app's page on Google Play.
+on:
+  workflow_dispatch:
+    inputs:
+      show:
+        description: only show what the page says now (1) or change it (0)
+        default: '1'
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  page:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - id: auth
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/581548975960/locations/global/workloadIdentityPools/github/providers/github
+          service_account: play-upload@muntaqayat.iam.gserviceaccount.com
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/androidpublisher
+      - env:
+          TOKEN: ${{ steps.auth.outputs.access_token }}
+          PKG: com.muntaqayat.muntaqayat
+          SHOW: ${{ inputs.show }}
+        run: python3 tool/play_listing.py
