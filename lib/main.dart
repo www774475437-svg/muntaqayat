@@ -150,7 +150,9 @@ class MuntaqayatApp extends StatelessWidget {
         onGenerateRoute: (s) {
           // Shared links: …/#/p/12 opens that selection directly.
           final m = RegExp(r'^/p/(\d+)').firstMatch(s.name ?? '');
-          final poem = m == null ? null : Library.byId[int.parse(m.group(1)!)];
+          final pid = m == null ? null : int.parse(m.group(1)!);
+          // a piece of a diwan or a shown citation has its number outside the book's
+          final poem = pid == null ? null : (Library.byId[pid] ?? Library.wide.where((x) => x.id == pid).firstOrNull);
           if (poem != null) {
             return MaterialPageRoute(settings: s, builder: (_) => PoemScreen(poem: poem, fromLink: true));
           }

@@ -4,7 +4,8 @@ from PIL import Image
 
 os.makedirs('mac_store', exist_ok=True)
 n = 0
-for f in sorted(glob.glob('shots/shot_*.png')):
+ORDER = ['today', 'poet', 'poem', 'qasaid', 'map', 'browse', 'mutun', 'night_today']
+for f in [f'shots/shot_{x}.png' for x in ORDER if os.path.exists(f'shots/shot_{x}.png')]:
     im = Image.open(f).convert('RGB')
     W, H = 2880, 1800
     k = max(W / im.width, H / im.height)

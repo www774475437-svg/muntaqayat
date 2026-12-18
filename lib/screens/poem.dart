@@ -26,7 +26,12 @@ import 'newstuff.dart';
 
 const siteUrl = 'https://muntaqayat.com/';
 
-String poemLink(Poem p) => '$siteUrl#/p/${p.id}';
+/// The link sent when a piece is shared: its own page on the site, which shows in WhatsApp and X as a
+/// picture of the verse. Pieces without a page there (a scholar's citation the developer showed) keep the old link.
+String poemLink(Poem p) {
+  final page = !p.fromShahid || (Library.shahidOf(p.shahidId)?.pub ?? false);
+  return page ? '${siteUrl}s/p/${p.id}.html' : '$siteUrl#/p/${p.id}';
+}
 
 /// The copy layout used in the channel: each verse on two lines (the second
 /// indented), «..» between verses, and «،.🪶» at the very end.
@@ -268,10 +273,61 @@ class _PoemScreenState extends State<PoemScreen> {
   }
   final Set<int> _sel = {}; // verses selected by long-press, for sharing
 
+  // the whole piece explained by the machine: asked once, then kept with the piece on this phone
+  String? _sharh;
+  bool _sharhBusy = false, _sharhFailed = false;
+
+  Future<void> _askSharh() async {
+    setState(() {
+      _sharhBusy = true;
+      _sharhFailed = false;
+    });
+    final r = await Explain.poem('poem:${p.id}', p.shown, title: p.title);
+    if (!mounted) return;
+    setState(() {
+      _sharhBusy = false;
+      _sharh = r;
+      _sharhFailed = r == null;
+    });
+  }
+
+  Widget _sharhCard(BuildContext context) => Container(
+        margin: const EdgeInsets.fromLTRB(18, 14, 18, 0),
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(color: C.card(context), borderRadius: BorderRadius.circular(20), border: Border.all(color: C.line(context))),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Row(children: [
+            Icon(Icons.lightbulb_rounded, size: 20, color: C.accent(context)),
+            const SizedBox(width: 8),
+            Text(p.lines.length > 1 ? 'شرح القطعة' : 'شرح البيت', style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w700, color: C.ink(context))),
+          ]),
+          const SizedBox(height: 4),
+          Text('شرح بالذكاء الاصطناعي، قد يخطئ، وهو تحت مراجعة المطوّر', style: TextStyle(fontSize: 12.5, color: C.muted(context))),
+          const SizedBox(height: 10),
+          if (_sharh != null)
+            SelectableText(_sharh!, style: TextStyle(fontSize: 16.5, height: 1.85, color: C.ink(context)))
+          else ...[
+            FilledButton.tonalIcon(
+              onPressed: _sharhBusy ? null : _askSharh,
+              icon: _sharhBusy ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.lightbulb_rounded, size: 18),
+              label: Text(_sharhBusy ? 'جارٍ الشرح…' : 'اشرحها: المعنى العام وغريب الألفاظ'),
+            ),
+            if (_sharhFailed) Padding(padding: const EdgeInsets.only(top: 8), child: Text('تعذّر الشرح الآن، حاول لاحقاً.', style: TextStyle(color: C.muted(context)))),
+          ],
+        ]),
+      );
+
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => Store.i.opened(p.id));
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final first = (Store.i.reads[p.id] ?? 0) == 0;
+      Store.i.opened(p.id);
+      LikeCounts.i.seeViews('${p.id}', first: first);
+    });
+    Explain.saved('poem:${p.id}').then((t) {
+      if (mounted && t != null) setState(() => _sharh = t);
+    });
   }
 
   void _back() {
@@ -286,6 +342,7 @@ class _PoemScreenState extends State<PoemScreen> {
   @override
   Widget build(BuildContext context) {
     final related = Library.related(p);
+    final breaks = p.fromShahid ? (Library.shahidOf(p.shahidId)?.breaks ?? const <int>[]) : const <int>[];
     final meta = [
       if (p.era.isNotEmpty) p.era,
       if (p.death.isNotEmpty) 'تُوفي ${p.death}',
@@ -357,7 +414,8 @@ class _PoemScreenState extends State<PoemScreen> {
                 if (Cloud.i.canEditPoems) EditPencil(edited: Store.i.edits.containsKey('p:${p.id}'), onTap: () => push(context, EditPieceScreen.poem(p))),
               ]),
               const SizedBox(height: 6),
-              Text(Ar.verses(p.verseCount), style: TextStyle(fontSize: 15.5, color: C.muted(context))),
+              Text([Ar.verses(p.verseCount), if (LikeCounts.i.views('${p.id}') > 0) '${Ar.num(LikeCounts.i.views('${p.id}'))} مشاهدة'].join(' · '),
+                  style: TextStyle(fontSize: 15.5, color: C.muted(context))),
               const SizedBox(height: 4),
               Text(meta, style: TextStyle(fontSize: 14.5, color: C.muted(context), height: 1.5)),
 
@@ -389,7 +447,12 @@ class _PoemScreenState extends State<PoemScreen> {
           // Long-press to select any part of the verses; tap a verse for its actions.
           SelectionArea(
             child: Column(children: [
-              for (var i = 0; i < p.lines.length; i++)
+              for (var i = 0; i < p.lines.length; i++) ...[
+                if (i > 0 && breaks.contains(i))
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    child: Text('•  •  •', textAlign: TextAlign.center, style: TextStyle(fontSize: 18, color: C.muted(context))),
+                  ),
                 if (!p.deletedVerse(i + 1) && (!p.hiddenVerse(i + 1) || Cloud.i.modCan('إخفاء')))
                   GestureDetector(
                     behavior: HitTestBehavior.opaque,
@@ -446,6 +509,7 @@ class _PoemScreenState extends State<PoemScreen> {
                       ),
                     ),
                   ),
+              ],
             ]),
           ),
           if (p.lines.length > 1)
@@ -475,6 +539,7 @@ class _PoemScreenState extends State<PoemScreen> {
               ),
             ]),
           ),
+          _sharhCard(context),
           if (Store.i.developer) _review(context),
           if (!Store.i.developer && Cloud.i.modCan('إخفاء'))
             Padding(
