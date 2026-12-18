@@ -45,6 +45,11 @@ def ground(dark):
 
 def phone(shot, width, dark):
     """The page inside a phone: dark edge, thin golden rim."""
+    # room at the top for the island, in the page's own colour
+    pad = int(shot.width * 0.10)
+    roomy = Image.new('RGB', (shot.width, shot.height + pad), shot.getpixel((6, 6)))
+    roomy.paste(shot, (0, pad))
+    shot = roomy
     sw = width
     sh = int(shot.height * sw / shot.width)
     shot = shot.resize((sw, sh), Image.LANCZOS)
