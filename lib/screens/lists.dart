@@ -101,8 +101,12 @@ class _PoetScreenState extends State<PoetScreen> {
     if (ok) setState(() => _name = r == 'undo' ? orig : (n.text.trim().isEmpty ? name : n.text.trim()));
   }
 
-  /// 0: the best-known first, then as in the book; 1: by the rhyme letter; 2: by chapter.
+  /// 0: the best-known first, then as in the book; 1: shortest; 2: longest; 3: by the rhyme letter.
   int order = 0;
+  static const _orders = [(0, 'الأشهر أولاً'), (1, 'الأقصر أولاً'), (2, 'الأطول أولاً'), (3, 'بالقافية')];
+
+  /// The purpose (a chapter of the book, or the diwan) chosen in the chips; empty for all.
+  String purpose = '';
   @override
   void initState() {
     super.initState();
@@ -115,11 +119,7 @@ class _PoetScreenState extends State<PoetScreen> {
   Widget _build(BuildContext context) {
     final poet = Library.poetByName[name];
     final poems = Library.ofPoet(name);
-    if (order == 1) {
-      poems.sort((a, b) => a.rhyme.compareTo(b.rhyme));
-    } else if (order == 2) {
-      poems.sort((a, b) => a.chapter.compareTo(b.chapter));
-    } else {
+    {
       // stable: the best-known lead, the rest keep the book's order
       final f = [for (final p in poems) if (p.famous) p], r = [for (final p in poems) if (!p.famous) p];
       poems
@@ -131,27 +131,57 @@ class _PoetScreenState extends State<PoetScreen> {
     final shown = name == 'بلا نسبة' ? const <Shahid>[] : Library.shawahid.where((x) => x.poet == name && !x.own && x.shown).toList();
     final verses = poems.fold<int>(0, (s, p) => s + p.verseCount) + shown.fold<int>(0, (s, x) => s + x.lines.length);
     final follows = Store.i.follows(name);
-    final chapters = <String>{for (final p in poems) p.chapterName};
-    // his poems (the book's selections and his diwans), and what the scholars cited of his verse
+    // his poems (the book's selections and his diwans), the verses marked best known («الاقتباسات»),
+    // and what the scholars cited of his verse («الشواهد»)
     final mine = name == 'بلا نسبة' ? const <Poem>[] : [for (final p in Library.shownPieces) if (p.poet == name) p];
     bool isCited(Poem p) => !(Library.shahidOf(p.shahidId)?.fromBook ?? true);
     final qasaid = [...poems, for (final p in mine) if (!isCited(p)) p];
     final cited = [for (final p in mine) if (isCited(p)) p];
-    // «الكل» mixes them: a cited verse after every few poems, so neither kind is buried
-    final mixed = <Poem>[];
-    for (var i = 0, c = 0; i < qasaid.length || c < cited.length;) {
-      for (var k = 0; k < 3 && i < qasaid.length; k++) {
-        mixed.add(qasaid[i++]);
-      }
-      if (c < cited.length) mixed.add(cited[c++]);
-    }
-    final tabs = [
-      (0, 'الكل', mixed.length, Icons.apps_rounded),
-      if (qasaid.isNotEmpty && cited.isNotEmpty) (1, 'القصائد', qasaid.length, Icons.menu_book_rounded),
-      if (qasaid.isNotEmpty && cited.isNotEmpty) (2, 'الشواهد', cited.length, Icons.format_quote_rounded),
+    // (the piece, the verse when it is one verse quoted, the kind: 0 poem, 1 quote, 2 cited)
+    final qi = [for (final p in qasaid) (p, 0, 0)];
+    final ui = [
+      for (final p in qasaid)
+        for (var v = 1; v <= p.lines.length; v++)
+          if (Store.i.famous.contains('p:${p.id}:$v') && !p.gone(v)) (p, v, 1)
     ];
-    final now = tabs.length > 1 ? tab : 0;
-    final list = now == 1 ? qasaid : (now == 2 ? cited : mixed);
+    final ci = [for (final p in cited) (p, 0, 2)];
+    // «الكل» mixes them: a quote or a cited verse after every few poems, so no kind is buried
+    final mixed = <(Poem, int, int)>[];
+    final extra = [...ui, ...ci];
+    for (var i = 0, c = 0; i < qi.length || c < extra.length;) {
+      for (var k = 0; k < 3 && i < qi.length; k++) {
+        mixed.add(qi[i++]);
+      }
+      if (c < extra.length) mixed.add(extra[c++]);
+    }
+    final kinds = [qi, ui, ci].where((x) => x.isNotEmpty).length;
+    final tabs = [
+      (0, 'الكل', mixed.length),
+      if (kinds > 1 && qi.isNotEmpty) (1, 'القصائد', qi.length),
+      if (kinds > 1 && ui.isNotEmpty) (2, 'الاقتباسات', ui.length),
+      if (kinds > 1 && ci.isNotEmpty) (3, 'الشواهد', ci.length),
+    ];
+    final now = tabs.any((t) => t.$1 == tab) ? tab : 0;
+    final inTab = now == 1 ? qi : (now == 2 ? ui : (now == 3 ? ci : mixed));
+    // the purposes found in this tab, the most used first
+    final counts = <String, int>{};
+    for (final it in inTab) {
+      final g = _purposeOf(it.$1);
+      if (g.isNotEmpty && it.$3 != 2) counts[g] = (counts[g] ?? 0) + 1;
+    }
+    final short = inTab.where((it) => it.$2 == 0 && it.$1.verseCount <= 4).length;
+    final chips = [
+      for (final e in (counts.entries.toList()..sort((a, b) => b.value.compareTo(a.value))).take(14)) e.key,
+      if (short > 0 && short < inTab.length) _short,
+    ];
+    final pick = chips.contains(purpose) ? purpose : '';
+    final list = [
+      for (final it in inTab)
+        if (pick.isEmpty || (pick == _short ? it.$2 == 0 && it.$1.verseCount <= 4 : it.$3 != 2 && _purposeOf(it.$1) == pick)) it
+    ];
+    if (order == 1) list.sort((a, b) => a.$1.verseCount.compareTo(b.$1.verseCount));
+    if (order == 2) list.sort((a, b) => b.$1.verseCount.compareTo(a.$1.verseCount));
+    if (order == 3) list.sort((a, b) => a.$1.rhyme.compareTo(b.$1.rhyme));
     final part = list.take(limit).toList();
     return Scaffold(
       appBar: AppBar(actions: [
@@ -182,11 +212,11 @@ class _PoetScreenState extends State<PoetScreen> {
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
           child: Row(children: [
-            _stat(context, Ar.num(poems.length + shown.length), 'مقطعاً'),
+            _stat(context, Ar.num(qasaid.length), 'قصيدة ومقطعاً'),
+            const SizedBox(width: 10),
+            _stat(context, Ar.num(ui.length + ci.length), 'اقتباساً وشاهداً'),
             const SizedBox(width: 10),
             _stat(context, Ar.num(verses), 'بيتاً'),
-            const SizedBox(width: 10),
-            _stat(context, Ar.num(chapters.length), 'باباً'),
           ]),
         ),
         if ((poet?.bio ?? '').isNotEmpty)
@@ -218,7 +248,6 @@ class _PoetScreenState extends State<PoetScreen> {
               ),
             ),
           ),
-        PoetShawahid(poet: name),
         if (Recitals.i.ofPoet(name).isNotEmpty) ...[
           const SectionTitle('قصائده بصوت القرّاء'),
           for (final r in Recitals.i.ofPoet(name))
@@ -276,76 +305,144 @@ class _PoetScreenState extends State<PoetScreen> {
               ),
             ]),
           ),
-        // Everything of his in one place: the whole, his poems alone, or what the scholars cited of him.
+        // Everything of his in one place: the whole, his poems, the quoted verses, what the scholars cited.
+        const SizedBox(height: 18),
         if (tabs.length > 1)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 6, 16, 4),
-            child: Container(
-              padding: const EdgeInsets.all(4),
-              decoration: BoxDecoration(color: C.soft(context), borderRadius: BorderRadius.circular(18)),
-              child: Row(children: [
-                for (final (i, t, n, ic) in tabs)
-                  Expanded(
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(14),
-                      onTap: () => setState(() {
-                        tab = i;
-                        limit = 40;
-                      }),
-                      child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 180),
-                        padding: const EdgeInsets.symmetric(vertical: 9),
-                        decoration: BoxDecoration(
-                          color: now == i ? C.card(context) : Colors.transparent,
-                          borderRadius: BorderRadius.circular(14),
-                          boxShadow: now == i ? [BoxShadow(color: Colors.black.withValues(alpha: 0.06), blurRadius: 8, offset: const Offset(0, 2))] : null,
-                        ),
-                        child: Column(children: [
-                          Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                            Icon(ic, size: 17, color: now == i ? C.accent(context) : C.muted(context)),
-                            const SizedBox(width: 5),
-                            Text(t, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: now == i ? C.accent(context) : C.muted(context))),
-                          ]),
-                          Text(Ar.num(n), style: TextStyle(fontSize: 12, color: C.muted(context))),
-                        ]),
-                      ),
+          Container(
+            margin: const EdgeInsets.symmetric(horizontal: 16),
+            decoration: BoxDecoration(border: Border(bottom: BorderSide(color: C.line(context), width: 1.5))),
+            child: Row(children: [
+              for (final (i, t, n) in tabs)
+                Expanded(
+                  child: InkWell(
+                    onTap: () => setState(() {
+                      tab = i;
+                      limit = 40;
+                    }),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(vertical: 11),
+                      decoration: BoxDecoration(border: Border(bottom: BorderSide(color: now == i ? C.accent(context) : Colors.transparent, width: 2.5))),
+                      child: Column(children: [
+                        Text(t, maxLines: 1, style: TextStyle(fontSize: 16, fontWeight: now == i ? FontWeight.w800 : FontWeight.w500, color: now == i ? C.accent(context) : C.muted(context))),
+                        Text(Ar.num(n), style: TextStyle(fontSize: 12, color: C.muted(context))),
+                      ]),
                     ),
                   ),
-              ]),
-            ),
+                ),
+            ]),
           )
         else
-          SectionTitle(cited.isNotEmpty && qasaid.isEmpty ? 'مما استشهد به العلماء من شعره' : 'شعره'),
-        if (list.length > 2)
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
-            child: Wrap(spacing: 8, children: [
-              for (final (i, t) in const [(0, 'الأشهر أولاً'), (1, 'بالقافية'), (2, 'بالأبواب')])
-                ChoiceChip(label: Text(t), selected: order == i, onSelected: (_) => setState(() => order = i)),
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            child: Text(ci.isNotEmpty && qi.isEmpty ? 'مما استشهد به العلماء من شعره' : 'شعره', style: TextStyle(fontSize: 21, fontWeight: FontWeight.w700, color: C.ink(context))),
+          ),
+        if (chips.length > 1)
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+            child: Row(children: [
+              for (final g in ['', ...chips])
+                Padding(
+                  padding: const EdgeInsetsDirectional.only(end: 8),
+                  child: ChoiceChip(
+                    label: Text(g.isEmpty ? 'الكل' : g),
+                    selected: pick == g,
+                    onSelected: (_) => setState(() {
+                      purpose = g;
+                      limit = 40;
+                    }),
+                  ),
+                ),
             ]),
+          ),
+        if (inTab.length > 2)
+          Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+              child: PopupMenuButton<int>(
+                initialValue: order,
+                onSelected: (v) => setState(() => order = v),
+                itemBuilder: (_) => [for (final (i, t) in _orders) PopupMenuItem(value: i, child: Text(t))],
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                  decoration: BoxDecoration(borderRadius: BorderRadius.circular(10), border: Border.all(color: C.line(context))),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    Text(_orders[order].$2, style: TextStyle(fontSize: 14.5, color: C.ink(context))),
+                    const SizedBox(width: 4),
+                    Icon(Icons.expand_more_rounded, size: 20, color: C.muted(context)),
+                  ]),
+                ),
+              ),
+            ),
           ),
         if (list.isEmpty)
           const Padding(padding: EdgeInsets.all(30), child: EmptyNote(Icons.inbox_outlined, 'لا شيء هنا بعد.'))
-        else if (order == 1)
-          for (final r in {for (final p in part) p.rhyme}) ...[
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 6, 20, 8),
-              child: Text(r.isEmpty ? 'بلا قافية مسجّلة' : 'قافية $r', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: C.accent(context))),
-            ),
-            TwoColumns(poems: [for (final p in part) if (p.rhyme == r) p], onTap: (p) => openPoem(context, p)),
-          ]
         else
-          TwoColumns(poems: part, onTap: (p) => openPoem(context, p)),
+          for (final it in part) _row(context, it.$1, it.$2, it.$3),
         if (list.length > limit)
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
             child: OutlinedButton.icon(
               onPressed: () => setState(() => limit += 60),
               icon: const Icon(Icons.expand_more_rounded),
-              label: Text('أظهر المزيد (بقي ${Ar.num(list.length - limit)})'),
+              label: Text('اعرض المزيد (بقي ${Ar.num(list.length - limit)})'),
             ),
           ),
       ]),
+    );
+  }
+
+  static const _short = 'قصيرة';
+
+  /// What a piece is about: its chapter in the book, or the diwan it stands in.
+  static String _purposeOf(Poem p) => p.fromShahid ? (Library.shahidOf(p.shahidId)?.diwan ?? '') : p.chapterName;
+
+  /// A line without its marks, for a title.
+  static String _plain(String s) => s.replaceAll(RegExp('[\u064B-\u0652\u0670\u0640]'), '');
+
+  /// One row of the poet's page: the title, the first verse under it, then a small line
+  /// (purpose, rhyme, how many verses). A quoted verse stands alone, larger. A tap opens the whole poem.
+  Widget _row(BuildContext context, Poem p, int v, int kind) {
+    final verse = v > 0 ? p.lines[v - 1] : p.firstVerse;
+    final g = _purposeOf(p);
+    final meta = [
+      if (kind == 1) 'اقتباس',
+      if (kind == 2) p.chapterName else if (g.isNotEmpty) g,
+      if (p.rhyme.isNotEmpty) 'قافية ${p.rhyme}',
+      if (kind != 1) Ar.verses(p.verseCount),
+    ].join(' · ');
+    return InkWell(
+      onTap: () => openPoem(context, p),
+      child: Container(
+        margin: const EdgeInsets.symmetric(horizontal: 20),
+        padding: const EdgeInsets.symmetric(vertical: 16),
+        decoration: BoxDecoration(border: Border(bottom: BorderSide(color: C.line(context)))),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          if (kind != 1)
+            Row(children: [
+              Flexible(
+                child: Text(p.title.isNotEmpty ? p.title : _plain(verse.first),
+                    maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontFamily: verseFont, fontSize: 22, fontWeight: FontWeight.w700, height: 1.5, color: C.ink(context))),
+              ),
+              if (p.famous)
+                const Padding(
+                  padding: EdgeInsetsDirectional.only(start: 6),
+                  child: Icon(Icons.military_tech_rounded, size: 18, color: Color(0xFFB8860B)),
+                ),
+            ])
+          else
+            Icon(Icons.format_quote_rounded, size: 22, color: C.accent(context)),
+          for (final (i, h) in verse.indexed)
+            Padding(
+              padding: EdgeInsetsDirectional.only(start: i == 1 && kind == 1 ? 26 : 0),
+              child: Text(Store.i.show(h),
+                  maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontFamily: verseFont, fontSize: kind == 1 ? 21 : 17.5, height: 1.75, color: kind == 1 ? C.ink(context) : C.muted(context))),
+            ),
+          const SizedBox(height: 6),
+          Text(meta, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500, color: C.accent(context))),
+        ]),
+      ),
     );
   }
 
