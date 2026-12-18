@@ -94,12 +94,14 @@ Future<void> takeStoreShots() async {
   shellTab.value = 1;
   await snap('browse');
   await page('qasaid', const QasaidScreen());
-  // a poet with many pieces, the best known first
+  // a poet whose page shows every tab (poems and what the scholars cited), the best known first
   final names = <String>{for (final x in Library.poems) x.poet};
-  final poet = ['المتنبي', 'الإمام الشافعي'].map((k) => names.firstWhere((n) => n.startsWith(k), orElse: () => '')).firstWhere((n) => n.isNotEmpty, orElse: () => Library.poems.first.poet);
+  String named(String k) => names.firstWhere((n) => n.startsWith(k), orElse: () => '');
+  final known = [for (final k in ['الإمام الشافعي', 'المتنبي', 'أبو العتاهية']) named(k)].where((n) => n.isNotEmpty).toList();
+  final poet = known.firstWhere((n) => Library.shownPieces.any((x) => x.poet == n), orElse: () => known.isNotEmpty ? known.first : Library.poems.first.poet);
   await page('poet', PoetScreen(name: poet));
   final of = Library.ofPoet(poet);
-  final p = of.firstWhere((x) => x.lines.length >= 4 && x.lines.length <= 7, orElse: () => of.first);
+  final p = of.firstWhere((x) => x.lines.length >= 4 && x.lines.length <= 6, orElse: () => of.reduce((a, b) => a.lines.length >= b.lines.length ? a : b));
   await page('poem', PoemScreen(poem: p));
   await page('map', const MapScreen());
   await page('mutun', const MutunScreen());

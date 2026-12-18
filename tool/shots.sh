@@ -4,8 +4,6 @@
 P=com.muntaqayat.muntaqayat
 A="timeout 40 adb"
 $A install build/app/outputs/flutter-apk/app-debug.apk
-$A shell wm size 860x1864
-$A shell wm density 320
 $A logcat -c
 $A shell monkey -p $P -c android.intent.category.LAUNCHER 1 > /dev/null
 mkdir -p out
