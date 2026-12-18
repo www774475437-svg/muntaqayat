@@ -137,7 +137,7 @@ jobs:
       - name: Store pictures (the app draws them itself)
         if: ${{ inputs.page != 'none' }}
         run: |
-          flutter build macos --release --build-name=$MAC_VER --build-number=$MAC_BUILD --dart-define=STORE=play --dart-define=SHOTS=1
+          flutter build macos --release --build-name=$MAC_VER --build-number=$MAC_BUILD --dart-define=STORE=play --dart-define=SHOTS=true
           APP="$PWD/build/macos/Build/Products/Release/Muntaqayat.app"
           D=~/Library/Containers/com.muntaqayat.muntaqayat/Data/Documents
           rm -f $D/shot_*.png
