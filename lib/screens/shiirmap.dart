@@ -105,17 +105,26 @@ String _short(String n) {
   return w.take(take).join(' ');
 }
 
-/// The real map under the poets: streets-and-shores tiles from the internet (OpenStreetMap, styled by
-/// CARTO), with the place names in Arabic where the land is Arab; nothing of it costs a read of the database.
-TileLayer _tiles(BuildContext context) => TileLayer(
-      urlTemplate: C.dark(context)
-          ? 'https://{s}.basemaps.cartocdn.com/rastertiles/dark_all/{z}/{x}/{y}{r}.png'
-          : 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
-      subdomains: const ['a', 'b', 'c', 'd'],
-      retinaMode: RetinaMode.isHighDensity(context),
-      userAgentPackageName: 'com.muntaqayat.muntaqayat',
-      maxNativeZoom: 18,
-    );
+/// The real map under the poets: OpenStreetMap's own tiles from the internet, with the place names in
+/// Arabic where the land is Arab; nothing of it costs a read of the database. At night the same tiles
+/// are turned dark (grey, inverted) instead of asking another source for a dark map.
+Widget _tiles(BuildContext context) {
+  final layer = TileLayer(
+    urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+    userAgentPackageName: 'com.muntaqayat.muntaqayat',
+    maxNativeZoom: 18,
+  );
+  if (!C.dark(context)) return layer;
+  return ColorFiltered(
+    colorFilter: const ColorFilter.matrix(<double>[
+      -0.2126, -0.7152, -0.0722, 0, 255,
+      -0.2126, -0.7152, -0.0722, 0, 255,
+      -0.2126, -0.7152, -0.0722, 0, 255,
+      0, 0, 0, 1, 0,
+    ]),
+    child: layer,
+  );
+}
 
 /// From al-Andalus to Khurasan, from the Black Sea to Yemen.
 final _world = LatLngBounds(const LatLng(12.0, -10.0), const LatLng(43.0, 64.0));
@@ -401,7 +410,8 @@ class _MapScreenState extends State<MapScreen> {
                   initialCameraFit: CameraFit.bounds(bounds: _world, padding: const EdgeInsets.fromLTRB(10, 110, 10, 60)),
                   minZoom: 2.5,
                   maxZoom: 13,
-                  cameraConstraint: CameraConstraint.contain(bounds: LatLngBounds(const LatLng(-5, -40), const LatLng(62, 95))),
+                  cameraConstraint: CameraConstraint.containCenter(bounds: LatLngBounds(const LatLng(5, -15), const LatLng(48, 70))),
+                  onMapReady: () => mc.fitCamera(CameraFit.bounds(bounds: _world, padding: const EdgeInsets.fromLTRB(10, 110, 10, 60))),
                   interactionOptions: const InteractionOptions(flags: InteractiveFlag.all & ~InteractiveFlag.rotate),
                   onPositionChanged: (cam, _) {
                     if ((cam.zoom - zoom).abs() > 0.4) setState(() => zoom = cam.zoom);
