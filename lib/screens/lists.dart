@@ -107,6 +107,7 @@ class _PoetScreenState extends State<PoetScreen> {
 
   /// The purpose (a chapter of the book, or the diwan) chosen in the chips; empty for all.
   String purpose = '';
+  bool bioOpen = false;
   @override
   void initState() {
     super.initState();
@@ -212,9 +213,9 @@ class _PoetScreenState extends State<PoetScreen> {
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
           child: Row(children: [
-            _stat(context, Ar.num(qasaid.length), 'قصيدة ومقطعاً'),
+            _stat(context, Ar.num(qasaid.length), 'قصيدة'),
             const SizedBox(width: 10),
-            _stat(context, Ar.num(ui.length + ci.length), 'اقتباساً وشاهداً'),
+            _stat(context, Ar.num(ui.length + ci.length), 'اقتباس وشاهد'),
             const SizedBox(width: 10),
             _stat(context, Ar.num(verses), 'بيتاً'),
           ]),
@@ -222,7 +223,16 @@ class _PoetScreenState extends State<PoetScreen> {
         if ((poet?.bio ?? '').isNotEmpty)
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 18, 20, 0),
-            child: SelectableText(poet!.bio, style: TextStyle(fontSize: 16.5, height: 1.9, color: C.ink(context))),
+            // two lines of his life, and the rest on «اقرأ المزيد», so his verse is near the top
+            child: bioOpen
+                ? SelectableText(poet!.bio, style: TextStyle(fontSize: 16.5, height: 1.9, color: C.ink(context)))
+                : InkWell(
+                    onTap: () => setState(() => bioOpen = true),
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(poet!.bio, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 16.5, height: 1.9, color: C.ink(context))),
+                      if (poet.bio.length > 90) Text('اقرأ المزيد', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: C.accent(context))),
+                    ]),
+                  ),
           ),
         if ((poet?.sources ?? const []).isNotEmpty)
           Padding(
