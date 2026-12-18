@@ -325,6 +325,9 @@ class _PoemScreenState extends State<PoemScreen> {
       Store.i.opened(p.id);
       LikeCounts.i.seeViews('${p.id}', first: first);
     });
+    Gharib.load().then((_) {
+      if (mounted) setState(() {});
+    });
     Explain.saved('poem:${p.id}').then((t) {
       if (mounted && t != null) setState(() => _sharh = t);
     });
@@ -466,7 +469,7 @@ class _PoemScreenState extends State<PoemScreen> {
                           if (_sel.contains(i)) Padding(padding: const EdgeInsetsDirectional.only(end: 6, top: 6), child: Icon(Icons.check_circle_rounded, color: C.accent(context), size: 20)),
                           Expanded(
                             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                              VerseLines(p.lines[i], size: 27, number: p.lines.length > 1 ? i + 1 : null),
+                              VerseLines(p.lines[i], size: 27, number: p.lines.length > 1 ? i + 1 : null, gharib: p.fromShahid ? const {} : Gharib.of(p.id, i + 1)),
                               VerseNotes('p:${p.id}', i + 1),
                               if (Store.i.developer && p.hiddenVerse(i + 1)) HiddenByLine('p:${p.id}:${i + 1}'),
                             ]),
