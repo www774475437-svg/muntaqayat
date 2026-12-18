@@ -410,7 +410,8 @@ class _MapScreenState extends State<MapScreen> {
                   initialCameraFit: CameraFit.bounds(bounds: _world, padding: const EdgeInsets.fromLTRB(10, 110, 10, 60)),
                   minZoom: 2.5,
                   maxZoom: 13,
-                  cameraConstraint: CameraConstraint.contain(bounds: LatLngBounds(const LatLng(-5, -40), const LatLng(62, 95))),
+                  cameraConstraint: CameraConstraint.containCenter(bounds: LatLngBounds(const LatLng(5, -15), const LatLng(48, 70))),
+                  onMapReady: () => mc.fitCamera(CameraFit.bounds(bounds: _world, padding: const EdgeInsets.fromLTRB(10, 110, 10, 60))),
                   interactionOptions: const InteractionOptions(flags: InteractiveFlag.all & ~InteractiveFlag.rotate),
                   onPositionChanged: (cam, _) {
                     if ((cam.zoom - zoom).abs() > 0.4) setState(() => zoom = cam.zoom);
