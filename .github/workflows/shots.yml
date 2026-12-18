@@ -1,0 +1,63 @@
+name: Store pictures (the app's screens)
+
+# Builds the app so that it walks through its own pages and keeps a picture of each (SHOTS=1),
+# runs it on an emulator the size of an iPhone screen, and keeps the pictures on the «shots» branch.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter create --org com.muntaqayat --project-name muntaqayat --platforms android .
+      - run: python3 tool/patch_android.py
+      - run: flutter pub get
+      - run: flutter build apk --debug --target-platform android-x64 --dart-define=SHOTS=1
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          target: google_apis
+          arch: x86_64
+          disk-size: 4096M
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          script: |
+            adb install build/app/outputs/flutter-apk/app-debug.apk
+            adb shell wm size 1290x2796
+            adb shell wm density 480
+            adb shell pm grant com.muntaqayat.muntaqayat android.permission.POST_NOTIFICATIONS || true
+            adb logcat -c
+            adb shell monkey -p com.muntaqayat.muntaqayat -c android.intent.category.LAUNCHER 1
+            for i in $(seq 1 60); do sleep 10; adb logcat -d -s flutter | grep -q "SHOTS DONE" && break; done
+            adb logcat -d -s flutter | grep -E "SAVED|SHOTS|Exception|Error" | head -60
+            mkdir -p out
+            for f in $(adb shell run-as com.muntaqayat.muntaqayat ls app_flutter | tr -d '\r' | grep '^shot_'); do adb exec-out run-as com.muntaqayat.muntaqayat cat app_flutter/$f > out/$f; done
+            adb exec-out screencap -p > out/screen_last.png || true
+            ls -l out
+      - name: Keep the pictures
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd out && git init -q && git checkout -q -b shots
+          git config user.name www774475437-svg
+          git config user.email 338496743+www774475437-svg@users.noreply.github.com
+          git add -A && git commit -qm "the app's screens for its store pictures" || exit 0
+          git push -qf https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }} shots
