@@ -34,7 +34,7 @@ def ground(dark):
     lay = Image.new('RGBA', (W, H), (0, 0, 0, 0))
     ld = ImageDraw.Draw(lay)
     step = W // 17
-    ink = (226, 180, 96, 30) if dark else (150, 104, 40, 26)
+    ink = (226, 180, 96, 44) if dark else (150, 104, 40, 40)
     for k in range(-H, W + H, step):
         ld.line([(k, 0), (k + int(H * 0.55), H)], fill=ink, width=max(2, W // 520))
     for k in range(-H, W + H, step * 4):
@@ -111,7 +111,7 @@ for it in items:
     gold, ink = ((240, 200, 120), (236, 226, 208)) if dark else ((150, 92, 24), (46, 32, 14))
     ft = fit(d, it['title'], VERSE, int(W * 0.118), W * 0.90)
     d.text((W // 2, y), it['title'], font=ft, fill=ink, anchor='ma', direction='rtl', language='ar')
-    y += int(ft.size * 1.62)
+    y += int(ft.size * 1.9)
     if it.get('sub'):
         fs = fit(d, it['sub'], MED, int(W * 0.050), W * 0.88)
         d.text((W // 2, y), it['sub'], font=fs, fill=gold, anchor='ma', direction='rtl', language='ar')

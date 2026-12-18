@@ -72,7 +72,7 @@ Future<void> takeStoreShots() async {
     await Future.delayed(const Duration(seconds: 7));
     final b = shotKey.currentContext?.findRenderObject();
     if (b is! RenderRepaintBoundary) return;
-    final img = await b.toImage(pixelRatio: ui.PlatformDispatcher.instance.views.first.devicePixelRatio);
+    final img = await b.toImage(pixelRatio: 3);
     final data = await img.toByteData(format: ui.ImageByteFormat.png);
     if (data == null) return;
     await File('${dir.path}/shot_$name.png').writeAsBytes(data.buffer.asUint8List());
