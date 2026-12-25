@@ -4,8 +4,6 @@ name: Google Play production
 # track (production), then switches this daily check off. Until then each run just says «not yet».
 on:
   workflow_dispatch:
-  schedule:
-    - cron: '17 15 * * *'
 
 permissions:
   contents: read
