@@ -1,0 +1,51 @@
+name: Reply to Google Play reviews
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  reply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - id: pub
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/581548975960/locations/global/workloadIdentityPools/github/providers/github
+          service_account: play-upload@muntaqayat.iam.gserviceaccount.com
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/androidpublisher
+      - name: Reply to each review that has no reply yet
+        env:
+          TOKEN: ${{ steps.pub.outputs.access_token }}
+        run: |
+          python3 - <<'PY'
+          import json, os, urllib.request
+          T = os.environ['TOKEN']
+          rules = json.load(open('store/reviews/replies.json', encoding='utf-8'))
+          def call(url, body=None):
+              req = urllib.request.Request(url, data=json.dumps(body).encode() if body is not None else None,
+                  method='POST' if body is not None else 'GET',
+                  headers={'Authorization': 'Bearer ' + T, 'Content-Type': 'application/json'})
+              try:
+                  return json.load(urllib.request.urlopen(req, timeout=60))
+              except urllib.error.HTTPError as e:
+                  return {'error': e.code, 'body': e.read().decode()[:300]}
+          for pkg in sorted({r[0] for r in rules}):
+              base = f'https://androidpublisher.googleapis.com/androidpublisher/v3/applications/{pkg}/reviews'
+              for rv in call(base + '?maxResults=100').get('reviews', []):
+                  user = next((c['userComment'] for c in rv['comments'] if 'userComment' in c), {})
+                  text = (user.get('text') or '').strip()
+                  if any('developerComment' in c for c in rv['comments']):
+                      print('already replied:', pkg, text[:50]); continue
+                  # The longest matching snippet wins, so a short one like «تمام» never takes a longer review's place.
+                  hits = sorted([r for r in rules if r[0] == pkg and r[1] in text], key=lambda r: -len(r[1]))
+                  if not hits:
+                      print('NO REPLY WRITTEN FOR:', pkg, text[:80]); continue
+                  res = call(f'{base}/{rv["reviewId"]}:reply', {'replyText': hits[0][2]})
+                  print('replied' if 'error' not in res else 'FAILED', pkg, '|', text[:50], '|', res.get('body', ''))
+          PY
