@@ -109,6 +109,9 @@ jobs:
           if 'error' in d: print('  ', d['error'].get('message','')[:200])
           for r in d.get('reviews',[]):
               c=r['comments'][0]['userComment']
-              print('  ', c.get('starRating'), c.get('appVersionCode'), (c.get('text') or '').strip().replace(chr(10),' ')[:300])
+              import datetime as dt
+              t=dt.datetime.utcfromtimestamp(int(c.get('lastModified',{}).get('seconds',0))).strftime('%Y-%m-%d %H:%M')
+              dm=c.get('deviceMetadata',{})
+              print('  ', t, c.get('starRating'), c.get('appVersionName'), c.get('reviewerLanguage'), dm.get('productName'), dm.get('deviceClass'), (c.get('text') or '').strip().replace(chr(10),' ')[:120])
           print('   reviews:', len(d.get('reviews',[])))"
           done
