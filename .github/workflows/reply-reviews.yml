@@ -40,10 +40,12 @@ jobs:
               for rv in call(base + '?maxResults=100').get('reviews', []):
                   user = next((c['userComment'] for c in rv['comments'] if 'userComment' in c), {})
                   text = (user.get('text') or '').strip()
-                  if any('developerComment' in c for c in rv['comments']):
-                      print('already replied:', pkg, text[:50]); continue
                   # The longest matching snippet wins, so a short one like «تمام» never takes a longer review's place.
                   hits = sorted([r for r in rules if r[0] == pkg and r[1] in text], key=lambda r: -len(r[1]))
+                  old = next((c['developerComment'].get('text', '') for c in rv['comments'] if 'developerComment' in c), None)
+                  # a rule marked true replaces an earlier reply once, when its text differs
+                  if old is not None and not (hits and len(hits[0]) > 3 and hits[0][3] and old.strip() != hits[0][2]):
+                      print('already replied:', pkg, text[:50]); continue
                   if not hits:
                       print('NO REPLY WRITTEN FOR:', pkg, text[:80]); continue
                   res = call(f'{base}/{rv["reviewId"]}:reply', {'replyText': hits[0][2]})
